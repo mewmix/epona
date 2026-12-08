@@ -10,12 +10,7 @@ from typing import Any, Callable
 from zigaccel.config import AccelConfig
 from zigaccel.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
 from zigaccel.telemetry import CompilationRecord, Telemetry
-from zigaccel.tier3.codegen import generate_zig_source
-from zigaccel.tier3.compiler import ZigNativeCompiler
-from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
-from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
-from zigaccel.tier3.optimizer import optimize_ir
-from zigaccel.tier3.types import TypeKind, observe_value_type
+from functools import cached_property
 
 
 class Tier3Pipeline:
@@ -24,9 +19,13 @@ class Tier3Pipeline:
     def __init__(self, config: AccelConfig, telemetry: Telemetry) -> None:
         self.config = config
         self.telemetry = telemetry
-        self.compiler = ZigNativeCompiler(config)
         self._installed = False
         self._specialized_codes: dict[int, types.CodeType] = {}
+
+    @cached_property
+    def compiler(self):
+        from zigaccel.tier3.compiler import ZigNativeCompiler
+        return ZigNativeCompiler(self.config)
 
     def _is_excluded(self, code: types.CodeType, f_globals: Any) -> bool:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
@@ -73,6 +72,12 @@ class Tier3Pipeline:
         qual = getattr(code, "co_qualname", code.co_name)
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
+
+        from zigaccel.tier3.codegen import generate_zig_source
+        from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
+        from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
+        from zigaccel.tier3.optimizer import optimize_ir
+        from zigaccel.tier3.types import TypeKind, observe_value_type
 
         observed = tuple(observe_value_type(a) for a in sample_args)
         arg_type_names = tuple(t.value for t in observed)
@@ -252,6 +257,11 @@ class Tier3Pipeline:
         sample_args: tuple[Any, ...],
     ) -> dict[str, Any]:
         """Static + type-observed eligibility report for a Python function without executing Zig."""
+        from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
+        from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
+        from zigaccel.tier3.optimizer import optimize_ir
+        from zigaccel.tier3.types import TypeKind, observe_value_type
+
         code = getattr(fn, "__code__", None)
         if code is None:
             return {"eligible": False, "reason": "not a Python function"}

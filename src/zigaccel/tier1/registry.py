@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import functools
 import importlib
-import importlib.abc
 import importlib.machinery
-import importlib.metadata
 import sys
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -71,7 +69,7 @@ class ComposedKernel:
         return self._fallback(*args, **kwargs)
 
 
-class _ImportInterceptor(importlib.abc.MetaPathFinder):
+class _ImportInterceptor:
     """Post-import hook that automatically activates Tier 1 kernels when target modules load."""
 
     def __init__(self, registry: KernelRegistry) -> None:
@@ -101,7 +99,7 @@ class _ImportInterceptor(importlib.abc.MetaPathFinder):
             self._in_progress.discard(fullname)
 
 
-class _WrappingLoader(importlib.abc.Loader):
+class _WrappingLoader:
     def __init__(self, inner: Any, registry: KernelRegistry, fullname: str) -> None:
         self._inner = inner
         self._registry = registry
@@ -128,9 +126,10 @@ def _check_version_compatible(spec: KernelSpec) -> bool:
         if py_ver not in SpecifierSet(spec.py_version_spec):
             return False
     if spec.package_name and spec.version_spec:
+        from importlib import metadata
         try:
-            installed = Version(importlib.metadata.version(spec.package_name))
-        except importlib.metadata.PackageNotFoundError:
+            installed = Version(metadata.version(spec.package_name))
+        except metadata.PackageNotFoundError:
             return False
         if installed not in SpecifierSet(spec.version_spec):
             return False
@@ -164,7 +163,9 @@ class KernelRegistry:
         self._installed = False
 
     def register_module_hook(self, module_name: str, callback: Callable[[Any], Any]) -> None:
-        self._module_callbacks.setdefault(module_name, []).append(callback)
+        callbacks = self._module_callbacks.setdefault(module_name, [])
+        if callback not in callbacks:
+            callbacks.append(callback)
         if self._installed and module_name in sys.modules:
             callback(sys.modules[module_name])
 

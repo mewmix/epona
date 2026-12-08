@@ -119,3 +119,19 @@ def test_cli_run_profile_analyze_verify_and_module(tmp_path):
         check=True,
     )
     assert '"a": 1' in p_mod.stdout
+
+
+def test_idle_install_does_not_import_compiler_or_schema_adapters():
+    import subprocess
+    import sys
+
+    subprocess.run([sys.executable, "-c", """
+import sys, zigaccel
+rt = zigaccel.install()
+assert 'zigaccel.tier3.compiler' not in sys.modules
+assert 'zigaccel.tier3.lifter' not in sys.modules
+assert 'zigaccel.tier2.descriptors' not in sys.modules
+zigaccel.uninstall()
+assert 'zigaccel.tier2.descriptors' not in sys.modules
+from zigaccel import BinaryLayout, Tier3Pipeline
+"""], check=True)
