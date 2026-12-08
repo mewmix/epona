@@ -1,0 +1,1322 @@
+"""CPython 3.12 bytecode -> Typed CFG/SSA IR lifter.
+
+Works directly on any `types.CodeType` without requiring source files, decorators, or type annotations.
+Supports:
+  - Numeric arithmetic (`int` overflow-checked i64, `float` f64, `bool`, bitwise, floor-div/mod, pow)
+  - Control flow (`if`/`elif`/`else`, `while`, `for`, `break`, `continue`, early `return`)
+  - Iterators (`range`, `list`, `tuple`, `bytes`, `bytearray`, ASCII `str`, `zip`, `enumerate`, fresh lists)
+  - PEP 709 inlined list comprehensions & fresh local arrays (`[0] * n`, `arr[i] = v`, `arr.append(v)`)
+  - Static tuple construction/unpacking/returns (`a, b = b, a + b`, `return h, s, v`)
+  - Full `math.*` scalar functions + builtins (`len`, `abs`, `min`, `max`, `sum`, `int`, `float`, `ord`)
+  - Self-recursion with recursion-depth guard
+Enforces strict semantic soundness: any unsupported opcode, dynamic call, or externally-observable
+side effect raises `LiftError` with a diagnostic reason.
+"""
+
+from __future__ import annotations
+
+import builtins
+import dis
+import math
+import types
+from dataclasses import dataclass
+from typing import Any
+
+from zigaccel.tier3.ir import IRBlock, IRFunction, IRInst, IRSlot, IRTerminator
+from zigaccel.tier3.types import TypeKind, promote_numeric
+
+
+class LiftError(Exception):
+    """Raised when a code object cannot be safely specialized into Typed IR."""
+
+
+@dataclass(frozen=True)
+class _Null:
+    pass
+
+
+@dataclass(frozen=True)
+class _SavedLocal:
+    pass
+
+
+@dataclass(frozen=True)
+class _Reg:
+    reg: int
+    ty: TypeKind
+    is_char: bool = False  # True for 1-char ASCII str element / char literal
+
+
+@dataclass(frozen=True)
+class _BuiltinRef:
+    name: str
+
+
+@dataclass(frozen=True)
+class _ModuleRef:
+    name: str
+    mod: Any
+
+
+@dataclass(frozen=True)
+class _MathFnRef:
+    name: str
+
+
+@dataclass(frozen=True)
+class _SelfFnRef:
+    pass
+
+
+@dataclass(frozen=True)
+class _FreshListRef:
+    slot_id: int
+
+
+@dataclass(frozen=True)
+class _SingletonListVal:
+    elem: _Reg  # Represents `[val]` right before `[val] * n`
+
+
+@dataclass(frozen=True)
+class _BoundAppendRef:
+    slot_id: int
+
+
+@dataclass(frozen=True)
+class _RangeVal:
+    start_reg: int
+    stop_reg: int
+    step_reg: int
+
+
+@dataclass(frozen=True)
+class _ZipVal:
+    left_src: Any
+    right_src: Any
+
+
+@dataclass(frozen=True)
+class _EnumVal:
+    src: Any
+    start_reg: int
+
+
+@dataclass(frozen=True)
+class _IterState:
+    iter_id: int
+    kind: str  # "range" | "seq" | "fresh_list" | "zip" | "enum"
+    idx_slot: int
+    stop_slot: int
+    step_slot: int | None
+    src_reg: int | None
+    src_ty: TypeKind
+    src2_reg: int | None = None
+    src2_ty: TypeKind = TypeKind.UNKNOWN
+
+
+@dataclass(frozen=True)
+class _TupleVal:
+    items: tuple[Any, ...]
+
+
+_SUPPORTED_BUILTINS = {
+    "range",
+    "len",
+    "abs",
+    "min",
+    "max",
+    "sum",
+    "int",
+    "float",
+    "ord",
+    "zip",
+    "enumerate",
+}
+
+_SUPPORTED_MATH_UNARY = {
+    "sqrt",
+    "sin",
+    "cos",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "exp",
+    "log",
+    "log2",
+    "log10",
+    "fabs",
+    "floor",
+    "ceil",
+    "radians",
+    "degrees",
+}
+
+_SUPPORTED_MATH_BINARY = {"hypot", "atan2"}
+
+_SUPPORTED_MATH_FUNCS = _SUPPORTED_MATH_UNARY | _SUPPORTED_MATH_BINARY
+
+_BINOP_MAP = {
+    "+": "add",
+    "+=": "add",
+    "-": "sub",
+    "-=": "sub",
+    "*": "mul",
+    "*=": "mul",
+    "/": "truediv",
+    "/=": "truediv",
+    "//": "floordiv",
+    "//=": "floordiv",
+    "%": "mod",
+    "%=": "mod",
+    "&": "bitand",
+    "&=": "bitand",
+    "|": "bitor",
+    "|=": "bitor",
+    "^": "bitxor",
+    "^=": "bitxor",
+    "<<": "lshift",
+    "<<=": "lshift",
+    ">>": "rshift",
+    ">>=": "rshift",
+    "**": "pow",
+    "**=": "pow",
+}
+
+_CMP_MAP = {
+    "<": "lt",
+    "<=": "le",
+    "==": "eq",
+    "!=": "ne",
+    ">": "gt",
+    ">=": "ge",
+}
+
+
+def _find_reachable_blocks(
+    insts: list[dis.Instruction],
+) -> tuple[dict[int, int], list[list[dis.Instruction]]]:
+    by_off = {ins.offset: idx for idx, ins in enumerate(insts)}
+    jump_ops = {
+        "JUMP_FORWARD",
+        "JUMP_BACKWARD",
+        "JUMP_BACKWARD_NO_INTERRUPT",
+        "POP_JUMP_IF_FALSE",
+        "POP_JUMP_IF_TRUE",
+        "POP_JUMP_IF_NONE",
+        "POP_JUMP_IF_NOT_NONE",
+        "FOR_ITER",
+    }
+    term_ops = jump_ops | {"RETURN_VALUE", "RETURN_CONST", "RAISE_VARARGS", "RERAISE"}
+
+    visited_idx: set[int] = set()
+    leaders: set[int] = {0}
+    queue = [0]
+    while queue:
+        idx = queue.pop()
+        if idx in visited_idx or idx >= len(insts):
+            continue
+        visited_idx.add(idx)
+        ins = insts[idx]
+        op = ins.opname
+        if op in ("RETURN_VALUE", "RETURN_CONST", "RAISE_VARARGS", "RERAISE"):
+            continue
+        if op in ("JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT"):
+            tgt = by_off[ins.argval]
+            leaders.add(tgt)
+            queue.append(tgt)
+            continue
+        if op in (
+            "POP_JUMP_IF_FALSE",
+            "POP_JUMP_IF_TRUE",
+            "POP_JUMP_IF_NONE",
+            "POP_JUMP_IF_NOT_NONE",
+            "FOR_ITER",
+        ):
+            tgt = by_off[ins.argval]
+            leaders.add(tgt)
+            queue.append(tgt)
+            if idx + 1 < len(insts):
+                leaders.add(idx + 1)
+                queue.append(idx + 1)
+            continue
+        if idx + 1 < len(insts):
+            queue.append(idx + 1)
+
+    sorted_leaders = sorted(i for i in leaders if i in visited_idx)
+    leader_set = set(sorted_leaders)
+    off_to_bid: dict[int, int] = {}
+    blocks_raw: list[list[dis.Instruction]] = []
+
+    for bid, start_idx in enumerate(sorted_leaders):
+        off_to_bid[insts[start_idx].offset] = bid
+        chunk: list[dis.Instruction] = []
+        i = start_idx
+        while i < len(insts) and i in visited_idx:
+            if i != start_idx and i in leader_set:
+                break
+            chunk.append(insts[i])
+            if insts[i].opname in term_ops:
+                break
+            i += 1
+        blocks_raw.append(chunk)
+
+    return off_to_bid, blocks_raw
+
+
+def lift_code_to_ir(
+    code: types.CodeType,
+    arg_types: tuple[TypeKind, ...],
+    f_globals: dict[str, Any] | None = None,
+    f_builtins: dict[str, Any] | None = None,
+    funcobj: Any = None,
+) -> IRFunction:
+    if code.co_flags & (0x20 | 0x80 | 0x100 | 0x200 | 0x04 | 0x08):
+        raise LiftError("generators, coroutines, *args, and **kwargs are not supported")
+    if code.co_cellvars:
+        raise LiftError("nested closure creation (co_cellvars) is not supported in Tier 3 yet")
+    if len(arg_types) != code.co_argcount:
+        raise LiftError(f"argcount mismatch: expected {code.co_argcount}, got {len(arg_types)}")
+    for i, t in enumerate(arg_types):
+        if t == TypeKind.UNKNOWN:
+            raise LiftError(f"unsupported or unstable argument type at index {i}")
+
+    f_globals = f_globals or {}
+    f_builtins = f_builtins or builtins.__dict__
+
+    raw_insts = list(dis.get_instructions(code))
+    if not raw_insts:
+        raise LiftError("empty bytecode")
+
+    # Resolve read-only closure freevars if present (guarded by closure cell pointer checks in eval_hook)
+    closure_values: dict[str, Any] = {}
+    if code.co_freevars:
+        if any(ins.opname in ("STORE_DEREF", "DELETE_DEREF") for ins in raw_insts):
+            raise LiftError("mutable closure cells (STORE_DEREF) are not supported")
+        closure = getattr(funcobj, "__closure__", None)
+        if not closure or len(closure) != len(code.co_freevars) or len(closure) > 8:
+            raise LiftError("closures / freevars require live function object with <=8 cells")
+        for fname, cell in zip(code.co_freevars, closure):
+            try:
+                closure_values[fname] = cell.cell_contents
+            except ValueError:
+                raise LiftError(f"empty closure cell '{fname}'")
+    off_to_idx = {ins.offset: i for i, ins in enumerate(raw_insts)}
+    off_to_bid, raw_blocks = _find_reachable_blocks(raw_insts)
+
+    ir = IRFunction(
+        name=code.co_name,
+        qualname=getattr(code, "co_qualname", code.co_name),
+        params=[],
+        slots={},
+        blocks={bid: IRBlock(id=bid) for bid in range(len(raw_blocks))},
+        entry_block=0,
+        return_type=TypeKind.UNKNOWN,
+    )
+
+    for i in range(code.co_argcount):
+        pname = code.co_varnames[i]
+        slot = IRSlot(slot_id=i, name=pname, ty=arg_types[i], is_param=True)
+        ir.params.append(slot)
+        ir.slots[i] = slot
+
+    next_synth_slot_base = max(code.co_nlocals, len(code.co_varnames)) + 1
+    inferred_return_type: TypeKind = TypeKind.UNKNOWN
+
+    # Multi-pass lifting handles local slot type promotion (i64 -> f64) and recursive return type inference
+    for _attempt in range(3):
+        next_synth_slot = next_synth_slot_base
+        next_iter_id = 0
+        # Keep only parameter slots and previously promoted named local slots across retries
+        ir.slots = {
+            sid: slot
+            for sid, slot in ir.slots.items()
+            if slot.is_param or sid < next_synth_slot_base
+        }
+        for blk in ir.blocks.values():
+            blk.insts.clear()
+            blk.term = None
+        ir.reg_types.clear()
+        ir.next_reg = 0
+        ir.watched_globals.clear()
+        ir.uses_builtins = False
+        ir.has_loop = False
+        ir.is_recursive = False
+        ir.return_type = TypeKind.UNKNOWN
+        ir.return_tuple_types = ()
+        need_retry = False
+
+        def alloc_slot(name: str, ty: TypeKind, *, is_fresh_list: bool = False) -> int:
+            nonlocal next_synth_slot
+            sid = next_synth_slot
+            next_synth_slot += 1
+            ir.slots[sid] = IRSlot(slot_id=sid, name=name, ty=ty, is_fresh_list=is_fresh_list)
+            return sid
+
+        def ensure_local_slot(idx: int, ty: TypeKind, *, is_fresh_list: bool = False) -> IRSlot:
+            nonlocal need_retry
+            if idx in ir.slots:
+                existing = ir.slots[idx]
+                if existing.ty == ty:
+                    return existing
+                if existing.ty == TypeKind.UNKNOWN and ty != TypeKind.UNKNOWN:
+                    existing.ty = ty
+                    need_retry = True
+                    return existing
+                if existing.ty == TypeKind.I64 and ty == TypeKind.F64:
+                    existing.ty = TypeKind.F64
+                    need_retry = True
+                    return existing
+                if existing.ty == TypeKind.F64 and ty == TypeKind.I64:
+                    return existing
+                raise LiftError(
+                    f"unstable local variable type for '{existing.name}': {existing.ty.value} vs {ty.value}"
+                )
+            lname = code.co_varnames[idx] if idx < len(code.co_varnames) else f"_v{idx}"
+            slot = IRSlot(slot_id=idx, name=lname, ty=ty, is_fresh_list=is_fresh_list)
+            ir.slots[idx] = slot
+            return slot
+
+        entry_stacks: dict[int, list[Any]] = {0: []}
+        lifted_blocks: set[int] = set()
+        worklist: list[int] = [0]
+
+        def emit_cast_if_needed(blk: IRBlock, val: _Reg, target_ty: TypeKind) -> _Reg:
+            if val.ty == target_ty:
+                return val
+            if val.ty == TypeKind.I64 and target_ty == TypeKind.F64:
+                r = ir.new_reg(TypeKind.F64)
+                blk.insts.append(IRInst("cast_i64_to_f64", dst=r, ty=TypeKind.F64, args=(val.reg,)))
+                return _Reg(r, TypeKind.F64)
+            raise LiftError(f"cannot implicitly cast {val.ty.value} to {target_ty.value}")
+
+        def emit_truthy(blk: IRBlock, val: Any) -> int:
+            if not isinstance(val, _Reg):
+                raise LiftError(f"cannot evaluate truthiness of {val!r}")
+            if val.ty == TypeKind.BOOL:
+                return val.reg
+            if val.ty == TypeKind.I64:
+                r = ir.new_reg(TypeKind.BOOL)
+                blk.insts.append(IRInst("i64_to_bool", dst=r, ty=TypeKind.BOOL, args=(val.reg,)))
+                return r
+            if val.ty == TypeKind.F64:
+                r = ir.new_reg(TypeKind.BOOL)
+                blk.insts.append(IRInst("f64_to_bool", dst=r, ty=TypeKind.BOOL, args=(val.reg,)))
+                return r
+            raise LiftError(f"truthiness not supported for type {val.ty.value}")
+
+        def push_edge(tgt_bid: int, stack_state: list[Any]) -> None:
+            if tgt_bid not in entry_stacks:
+                entry_stacks[tgt_bid] = list(stack_state)
+                worklist.append(tgt_bid)
+            else:
+                if len(entry_stacks[tgt_bid]) != len(stack_state):
+                    raise LiftError(
+                        f"inconsistent stack depth at bb{tgt_bid}: {len(entry_stacks[tgt_bid])} vs {len(stack_state)}"
+                    )
+
+        def lift_block(bid: int) -> None:
+            nonlocal next_iter_id, need_retry, inferred_return_type
+            if bid in lifted_blocks:
+                return
+            lifted_blocks.add(bid)
+            blk = ir.blocks[bid]
+            stack = list(entry_stacks[bid])
+            chunk = raw_blocks[bid]
+
+            # Cold error-raising block (e.g. `if x < 0: raise ValueError(...)`):
+            # Since Tier 3 functions have zero externally-observable side effects before return,
+            # cleanly deopt to CPython so the exact exception class, message, and traceback are raised!
+            if chunk and chunk[-1].opname in ("RAISE_VARARGS", "RERAISE"):
+                blk.term = IRTerminator("deopt")
+                return
+
+            for ins in chunk:
+                op = ins.opname
+
+                if op in ("RESUME", "NOP", "CACHE", "PRECALL", "COPY_FREE_VARS"):
+                    continue
+
+                if op == "LOAD_DEREF":
+                    cname = str(ins.argval)
+                    if cname not in closure_values:
+                        raise LiftError(f"unknown closure cell '{cname}'")
+                    cval = closure_values[cname]
+                    if isinstance(cval, types.FunctionType) and cval.__code__ is code:
+                        stack.append(_SelfFnRef())
+                    elif cval is math:
+                        stack.append(_ModuleRef(cname, math))
+                    elif isinstance(cval, types.BuiltinFunctionType) and cval.__module__ == "math" and cval.__name__ in _SUPPORTED_MATH_FUNCS:
+                        stack.append(_MathFnRef(cval.__name__))
+                    elif isinstance(cval, types.BuiltinFunctionType) and cval.__name__ in _SUPPORTED_BUILTINS:
+                        ir.uses_builtins = True
+                        stack.append(_BuiltinRef(cval.__name__))
+                    elif type(cval) is int and -(1 << 63) <= cval <= (1 << 63) - 1:
+                        r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(cval,)))
+                        stack.append(_Reg(r, TypeKind.I64))
+                    elif type(cval) is float:
+                        r = ir.new_reg(TypeKind.F64)
+                        blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(cval,)))
+                        stack.append(_Reg(r, TypeKind.F64))
+                    elif type(cval) is bool:
+                        r = ir.new_reg(TypeKind.BOOL)
+                        blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(cval,)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    else:
+                        raise LiftError(f"unsupported closure value '{cname}' of type {type(cval).__name__}")
+                    continue
+
+                if op == "END_FOR":
+                    if stack and isinstance(stack[-1], _IterState):
+                        stack.pop()
+                    continue
+
+                if op == "PUSH_NULL":
+                    stack.append(_Null())
+                    continue
+
+                if op == "POP_TOP":
+                    if not stack:
+                        raise LiftError("stack underflow on POP_TOP")
+                    stack.pop()
+                    continue
+
+                if op == "COPY":
+                    k = int(ins.arg)
+                    if k <= 0 or k > len(stack):
+                        raise LiftError("invalid COPY index")
+                    stack.append(stack[-k])
+                    continue
+
+                if op == "SWAP":
+                    k = int(ins.arg)
+                    if k <= 1 or k > len(stack):
+                        raise LiftError("invalid SWAP index")
+                    stack[-1], stack[-k] = stack[-k], stack[-1]
+                    continue
+
+                if op == "LOAD_CONST":
+                    val = ins.argval
+                    tp = type(val)
+                    if tp is bool:
+                        r = ir.new_reg(TypeKind.BOOL)
+                        blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(val,)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    elif tp is int:
+                        if -(1 << 63) <= val <= (1 << 63) - 1:
+                            r = ir.new_reg(TypeKind.I64)
+                            blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(val,)))
+                            stack.append(_Reg(r, TypeKind.I64))
+                        else:
+                            raise LiftError("constant integer outside i64 range")
+                    elif tp is float:
+                        r = ir.new_reg(TypeKind.F64)
+                        blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(val,)))
+                        stack.append(_Reg(r, TypeKind.F64))
+                    elif val is None:
+                        r = ir.new_reg(TypeKind.NONE)
+                        blk.insts.append(IRInst("const_none", dst=r, ty=TypeKind.NONE, args=()))
+                        stack.append(_Reg(r, TypeKind.NONE))
+                    elif tp is str and len(val) == 1 and val.isascii():
+                        r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(ord(val),)))
+                        stack.append(_Reg(r, TypeKind.I64, is_char=True))
+                    else:
+                        raise LiftError(f"unsupported constant type {tp.__name__}")
+                    continue
+
+                if op in ("LOAD_FAST", "LOAD_FAST_CHECK"):
+                    sid = int(ins.arg)
+                    if sid not in ir.slots:
+                        raise LiftError(f"load of uninitialized local slot {sid}")
+                    slot = ir.slots[sid]
+                    if slot.is_fresh_list:
+                        stack.append(_FreshListRef(sid))
+                    else:
+                        r = ir.new_reg(slot.ty)
+                        blk.insts.append(IRInst("load_slot", dst=r, ty=slot.ty, args=(sid,)))
+                        stack.append(_Reg(r, slot.ty, is_char=slot.is_char))
+                    continue
+
+                if op == "LOAD_FAST_AND_CLEAR":
+                    stack.append(_SavedLocal())
+                    continue
+
+                if op == "STORE_FAST":
+                    sid = int(ins.arg)
+                    if not stack:
+                        raise LiftError("stack underflow on STORE_FAST")
+                    val = stack.pop()
+                    if isinstance(val, _SavedLocal):
+                        continue
+                    if isinstance(val, _FreshListRef):
+                        ensure_local_slot(sid, ir.slots[val.slot_id].ty, is_fresh_list=True)
+                        blk.insts.append(IRInst("alias_list", args=(sid, val.slot_id)))
+                        ir.slots[sid].is_fresh_list = True
+                        continue
+                    if not isinstance(val, _Reg):
+                        raise LiftError(f"cannot store non-value {val!r} into local")
+                    slot = ensure_local_slot(sid, val.ty)
+                    slot.is_char = val.is_char
+                    v2 = emit_cast_if_needed(blk, val, slot.ty)
+                    blk.insts.append(IRInst("store_slot", args=(sid, v2.reg)))
+                    continue
+
+                if op == "LOAD_GLOBAL":
+                    push_null = bool(ins.arg & 1)
+                    gname = str(ins.argval)
+                    if push_null:
+                        stack.append(_Null())
+                    if gname in f_globals:
+                        ir.watched_globals.add(gname)
+                        gval = f_globals[gname]
+                        if isinstance(gval, types.FunctionType) and gval.__code__ is code:
+                            stack.append(_SelfFnRef())
+                        elif gval is math:
+                            stack.append(_ModuleRef(gname, math))
+                        elif isinstance(gval, types.BuiltinFunctionType) and gval.__module__ == "math" and gval.__name__ in _SUPPORTED_MATH_FUNCS:
+                            stack.append(_MathFnRef(gval.__name__))
+                        elif isinstance(gval, types.BuiltinFunctionType) and gval.__name__ in _SUPPORTED_BUILTINS:
+                            ir.uses_builtins = True
+                            stack.append(_BuiltinRef(gval.__name__))
+                        elif type(gval) is int and -(1 << 63) <= gval <= (1 << 63) - 1:
+                            r = ir.new_reg(TypeKind.I64)
+                            blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(gval,)))
+                            stack.append(_Reg(r, TypeKind.I64))
+                        elif type(gval) is float:
+                            r = ir.new_reg(TypeKind.F64)
+                            blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(gval,)))
+                            stack.append(_Reg(r, TypeKind.F64))
+                        elif type(gval) is bool:
+                            r = ir.new_reg(TypeKind.BOOL)
+                            blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(gval,)))
+                            stack.append(_Reg(r, TypeKind.BOOL))
+                        else:
+                            raise LiftError(f"unsupported global '{gname}' of type {type(gval).__name__}")
+                    elif gname in f_builtins and gname in _SUPPORTED_BUILTINS:
+                        ir.watched_globals.add(gname)
+                        ir.uses_builtins = True
+                        if f_builtins[gname] is getattr(builtins, gname, None):
+                            stack.append(_BuiltinRef(gname))
+                        else:
+                            raise LiftError(f"builtin '{gname}' has been shadowed")
+                    else:
+                        raise LiftError(f"unknown or unsupported global '{gname}'")
+                    continue
+
+                if op == "LOAD_ATTR":
+                    push_self_or_null = bool(ins.arg & 1)
+                    attr_name = str(ins.argval)
+                    obj = stack.pop()
+                    if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in _SUPPORTED_MATH_FUNCS:
+                        if push_self_or_null:
+                            stack.append(_Null())
+                        stack.append(_MathFnRef(attr_name))
+                        continue
+                    if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in ("pi", "e", "tau"):
+                        r = ir.new_reg(TypeKind.F64)
+                        blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(float(getattr(math, attr_name)),)))
+                        stack.append(_Reg(r, TypeKind.F64))
+                        continue
+                    if isinstance(obj, _FreshListRef) and attr_name == "append":
+                        if push_self_or_null:
+                            stack.append(_Null())
+                        stack.append(_BoundAppendRef(obj.slot_id))
+                        continue
+                    raise LiftError(f"unsupported attribute access '.{attr_name}' on {obj!r}")
+
+                if op == "BUILD_LIST":
+                    count = int(ins.arg)
+                    if count == 0:
+                        lsid = alloc_slot(f"_list_{next_synth_slot}", TypeKind.UNKNOWN, is_fresh_list=True)
+                        blk.insts.append(IRInst("list_new", args=(lsid,)))
+                        stack.append(_FreshListRef(lsid))
+                        continue
+                    if count == 1:
+                        elem = stack.pop()
+                        if isinstance(elem, _Reg) and elem.ty in (TypeKind.I64, TypeKind.F64):
+                            stack.append(_SingletonListVal(elem))
+                            continue
+                    raise LiftError("only empty BUILD_LIST or [val] * n repeat is supported")
+
+                if op == "LIST_APPEND":
+                    depth = int(ins.arg)
+                    val = stack.pop()
+                    if not isinstance(val, _Reg):
+                        raise LiftError("LIST_APPEND requires typed scalar value")
+                    target_list = stack[-depth]
+                    if not isinstance(target_list, _FreshListRef):
+                        raise LiftError("LIST_APPEND target is not a fresh list")
+                    lslot = ir.slots[target_list.slot_id]
+                    if val.ty == TypeKind.I64:
+                        want = TypeKind.LIST_I64
+                    elif val.ty == TypeKind.F64:
+                        want = TypeKind.LIST_F64
+                    else:
+                        raise LiftError(f"LIST_APPEND unsupported element type {val.ty.value}")
+                    if lslot.ty == TypeKind.UNKNOWN:
+                        lslot.ty = want
+                    elif lslot.ty == TypeKind.LIST_I64 and want == TypeKind.LIST_F64:
+                        lslot.ty = TypeKind.LIST_F64
+                        need_retry = True
+                    elif lslot.ty != want:
+                        val = emit_cast_if_needed(blk, val, TypeKind.F64)
+                    blk.insts.append(IRInst("list_append", args=(target_list.slot_id, val.reg)))
+                    continue
+
+                if op == "BUILD_TUPLE":
+                    count = int(ins.arg)
+                    items = tuple(stack[-count:]) if count > 0 else ()
+                    if count > 0:
+                        del stack[-count:]
+                    stack.append(_TupleVal(items))
+                    continue
+
+                if op == "UNPACK_SEQUENCE":
+                    count = int(ins.arg)
+                    val = stack.pop()
+                    if isinstance(val, _TupleVal) and len(val.items) == count:
+                        for item in reversed(val.items):
+                            stack.append(item)
+                        continue
+                    raise LiftError("UNPACK_SEQUENCE only supported on static tuples / zip / enumerate")
+
+                if op == "BINARY_OP":
+                    rhs = stack.pop()
+                    lhs = stack.pop()
+                    op_sym = ins.argrepr
+                    # Support `[val] * n` and `n * [val]` fresh list allocation!
+                    if op_sym == "*" and isinstance(lhs, _SingletonListVal) and isinstance(rhs, _Reg) and rhs.ty == TypeKind.I64:
+                        lty = TypeKind.LIST_I64 if lhs.elem.ty == TypeKind.I64 else TypeKind.LIST_F64
+                        lsid = alloc_slot(f"_arr_{next_synth_slot}", lty, is_fresh_list=True)
+                        blk.insts.append(IRInst("list_repeat", args=(lsid, lhs.elem.reg, rhs.reg), attrs={"elem_ty": lhs.elem.ty}))
+                        stack.append(_FreshListRef(lsid))
+                        continue
+                    if op_sym == "*" and isinstance(rhs, _SingletonListVal) and isinstance(lhs, _Reg) and lhs.ty == TypeKind.I64:
+                        lty = TypeKind.LIST_I64 if rhs.elem.ty == TypeKind.I64 else TypeKind.LIST_F64
+                        lsid = alloc_slot(f"_arr_{next_synth_slot}", lty, is_fresh_list=True)
+                        blk.insts.append(IRInst("list_repeat", args=(lsid, rhs.elem.reg, lhs.reg), attrs={"elem_ty": rhs.elem.ty}))
+                        stack.append(_FreshListRef(lsid))
+                        continue
+
+                    if not (isinstance(lhs, _Reg) and isinstance(rhs, _Reg)):
+                        raise LiftError("BINARY_OP on non-scalar values")
+                    if lhs.is_char or rhs.is_char:
+                        raise LiftError("string arithmetic not supported in Tier 3 IR")
+                    ir_op = _BINOP_MAP.get(op_sym)
+                    if ir_op is None:
+                        raise LiftError(f"unsupported binary op '{op_sym}'")
+                    if ir_op == "truediv":
+                        if not (lhs.ty.is_numeric and rhs.ty.is_numeric):
+                            raise LiftError("truediv requires numeric operands")
+                        la = emit_cast_if_needed(blk, lhs, TypeKind.F64)
+                        rb = emit_cast_if_needed(blk, rhs, TypeKind.F64)
+                        r = ir.new_reg(TypeKind.F64)
+                        blk.insts.append(IRInst("f64_div", dst=r, ty=TypeKind.F64, args=(la.reg, rb.reg)))
+                        stack.append(_Reg(r, TypeKind.F64))
+                    elif ir_op in ("bitand", "bitor", "bitxor", "lshift", "rshift"):
+                        if lhs.ty != TypeKind.I64 or rhs.ty != TypeKind.I64:
+                            raise LiftError("bitwise op requires i64 operands")
+                        r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst(f"i64_{ir_op}", dst=r, ty=TypeKind.I64, args=(lhs.reg, rhs.reg)))
+                        stack.append(_Reg(r, TypeKind.I64))
+                    elif ir_op == "pow":
+                        if lhs.ty == TypeKind.F64 or rhs.ty == TypeKind.F64:
+                            la = emit_cast_if_needed(blk, lhs, TypeKind.F64)
+                            rb = emit_cast_if_needed(blk, rhs, TypeKind.F64)
+                            r = ir.new_reg(TypeKind.F64)
+                            blk.insts.append(IRInst("f64_pow", dst=r, ty=TypeKind.F64, args=(la.reg, rb.reg)))
+                            stack.append(_Reg(r, TypeKind.F64))
+                        elif lhs.ty == TypeKind.I64 and rhs.ty == TypeKind.I64:
+                            r = ir.new_reg(TypeKind.I64)
+                            blk.insts.append(IRInst("i64_pow", dst=r, ty=TypeKind.I64, args=(lhs.reg, rhs.reg)))
+                            stack.append(_Reg(r, TypeKind.I64))
+                        else:
+                            raise LiftError("pow requires numeric operands")
+                    else:
+                        res_ty = promote_numeric(lhs.ty, rhs.ty)
+                        if res_ty is None:
+                            raise LiftError(f"unsupported binary op '{op_sym}' on {lhs.ty.value}, {rhs.ty.value}")
+                        la = emit_cast_if_needed(blk, lhs, res_ty)
+                        rb = emit_cast_if_needed(blk, rhs, res_ty)
+                        r = ir.new_reg(res_ty)
+                        prefix = "i64" if res_ty == TypeKind.I64 else "f64"
+                        blk.insts.append(IRInst(f"{prefix}_{ir_op}", dst=r, ty=res_ty, args=(la.reg, rb.reg)))
+                        stack.append(_Reg(r, res_ty))
+                    continue
+
+                if op in ("UNARY_NEGATIVE", "UNARY_POSITIVE", "UNARY_INVERT", "UNARY_NOT"):
+                    val = stack.pop()
+                    if not isinstance(val, _Reg):
+                        raise LiftError(f"{op} on non-value")
+                    if op == "UNARY_NOT":
+                        breg = emit_truthy(blk, val)
+                        r = ir.new_reg(TypeKind.BOOL)
+                        blk.insts.append(IRInst("bool_not", dst=r, ty=TypeKind.BOOL, args=(breg,)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    elif op == "UNARY_POSITIVE":
+                        if not val.ty.is_numeric:
+                            raise LiftError("UNARY_POSITIVE requires numeric")
+                        stack.append(val)
+                    elif op == "UNARY_NEGATIVE":
+                        if val.ty == TypeKind.I64:
+                            r = ir.new_reg(TypeKind.I64)
+                            blk.insts.append(IRInst("i64_neg", dst=r, ty=TypeKind.I64, args=(val.reg,)))
+                            stack.append(_Reg(r, TypeKind.I64))
+                        elif val.ty == TypeKind.F64:
+                            r = ir.new_reg(TypeKind.F64)
+                            blk.insts.append(IRInst("f64_neg", dst=r, ty=TypeKind.F64, args=(val.reg,)))
+                            stack.append(_Reg(r, TypeKind.F64))
+                        else:
+                            raise LiftError("UNARY_NEGATIVE requires numeric")
+                    elif op == "UNARY_INVERT":
+                        if val.ty != TypeKind.I64:
+                            raise LiftError("UNARY_INVERT requires i64")
+                        r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("i64_invert", dst=r, ty=TypeKind.I64, args=(val.reg,)))
+                        stack.append(_Reg(r, TypeKind.I64))
+                    continue
+
+                if op == "COMPARE_OP":
+                    rhs = stack.pop()
+                    lhs = stack.pop()
+                    if not (isinstance(lhs, _Reg) and isinstance(rhs, _Reg)):
+                        raise LiftError("COMPARE_OP on non-scalar values")
+                    if lhs.is_char != rhs.is_char:
+                        raise LiftError("cannot compare char and non-char directly")
+                    cmp_sym = str(ins.argval)
+                    cmp_name = _CMP_MAP.get(cmp_sym)
+                    if cmp_name is None:
+                        raise LiftError(f"unsupported comparison '{cmp_sym}'")
+                    if lhs.ty == TypeKind.BOOL and rhs.ty == TypeKind.BOOL and cmp_name in ("eq", "ne"):
+                        r = ir.new_reg(TypeKind.BOOL)
+                        blk.insts.append(IRInst(f"bool_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    else:
+                        res_ty = promote_numeric(lhs.ty, rhs.ty)
+                        if res_ty is None:
+                            raise LiftError(f"unsupported compare '{cmp_sym}' on {lhs.ty.value}, {rhs.ty.value}")
+                        la = emit_cast_if_needed(blk, lhs, res_ty)
+                        rb = emit_cast_if_needed(blk, rhs, res_ty)
+                        r = ir.new_reg(TypeKind.BOOL)
+                        prefix = "i64" if res_ty == TypeKind.I64 else "f64"
+                        blk.insts.append(IRInst(f"{prefix}_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(la.reg, rb.reg)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    continue
+
+                if op == "BINARY_SUBSCR":
+                    idx_val = stack.pop()
+                    seq_val = stack.pop()
+                    if not (isinstance(idx_val, _Reg) and idx_val.ty == TypeKind.I64):
+                        raise LiftError("BINARY_SUBSCR requires i64 index")
+                    if isinstance(seq_val, _FreshListRef):
+                        lslot = ir.slots[seq_val.slot_id]
+                        if lslot.ty == TypeKind.LIST_I64:
+                            r = ir.new_reg(TypeKind.I64)
+                            blk.insts.append(IRInst("fresh_list_get_i64", dst=r, ty=TypeKind.I64, args=(seq_val.slot_id, idx_val.reg)))
+                            stack.append(_Reg(r, TypeKind.I64))
+                            continue
+                        if lslot.ty == TypeKind.LIST_F64:
+                            r = ir.new_reg(TypeKind.F64)
+                            blk.insts.append(IRInst("fresh_list_get_f64", dst=r, ty=TypeKind.F64, args=(seq_val.slot_id, idx_val.reg)))
+                            stack.append(_Reg(r, TypeKind.F64))
+                            continue
+                        raise LiftError("BINARY_SUBSCR on untyped fresh list")
+                    if not isinstance(seq_val, _Reg):
+                        raise LiftError("BINARY_SUBSCR requires typed sequence")
+                    if seq_val.ty in (TypeKind.LIST_I64, TypeKind.TUPLE_I64):
+                        r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("seq_get_i64", dst=r, ty=TypeKind.I64, args=(seq_val.reg, idx_val.reg)))
+                        stack.append(_Reg(r, TypeKind.I64))
+                    elif seq_val.ty in (TypeKind.LIST_F64, TypeKind.TUPLE_F64):
+                        r = ir.new_reg(TypeKind.F64)
+                        blk.insts.append(IRInst("seq_get_f64", dst=r, ty=TypeKind.F64, args=(seq_val.reg, idx_val.reg)))
+                        stack.append(_Reg(r, TypeKind.F64))
+                    elif seq_val.ty in (TypeKind.BYTES, TypeKind.BYTEARRAY):
+                        r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("bytes_get_u8", dst=r, ty=TypeKind.I64, args=(seq_val.reg, idx_val.reg)))
+                        stack.append(_Reg(r, TypeKind.I64))
+                    elif seq_val.ty == TypeKind.STR:
+                        r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("bytes_get_u8", dst=r, ty=TypeKind.I64, args=(seq_val.reg, idx_val.reg)))
+                        stack.append(_Reg(r, TypeKind.I64, is_char=True))
+                    else:
+                        raise LiftError(f"BINARY_SUBSCR unsupported sequence type {seq_val.ty.value}")
+                    continue
+
+                if op == "STORE_SUBSCR":
+                    # Stack: [..., val, container, index] -> container[index] = val
+                    # ONLY allowed on freshly allocated local lists (zero externally observable side effects on deopt!)
+                    idx_val = stack.pop()
+                    container = stack.pop()
+                    val = stack.pop()
+                    if not isinstance(container, _FreshListRef):
+                        raise LiftError("STORE_SUBSCR only allowed on freshly allocated local lists (side-effect safety)")
+                    if not (isinstance(idx_val, _Reg) and idx_val.ty == TypeKind.I64 and isinstance(val, _Reg)):
+                        raise LiftError("STORE_SUBSCR requires i64 index and typed scalar value")
+                    lslot = ir.slots[container.slot_id]
+                    if lslot.ty == TypeKind.LIST_I64 and val.ty == TypeKind.I64:
+                        blk.insts.append(IRInst("fresh_list_set", args=(container.slot_id, idx_val.reg, val.reg)))
+                    elif lslot.ty == TypeKind.LIST_F64 and val.ty.is_numeric:
+                        v2 = emit_cast_if_needed(blk, val, TypeKind.F64)
+                        blk.insts.append(IRInst("fresh_list_set", args=(container.slot_id, idx_val.reg, v2.reg)))
+                    else:
+                        raise LiftError(f"STORE_SUBSCR type mismatch {lslot.ty.value} vs {val.ty.value}")
+                    continue
+
+                if op == "CALL":
+                    nargs = int(ins.arg)
+                    call_args = stack[-nargs:] if nargs > 0 else []
+                    if nargs > 0:
+                        del stack[-nargs:]
+                    if len(stack) < 2:
+                        raise LiftError("malformed CALL stack")
+                    top1 = stack.pop()
+                    top2 = stack.pop()
+                    callee = top1 if isinstance(top2, _Null) else top2
+
+                    if isinstance(callee, _SelfFnRef):
+                        if nargs != len(ir.params):
+                            raise LiftError("recursive call argcount mismatch")
+                        arg_regs: list[int] = []
+                        for p, ca in zip(ir.params, call_args):
+                            if not isinstance(ca, _Reg):
+                                raise LiftError("recursive call requires scalar args")
+                            ca2 = emit_cast_if_needed(blk, ca, p.ty)
+                            arg_regs.append(ca2.reg)
+                        ir.is_recursive = True
+                        rty = inferred_return_type if inferred_return_type != TypeKind.UNKNOWN else ir.params[0].ty
+                        if rty not in (TypeKind.I64, TypeKind.F64, TypeKind.BOOL):
+                            raise LiftError("recursive call requires scalar return type")
+                        r = ir.new_reg(rty)
+                        blk.insts.append(IRInst("self_call", dst=r, ty=rty, args=tuple(arg_regs)))
+                        stack.append(_Reg(r, rty))
+                        continue
+
+                    if isinstance(callee, _BuiltinRef):
+                        bname = callee.name
+                        if bname == "range":
+                            if nargs == 1:
+                                stop = call_args[0]
+                                if not (isinstance(stop, _Reg) and stop.ty == TypeKind.I64):
+                                    raise LiftError("range() requires i64 arguments")
+                                r0 = ir.new_reg(TypeKind.I64)
+                                r1 = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("const_i64", dst=r0, ty=TypeKind.I64, args=(0,)))
+                                blk.insts.append(IRInst("const_i64", dst=r1, ty=TypeKind.I64, args=(1,)))
+                                stack.append(_RangeVal(r0, stop.reg, r1))
+                            elif nargs == 2:
+                                st, sp = call_args
+                                if not (isinstance(st, _Reg) and isinstance(sp, _Reg) and st.ty == TypeKind.I64 and sp.ty == TypeKind.I64):
+                                    raise LiftError("range() requires i64 arguments")
+                                r1 = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("const_i64", dst=r1, ty=TypeKind.I64, args=(1,)))
+                                stack.append(_RangeVal(st.reg, sp.reg, r1))
+                            elif nargs == 3:
+                                st, sp, step = call_args
+                                if not all(isinstance(x, _Reg) and x.ty == TypeKind.I64 for x in (st, sp, step)):
+                                    raise LiftError("range() requires i64 arguments")
+                                stack.append(_RangeVal(st.reg, sp.reg, step.reg))
+                            else:
+                                raise LiftError("range() expects 1..3 arguments")
+                        elif bname == "len" and nargs == 1:
+                            a0 = call_args[0]
+                            if isinstance(a0, _Reg) and a0.ty.is_sequence:
+                                r = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("seq_len", dst=r, ty=TypeKind.I64, args=(a0.reg,), attrs={"src_ty": a0.ty}))
+                                stack.append(_Reg(r, TypeKind.I64))
+                            elif isinstance(a0, _FreshListRef):
+                                r = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("fresh_list_len", dst=r, ty=TypeKind.I64, args=(a0.slot_id,)))
+                                stack.append(_Reg(r, TypeKind.I64))
+                            else:
+                                raise LiftError(f"len() unsupported arg {a0!r}")
+                        elif bname == "ord" and nargs == 1:
+                            a0 = call_args[0]
+                            if isinstance(a0, _Reg) and a0.is_char:
+                                stack.append(_Reg(a0.reg, TypeKind.I64, is_char=False))
+                            else:
+                                raise LiftError("ord() requires ASCII character element")
+                        elif bname == "abs" and nargs == 1:
+                            a0 = call_args[0]
+                            if isinstance(a0, _Reg) and a0.ty == TypeKind.I64:
+                                r = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("i64_abs", dst=r, ty=TypeKind.I64, args=(a0.reg,)))
+                                stack.append(_Reg(r, TypeKind.I64))
+                            elif isinstance(a0, _Reg) and a0.ty == TypeKind.F64:
+                                r = ir.new_reg(TypeKind.F64)
+                                blk.insts.append(IRInst("f64_abs", dst=r, ty=TypeKind.F64, args=(a0.reg,)))
+                                stack.append(_Reg(r, TypeKind.F64))
+                            else:
+                                raise LiftError("abs() requires numeric argument")
+                        elif bname in ("min", "max") and nargs >= 2:
+                            if not all(isinstance(x, _Reg) and x.ty.is_numeric for x in call_args):
+                                raise LiftError(f"{bname}() requires numeric arguments")
+                            cur: _Reg = call_args[0]
+                            for nxt in call_args[1:]:
+                                rt = promote_numeric(cur.ty, nxt.ty)
+                                if rt is None:
+                                    raise LiftError(f"{bname}() incompatible types")
+                                la = emit_cast_if_needed(blk, cur, rt)
+                                rb = emit_cast_if_needed(blk, nxt, rt)
+                                r = ir.new_reg(rt)
+                                prefix = "i64" if rt == TypeKind.I64 else "f64"
+                                blk.insts.append(IRInst(f"{prefix}_{bname}", dst=r, ty=rt, args=(la.reg, rb.reg)))
+                                cur = _Reg(r, rt)
+                            stack.append(cur)
+                        elif bname == "float" and nargs == 1:
+                            a0 = call_args[0]
+                            if isinstance(a0, _Reg) and a0.ty.is_numeric:
+                                stack.append(emit_cast_if_needed(blk, a0, TypeKind.F64))
+                            else:
+                                raise LiftError("float() requires numeric argument")
+                        elif bname == "int" and nargs == 1:
+                            a0 = call_args[0]
+                            if isinstance(a0, _Reg) and a0.ty == TypeKind.I64:
+                                stack.append(a0)
+                            elif isinstance(a0, _Reg) and a0.ty == TypeKind.F64:
+                                r = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("f64_to_i64_trunc", dst=r, ty=TypeKind.I64, args=(a0.reg,)))
+                                stack.append(_Reg(r, TypeKind.I64))
+                            else:
+                                raise LiftError("int() requires numeric argument")
+                        elif bname == "sum" and nargs == 1:
+                            a0 = call_args[0]
+                            if isinstance(a0, _FreshListRef):
+                                lslot = ir.slots[a0.slot_id]
+                                if lslot.ty == TypeKind.LIST_I64:
+                                    r = ir.new_reg(TypeKind.I64)
+                                    blk.insts.append(IRInst("fresh_list_sum_i64", dst=r, ty=TypeKind.I64, args=(a0.slot_id,)))
+                                    stack.append(_Reg(r, TypeKind.I64))
+                                elif lslot.ty == TypeKind.LIST_F64:
+                                    r = ir.new_reg(TypeKind.F64)
+                                    blk.insts.append(IRInst("fresh_list_sum_f64", dst=r, ty=TypeKind.F64, args=(a0.slot_id,)))
+                                    stack.append(_Reg(r, TypeKind.F64))
+                                else:
+                                    raise LiftError("sum() on untyped fresh list")
+                            elif isinstance(a0, _Reg) and a0.ty in (TypeKind.LIST_I64, TypeKind.TUPLE_I64):
+                                r = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("seq_sum_i64", dst=r, ty=TypeKind.I64, args=(a0.reg,)))
+                                stack.append(_Reg(r, TypeKind.I64))
+                            elif isinstance(a0, _Reg) and a0.ty in (TypeKind.LIST_F64, TypeKind.TUPLE_F64):
+                                r = ir.new_reg(TypeKind.F64)
+                                blk.insts.append(IRInst("seq_sum_f64", dst=r, ty=TypeKind.F64, args=(a0.reg,)))
+                                stack.append(_Reg(r, TypeKind.F64))
+                            else:
+                                raise LiftError(f"sum() unsupported argument {a0!r}")
+                        elif bname == "zip" and nargs == 2:
+                            a0, a1 = call_args
+                            if isinstance(a0, _Reg) and isinstance(a1, _Reg) and a0.ty.is_sequence and a1.ty.is_sequence:
+                                stack.append(_ZipVal(a0, a1))
+                            else:
+                                raise LiftError("zip() requires 2 typed sequence arguments")
+                        elif bname == "enumerate" and nargs in (1, 2):
+                            a0 = call_args[0]
+                            if not (isinstance(a0, _Reg) and a0.ty.is_sequence):
+                                raise LiftError("enumerate() requires typed sequence")
+                            if nargs == 2:
+                                st = call_args[1]
+                                if not (isinstance(st, _Reg) and st.ty == TypeKind.I64):
+                                    raise LiftError("enumerate() start must be i64")
+                                start_reg = st.reg
+                            else:
+                                start_reg = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("const_i64", dst=start_reg, ty=TypeKind.I64, args=(0,)))
+                            stack.append(_EnumVal(a0, start_reg))
+                        else:
+                            raise LiftError(f"unsupported builtin call {bname}({nargs} args)")
+                    elif isinstance(callee, _MathFnRef):
+                        mname = callee.name
+                        if mname in _SUPPORTED_MATH_BINARY and nargs == 2:
+                            a0, a1 = call_args
+                            if not (isinstance(a0, _Reg) and isinstance(a1, _Reg)):
+                                raise LiftError(f"math.{mname} requires numeric args")
+                            la = emit_cast_if_needed(blk, a0, TypeKind.F64)
+                            rb = emit_cast_if_needed(blk, a1, TypeKind.F64)
+                            r = ir.new_reg(TypeKind.F64)
+                            blk.insts.append(IRInst(f"math_{mname}", dst=r, ty=TypeKind.F64, args=(la.reg, rb.reg)))
+                            stack.append(_Reg(r, TypeKind.F64))
+                        elif mname in _SUPPORTED_MATH_UNARY and nargs == 1 and isinstance(call_args[0], _Reg) and call_args[0].ty.is_numeric:
+                            a0 = emit_cast_if_needed(blk, call_args[0], TypeKind.F64)
+                            if mname in ("floor", "ceil"):
+                                r = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst(f"math_{mname}", dst=r, ty=TypeKind.I64, args=(a0.reg,)))
+                                stack.append(_Reg(r, TypeKind.I64))
+                            else:
+                                r = ir.new_reg(TypeKind.F64)
+                                blk.insts.append(IRInst(f"math_{mname}", dst=r, ty=TypeKind.F64, args=(a0.reg,)))
+                                stack.append(_Reg(r, TypeKind.F64))
+                        else:
+                            raise LiftError(f"unsupported math.{mname}({nargs} args)")
+                    elif isinstance(callee, _BoundAppendRef) and nargs == 1:
+                        val = call_args[0]
+                        if not isinstance(val, _Reg):
+                            raise LiftError("list.append requires typed scalar value")
+                        lslot = ir.slots[callee.slot_id]
+                        want = TypeKind.LIST_I64 if val.ty == TypeKind.I64 else TypeKind.LIST_F64 if val.ty == TypeKind.F64 else None
+                        if want is None:
+                            raise LiftError(f"list.append unsupported elem type {val.ty.value}")
+                        if lslot.ty == TypeKind.UNKNOWN:
+                            lslot.ty = want
+                        elif lslot.ty == TypeKind.LIST_I64 and want == TypeKind.LIST_F64:
+                            lslot.ty = TypeKind.LIST_F64
+                            need_retry = True
+                        elif lslot.ty != want:
+                            val = emit_cast_if_needed(blk, val, TypeKind.F64)
+                        blk.insts.append(IRInst("list_append", args=(callee.slot_id, val.reg)))
+                        r_none = ir.new_reg(TypeKind.NONE)
+                        blk.insts.append(IRInst("const_none", dst=r_none, ty=TypeKind.NONE, args=()))
+                        stack.append(_Reg(r_none, TypeKind.NONE))
+                    else:
+                        raise LiftError(f"unsupported call target {callee!r}")
+                    continue
+
+                if op == "GET_ITER":
+                    src = stack.pop()
+                    iid = next_iter_id
+                    next_iter_id += 1
+                    ir.has_loop = True
+                    if isinstance(src, _RangeVal):
+                        idx_s = alloc_slot(f"_r_idx_{iid}", TypeKind.I64)
+                        stop_s = alloc_slot(f"_r_stop_{iid}", TypeKind.I64)
+                        step_s = alloc_slot(f"_r_step_{iid}", TypeKind.I64)
+                        blk.insts.append(IRInst("range_init", args=(idx_s, stop_s, step_s, src.start_reg, src.stop_reg, src.step_reg)))
+                        stack.append(_IterState(iid, "range", idx_s, stop_s, step_s, None, TypeKind.I64))
+                    elif isinstance(src, _FreshListRef):
+                        lslot = ir.slots[src.slot_id]
+                        if lslot.ty not in (TypeKind.LIST_I64, TypeKind.LIST_F64):
+                            raise LiftError("cannot iterate untyped fresh list")
+                        idx_s = alloc_slot(f"_fl_idx_{iid}", TypeKind.I64)
+                        stop_s = alloc_slot(f"_fl_len_{iid}", TypeKind.I64)
+                        r0 = ir.new_reg(TypeKind.I64)
+                        rlen = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("const_i64", dst=r0, ty=TypeKind.I64, args=(0,)))
+                        blk.insts.append(IRInst("fresh_list_len", dst=rlen, ty=TypeKind.I64, args=(src.slot_id,)))
+                        blk.insts.append(IRInst("store_slot", args=(idx_s, r0)))
+                        blk.insts.append(IRInst("store_slot", args=(stop_s, rlen)))
+                        stack.append(_IterState(iid, "fresh_list", idx_s, stop_s, None, src.slot_id, lslot.ty))
+                    elif isinstance(src, _Reg) and src.ty.is_sequence:
+                        idx_s = alloc_slot(f"_s_idx_{iid}", TypeKind.I64)
+                        stop_s = alloc_slot(f"_s_len_{iid}", TypeKind.I64)
+                        r0 = ir.new_reg(TypeKind.I64)
+                        rlen = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("const_i64", dst=r0, ty=TypeKind.I64, args=(0,)))
+                        blk.insts.append(IRInst("seq_len", dst=rlen, ty=TypeKind.I64, args=(src.reg,), attrs={"src_ty": src.ty}))
+                        blk.insts.append(IRInst("store_slot", args=(idx_s, r0)))
+                        blk.insts.append(IRInst("store_slot", args=(stop_s, rlen)))
+                        stack.append(_IterState(iid, "seq", idx_s, stop_s, None, src.reg, src.ty))
+                    elif isinstance(src, _ZipVal):
+                        idx_s = alloc_slot(f"_z_idx_{iid}", TypeKind.I64)
+                        stop_s = alloc_slot(f"_z_len_{iid}", TypeKind.I64)
+                        r0 = ir.new_reg(TypeKind.I64)
+                        rl1 = ir.new_reg(TypeKind.I64)
+                        rl2 = ir.new_reg(TypeKind.I64)
+                        rmin = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("const_i64", dst=r0, ty=TypeKind.I64, args=(0,)))
+                        blk.insts.append(IRInst("seq_len", dst=rl1, ty=TypeKind.I64, args=(src.left_src.reg,), attrs={"src_ty": src.left_src.ty}))
+                        blk.insts.append(IRInst("seq_len", dst=rl2, ty=TypeKind.I64, args=(src.right_src.reg,), attrs={"src_ty": src.right_src.ty}))
+                        blk.insts.append(IRInst("i64_min", dst=rmin, ty=TypeKind.I64, args=(rl1, rl2)))
+                        blk.insts.append(IRInst("store_slot", args=(idx_s, r0)))
+                        blk.insts.append(IRInst("store_slot", args=(stop_s, rmin)))
+                        stack.append(_IterState(iid, "zip", idx_s, stop_s, None, src.left_src.reg, src.left_src.ty, src.right_src.reg, src.right_src.ty))
+                    elif isinstance(src, _EnumVal):
+                        idx_s = alloc_slot(f"_e_idx_{iid}", TypeKind.I64)
+                        stop_s = alloc_slot(f"_e_len_{iid}", TypeKind.I64)
+                        step_s = alloc_slot(f"_e_cnt_{iid}", TypeKind.I64)
+                        r0 = ir.new_reg(TypeKind.I64)
+                        rlen = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("const_i64", dst=r0, ty=TypeKind.I64, args=(0,)))
+                        blk.insts.append(IRInst("seq_len", dst=rlen, ty=TypeKind.I64, args=(src.src.reg,), attrs={"src_ty": src.src.ty}))
+                        blk.insts.append(IRInst("store_slot", args=(idx_s, r0)))
+                        blk.insts.append(IRInst("store_slot", args=(stop_s, rlen)))
+                        blk.insts.append(IRInst("store_slot", args=(step_s, src.start_reg)))
+                        stack.append(_IterState(iid, "enum", idx_s, stop_s, step_s, src.src.reg, src.src.ty))
+                    else:
+                        raise LiftError(f"GET_ITER unsupported iterable {src!r}")
+                    continue
+
+                if op == "FOR_ITER":
+                    if not stack or not isinstance(stack[-1], _IterState):
+                        raise LiftError("FOR_ITER without supported iterator")
+                    it = stack[-1]
+                    exit_bid = off_to_bid[ins.argval]
+                    body_bid = off_to_bid[raw_insts[off_to_idx[ins.offset] + 1].offset]
+
+                    cond_r = ir.new_reg(TypeKind.BOOL)
+                    if it.kind == "range":
+                        blk.insts.append(IRInst("range_has_next", dst=cond_r, ty=TypeKind.BOOL, args=(it.idx_slot, it.stop_slot, it.step_slot)))
+                        val_r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("range_next", dst=val_r, ty=TypeKind.I64, args=(it.idx_slot, it.step_slot)))
+                        yielded: Any = _Reg(val_r, TypeKind.I64)
+                    elif it.kind == "fresh_list":
+                        blk.insts.append(IRInst("seq_has_next", dst=cond_r, ty=TypeKind.BOOL, args=(it.idx_slot, it.stop_slot)))
+                        ety = it.src_ty.element_type or TypeKind.I64
+                        val_r = ir.new_reg(ety)
+                        blk.insts.append(IRInst("fresh_list_next", dst=val_r, ty=ety, args=(it.idx_slot, it.src_reg), attrs={"cond_reg": cond_r}))
+                        yielded = _Reg(val_r, ety)
+                    elif it.kind == "seq":
+                        blk.insts.append(IRInst("seq_has_next", dst=cond_r, ty=TypeKind.BOOL, args=(it.idx_slot, it.stop_slot)))
+                        ety = it.src_ty.element_type or TypeKind.I64
+                        val_r = ir.new_reg(ety)
+                        blk.insts.append(IRInst("seq_next", dst=val_r, ty=ety, args=(it.idx_slot, it.src_reg), attrs={"src_ty": it.src_ty, "cond_reg": cond_r}))
+                        yielded = _Reg(val_r, ety, is_char=(it.src_ty == TypeKind.STR))
+                    elif it.kind == "zip":
+                        blk.insts.append(IRInst("seq_has_next", dst=cond_r, ty=TypeKind.BOOL, args=(it.idx_slot, it.stop_slot)))
+                        e1 = it.src_ty.element_type or TypeKind.I64
+                        e2 = it.src2_ty.element_type or TypeKind.I64
+                        r1 = ir.new_reg(e1)
+                        r2 = ir.new_reg(e2)
+                        blk.insts.append(IRInst("zip_next_0", dst=r1, ty=e1, args=(it.idx_slot, it.src_reg), attrs={"src_ty": it.src_ty, "cond_reg": cond_r}))
+                        blk.insts.append(IRInst("zip_next_1", dst=r2, ty=e2, args=(it.idx_slot, it.src2_reg), attrs={"src_ty": it.src2_ty, "cond_reg": cond_r}))
+                        yielded = _TupleVal((
+                            _Reg(r1, e1, is_char=(it.src_ty == TypeKind.STR)),
+                            _Reg(r2, e2, is_char=(it.src2_ty == TypeKind.STR)),
+                        ))
+                    elif it.kind == "enum":
+                        blk.insts.append(IRInst("seq_has_next", dst=cond_r, ty=TypeKind.BOOL, args=(it.idx_slot, it.stop_slot)))
+                        ety = it.src_ty.element_type or TypeKind.I64
+                        rc = ir.new_reg(TypeKind.I64)
+                        rv = ir.new_reg(ety)
+                        blk.insts.append(IRInst("enum_next_cnt", dst=rc, ty=TypeKind.I64, args=(it.step_slot,), attrs={"cond_reg": cond_r}))
+                        blk.insts.append(IRInst("seq_next", dst=rv, ty=ety, args=(it.idx_slot, it.src_reg), attrs={"src_ty": it.src_ty, "cond_reg": cond_r}))
+                        yielded = _TupleVal((_Reg(rc, TypeKind.I64), _Reg(rv, ety, is_char=(it.src_ty == TypeKind.STR))))
+                    else:
+                        raise LiftError(f"unsupported iterator kind {it.kind}")
+
+                    blk.term = IRTerminator("branch", targets=(body_bid, exit_bid), cond_reg=cond_r)
+                    body_stack = list(stack)
+                    body_stack.append(yielded)
+                    push_edge(body_bid, body_stack)
+                    push_edge(exit_bid, list(stack))
+                    return
+
+                if op in ("JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT"):
+                    if op.startswith("JUMP_BACKWARD"):
+                        ir.has_loop = True
+                    tgt_bid = off_to_bid[ins.argval]
+                    blk.term = IRTerminator("jump", targets=(tgt_bid,))
+                    push_edge(tgt_bid, stack)
+                    return
+
+                if op in ("POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE"):
+                    val = stack.pop()
+                    cond_r = emit_truthy(blk, val)
+                    tgt_bid = off_to_bid[ins.argval]
+                    fall_bid = off_to_bid[raw_insts[off_to_idx[ins.offset] + 1].offset]
+                    if op == "POP_JUMP_IF_TRUE":
+                        blk.term = IRTerminator("branch", targets=(tgt_bid, fall_bid), cond_reg=cond_r)
+                    else:
+                        blk.term = IRTerminator("branch", targets=(fall_bid, tgt_bid), cond_reg=cond_r)
+                    push_edge(tgt_bid, stack)
+                    push_edge(fall_bid, stack)
+                    return
+
+                if op == "RETURN_VALUE":
+                    val = stack.pop()
+                    if isinstance(val, _TupleVal):
+                        if not val.items or not all(isinstance(x, _Reg) and x.ty in (TypeKind.I64, TypeKind.F64, TypeKind.BOOL) for x in val.items):
+                            raise LiftError("tuple return requires non-empty scalar tuple")
+                        ttypes = tuple(x.ty for x in val.items)
+                        if not ir.return_tuple_types:
+                            ir.return_tuple_types = ttypes
+                        elif len(ir.return_tuple_types) != len(ttypes):
+                            raise LiftError("inconsistent return tuple length")
+                        else:
+                            # Promote numeric tuple elements if needed (e.g. (0.0, 0.0, v) vs (h, s, v))
+                            merged: list[TypeKind] = []
+                            for a, b in zip(ir.return_tuple_types, ttypes):
+                                if a == b:
+                                    merged.append(a)
+                                else:
+                                    pm = promote_numeric(a, b)
+                                    if pm is None:
+                                        raise LiftError("inconsistent return tuple element types")
+                                    merged.append(pm)
+                            if tuple(merged) != ir.return_tuple_types:
+                                ir.return_tuple_types = tuple(merged)
+                                need_retry = True
+                        cast_regs = tuple(
+                            emit_cast_if_needed(blk, x, t).reg
+                            for x, t in zip(val.items, ir.return_tuple_types)
+                        )
+                        ir.return_type = TypeKind.TUPLE_F64 if TypeKind.F64 in ir.return_tuple_types else TypeKind.TUPLE_I64
+                        blk.term = IRTerminator("return", ret_regs=cast_regs, ret_ty=ir.return_type)
+                        return
+
+                    if isinstance(val, _FreshListRef):
+                        lslot = ir.slots[val.slot_id]
+                        if lslot.ty not in (TypeKind.LIST_I64, TypeKind.LIST_F64):
+                            raise LiftError("cannot return untyped empty list")
+                        r = ir.new_reg(lslot.ty)
+                        blk.insts.append(IRInst("fresh_list_materialize", dst=r, ty=lslot.ty, args=(val.slot_id,)))
+                        val = _Reg(r, lslot.ty)
+                    if not isinstance(val, _Reg):
+                        raise LiftError(f"unsupported return value {val!r}")
+                    if ir.return_type == TypeKind.UNKNOWN:
+                        ir.return_type = val.ty
+                        if inferred_return_type == TypeKind.UNKNOWN:
+                            inferred_return_type = val.ty
+                    elif ir.return_type != val.ty:
+                        rt = promote_numeric(ir.return_type, val.ty)
+                        if rt is None:
+                            raise LiftError(f"inconsistent return types {ir.return_type.value} vs {val.ty.value}")
+                        ir.return_type = rt
+                        inferred_return_type = rt
+                        need_retry = True
+                        val = emit_cast_if_needed(blk, val, rt)
+                    blk.term = IRTerminator("return", ret_reg=val.reg, ret_ty=val.ty)
+                    return
+
+                if op == "RETURN_CONST":
+                    val = ins.argval
+                    tp = type(val)
+                    if tp is bool:
+                        r = ir.new_reg(TypeKind.BOOL)
+                        blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(val,)))
+                        rty = TypeKind.BOOL
+                    elif tp is int and -(1 << 63) <= val <= (1 << 63) - 1:
+                        r = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(val,)))
+                        rty = TypeKind.I64
+                    elif tp is float:
+                        r = ir.new_reg(TypeKind.F64)
+                        blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(val,)))
+                        rty = TypeKind.F64
+                    elif val is None:
+                        r = ir.new_reg(TypeKind.NONE)
+                        blk.insts.append(IRInst("const_none", dst=r, ty=TypeKind.NONE, args=()))
+                        rty = TypeKind.NONE
+                    else:
+                        raise LiftError(f"unsupported RETURN_CONST type {tp.__name__}")
+                    if ir.return_type == TypeKind.UNKNOWN:
+                        ir.return_type = rty
+                        if inferred_return_type == TypeKind.UNKNOWN:
+                            inferred_return_type = rty
+                    blk.term = IRTerminator("return", ret_reg=r, ret_ty=rty)
+                    return
+
+                raise LiftError(f"unsupported bytecode opcode: {op}")
+
+            if blk.term is None:
+                last_off = chunk[-1].offset
+                next_idx = off_to_idx[last_off] + 1
+                if next_idx < len(raw_insts):
+                    fall_bid = off_to_bid[raw_insts[next_idx].offset]
+                    blk.term = IRTerminator("jump", targets=(fall_bid,))
+                    push_edge(fall_bid, stack)
+                else:
+                    raise LiftError("block ended without terminator")
+
+        while worklist:
+            worklist.sort()
+            b = worklist.pop(0)
+            lift_block(b)
+
+        if not need_retry:
+            break
+
+    if ir.return_type == TypeKind.UNKNOWN:
+        raise LiftError("could not infer concrete return type")
+    return ir

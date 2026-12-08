@@ -1,0 +1,195 @@
+"""Optimization and operation fusion passes over Tier 3 Typed IR."""
+
+from __future__ import annotations
+
+from zigaccel.tier3.ir import IRFunction, IRInst, IRSlot
+from zigaccel.tier3.types import TypeKind
+
+
+def fuse_list_sum_comprehensions(ir: IRFunction) -> bool:
+    """Eliminate intermediate list allocations in `sum([expr for ... if ...])` patterns.
+
+    Rewrites:
+      list_new(L) -> acc = 0
+      list_append(L, v) -> acc = acc + v
+      fresh_list_sum(L) -> load(acc)
+    whenever L never escapes (never materialized, aliased, or measured via len()).
+    """
+    list_uses: dict[int, set[str]] = {}
+    for blk in ir.blocks.values():
+        for inst in blk.insts:
+            if inst.op in ("list_new", "list_append", "fresh_list_sum_i64", "fresh_list_sum_f64",
+                           "fresh_list_materialize", "fresh_list_len", "list_repeat",
+                           "fresh_list_get_i64", "fresh_list_get_f64", "fresh_list_set", "fresh_list_next"):
+                sid = int(inst.args[0]) if inst.op != "fresh_list_next" else int(inst.args[1])
+                list_uses.setdefault(sid, set()).add(inst.op)
+            elif inst.op == "alias_list":
+                list_uses.setdefault(int(inst.args[0]), set()).add("escape")
+                list_uses.setdefault(int(inst.args[1]), set()).add("escape")
+
+    fused_any = False
+    for sid, ops in list_uses.items():
+        if ops & {"escape", "fresh_list_materialize", "fresh_list_len", "list_repeat",
+                  "fresh_list_get_i64", "fresh_list_get_f64", "fresh_list_set", "fresh_list_next"}:
+            continue
+        is_i64 = "fresh_list_sum_i64" in ops and "fresh_list_sum_f64" not in ops
+        is_f64 = "fresh_list_sum_f64" in ops and "fresh_list_sum_i64" not in ops
+        if not (is_i64 or is_f64):
+            continue
+
+        acc_ty = TypeKind.I64 if is_i64 else TypeKind.F64
+        # Convert the synthetic list slot into a scalar accumulator slot!
+        ir.slots[sid] = IRSlot(slot_id=sid, name=f"_fused_acc_{sid}", ty=acc_ty, is_fresh_list=False)
+        fused_any = True
+
+        for blk in ir.blocks.values():
+            new_insts: list[IRInst] = []
+            for inst in blk.insts:
+                if inst.op == "list_new" and int(inst.args[0]) == sid:
+                    r0 = ir.new_reg(acc_ty)
+                    if is_i64:
+                        new_insts.append(IRInst("const_i64", dst=r0, ty=TypeKind.I64, args=(0,)))
+                    else:
+                        new_insts.append(IRInst("const_f64", dst=r0, ty=TypeKind.F64, args=(0.0,)))
+                    new_insts.append(IRInst("store_slot", args=(sid, r0)))
+                elif inst.op == "list_append" and int(inst.args[0]) == sid:
+                    val_r = int(inst.args[1])
+                    rcur = ir.new_reg(acc_ty)
+                    rnext = ir.new_reg(acc_ty)
+                    new_insts.append(IRInst("load_slot", dst=rcur, ty=acc_ty, args=(sid,)))
+                    add_op = "i64_add" if is_i64 else "f64_add"
+                    new_insts.append(IRInst(add_op, dst=rnext, ty=acc_ty, args=(rcur, val_r)))
+                    new_insts.append(IRInst("store_slot", args=(sid, rnext)))
+                elif inst.op in ("fresh_list_sum_i64", "fresh_list_sum_f64") and int(inst.args[0]) == sid:
+                    new_insts.append(IRInst("load_slot", dst=inst.dst, ty=acc_ty, args=(sid,)))
+                else:
+                    new_insts.append(inst)
+            blk.insts = new_insts
+
+    if fused_any:
+        ir.optimizations_applied.append("fusion:elim_intermediate_list")
+    return fused_any
+
+
+def constant_fold(ir: IRFunction) -> bool:
+    """Fold constant scalar arithmetic within each basic block."""
+    folded = False
+    for blk in ir.blocks.values():
+        consts: dict[int, int | float | bool] = {}
+        new_insts: list[IRInst] = []
+        for inst in blk.insts:
+            if inst.op in ("const_i64", "const_f64", "const_bool") and inst.dst is not None:
+                consts[inst.dst] = inst.args[0]
+                new_insts.append(inst)
+                continue
+            if inst.op in ("i64_add", "i64_sub", "i64_mul") and len(inst.args) == 2:
+                a, b = inst.args
+                if a in consts and b in consts:
+                    va, vb = int(consts[a]), int(consts[b])
+                    res = va + vb if inst.op == "i64_add" else va - vb if inst.op == "i64_sub" else va * vb
+                    if -(1 << 63) <= res <= (1 << 63) - 1 and inst.dst is not None:
+                        consts[inst.dst] = res
+                        new_insts.append(IRInst("const_i64", dst=inst.dst, ty=TypeKind.I64, args=(res,)))
+                        folded = True
+                        continue
+            if inst.op in ("f64_add", "f64_sub", "f64_mul") and len(inst.args) == 2:
+                a, b = inst.args
+                if a in consts and b in consts:
+                    va, vb = float(consts[a]), float(consts[b])
+                    res = va + vb if inst.op == "f64_add" else va - vb if inst.op == "f64_sub" else va * vb
+                    if inst.dst is not None:
+                        consts[inst.dst] = res
+                        new_insts.append(IRInst("const_f64", dst=inst.dst, ty=TypeKind.F64, args=(res,)))
+                        folded = True
+                        continue
+            new_insts.append(inst)
+        blk.insts = new_insts
+
+    if folded:
+        ir.optimizations_applied.append("const_fold")
+    return folded
+
+
+def dead_code_eliminate(ir: IRFunction) -> bool:
+    """Remove pure instructions whose destination register is never read."""
+    pure_ops = {
+        "const_i64", "const_f64", "const_bool", "const_none",
+        "cast_i64_to_f64", "i64_to_bool", "f64_to_bool", "bool_not",
+        "f64_add", "f64_sub", "f64_mul", "f64_neg", "f64_abs",
+        "i64_bitand", "i64_bitor", "i64_bitxor", "i64_invert",
+        "i64_lt", "i64_le", "i64_eq", "i64_ne", "i64_gt", "i64_ge",
+        "f64_lt", "f64_le", "f64_eq", "f64_ne", "f64_gt", "f64_ge",
+        "bool_eq", "bool_ne", "seq_len", "load_slot",
+    }
+    used_regs: set[int] = set()
+    for blk in ir.blocks.values():
+        for inst in blk.insts:
+            # Record register arguments (skip slot_id args for slot ops)
+            if inst.op == "store_slot":
+                used_regs.add(int(inst.args[1]))
+            elif inst.op == "list_append":
+                used_regs.add(int(inst.args[1]))
+            elif inst.op == "list_repeat":
+                used_regs.add(int(inst.args[1]))
+                used_regs.add(int(inst.args[2]))
+            elif inst.op in ("fresh_list_get_i64", "fresh_list_get_f64"):
+                used_regs.add(int(inst.args[1]))
+            elif inst.op == "fresh_list_set":
+                used_regs.add(int(inst.args[1]))
+                used_regs.add(int(inst.args[2]))
+            elif inst.op == "fresh_list_next":
+                if "cond_reg" in inst.attrs:
+                    used_regs.add(int(inst.attrs["cond_reg"]))
+            elif inst.op == "range_init":
+                for r in inst.args[3:6]:
+                    used_regs.add(int(r))
+            elif inst.op in ("seq_next", "zip_next_0", "zip_next_1"):
+                used_regs.add(int(inst.args[1]))
+                if "cond_reg" in inst.attrs:
+                    used_regs.add(int(inst.attrs["cond_reg"]))
+            elif inst.op == "enum_next_cnt":
+                if "cond_reg" in inst.attrs:
+                    used_regs.add(int(inst.attrs["cond_reg"]))
+            elif inst.op in ("load_slot", "list_new", "fresh_list_materialize",
+                             "fresh_list_sum_i64", "fresh_list_sum_f64", "fresh_list_len",
+                             "range_has_next", "range_next", "seq_has_next", "alias_list",
+                             "const_i64", "const_f64", "const_bool", "const_none"):
+                pass
+            else:
+                for a in inst.args:
+                    if isinstance(a, int):
+                        used_regs.add(a)
+        if blk.term:
+            if blk.term.cond_reg is not None:
+                used_regs.add(blk.term.cond_reg)
+            if blk.term.ret_reg is not None:
+                used_regs.add(blk.term.ret_reg)
+            for rr in blk.term.ret_regs:
+                used_regs.add(rr)
+
+    removed = False
+    for blk in ir.blocks.values():
+        new_insts = []
+        for inst in blk.insts:
+            if inst.dst is not None and inst.op in pure_ops and inst.dst not in used_regs:
+                removed = True
+                continue
+            new_insts.append(inst)
+        blk.insts = new_insts
+
+    if removed:
+        ir.optimizations_applied.append("dce")
+    return removed
+
+
+def optimize_ir(ir: IRFunction) -> IRFunction:
+    """Run all Tier 3 IR optimization & fusion passes."""
+    fuse_list_sum_comprehensions(ir)
+    constant_fold(ir)
+    dead_code_eliminate(ir)
+
+    ir.can_release_gil = ir.has_loop or ir.is_recursive
+    if ir.can_release_gil:
+        ir.optimizations_applied.append("gil_free_native_loop")
+    ir.optimizations_applied.append("deferred_materialization")
+    return ir

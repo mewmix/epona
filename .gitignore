@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.hypothesis/
+*.so
+*.o
+*.dylib
+.zig-cache/
+zig-out/
+results/*.json
+results/*.pstats

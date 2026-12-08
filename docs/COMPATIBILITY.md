@@ -1,0 +1,59 @@
+# Supported Operations & Compatibility Matrix
+
+## Runtime & Platform Compatibility
+
+| Component | CPython 3.11 | CPython 3.12 | CPython 3.13+ | Linux x86_64 | macOS arm64/x86_64 | Zig Compiler Needed at Runtime? |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `_zigaccel_core.abi3.so` (Tier 1 + Tier 2) | Supported (`abi3`) | Verified | Supported (`abi3`) | Verified | Supported (`build_native.py`) | **No** (precompiled) |
+| `_zigaccel_hook` (Tier 3 PEP 523 Hook) | Optional fallback | Verified | Needs 3.13 frame layout port | Verified | Supported (`-undefined dynamic_lookup`) | Only on Tier 3 JIT cold cache miss |
+| Tier 3 Disk Cache (Warm Load) | — | Verified | — | Verified | Supported | **No** (loads cached `.so`) |
+
+## Tier 1: Native Kernels & Compositions
+
+| Operation / Kernel | Parity | Zero-Copy Buffer? | GIL-Released? | Notes |
+| --- | :---: | :---: | :---: | --- |
+| `try_unhex` / `try_hex_encode` | Bit-exact | Yes (`Py_buffer`) | No (single) | SIMD `@Vector(32, u8)` hex validation & decode |
+| `try_parallel_unhex_batch` | Bit-exact | — | Yes (`std.Thread.Pool`) | 1.92× faster than C `binascii.unhexlify` loop |
+| `try_is_ascii` / `try_count_byte` | Bit-exact | Yes | No | 32-byte SIMD scan |
+| `try_xor_bytes` / `try_byte_freq` | Bit-exact | Yes | Yes (`>=16 KB`) | 32-byte SIMD repeating-key XOR |
+| `try_sum_list` / `try_dot_list` | Bit-exact | — | No | `i128` overflow-checked `i64` / left-to-right IEEE-754 `f64` |
+| `try_buffer_dot_f64` | Bit-exact | Yes (`array('d')`, `memoryview`, NumPy) | Yes (`>=4096`) | Zero-copy contiguous `f64` dot product |
+| `try_fused_filter_affine_sum[_i64]` | Bit-exact | — | No | Single-pass filter + affine + sum |
+| `validate_ascii_str` (`VerifiedStr`) | Exact | — | No | O(1) `Py_IS_TYPE` provenance bypass |
+| `KernelRegistry` (version guards, `meta_path`, composition) | Exact | — | — | Guarded fallback via `GUARD_FALLBACK` |
+
+## Tier 2: Runtime Schema & Binary Descriptors
+
+| Schema Feature | `Schema` (`try_validate` / `try_check`) | `jsonschema` Hook | `BinaryLayout` / `LazyRecord` |
+| --- | :---: | :---: | :---: |
+| `int` (min/max bounds, strict bool rejection, bigint fallback) | Yes | Yes | `u8..u64`, `i8..i64` (BE/LE), `u256_be`, `varint_u64` |
+| `float` (min/max, finite check, int coercion) | Yes | Yes | `f32`, `f64` (BE/LE) |
+| `bool` | Yes | Yes | `bool` (`u8` in `{0, 1}`) |
+| `str` (min/max length, ASCII, hex, `VerifiedStr`) | Yes | Yes | `len_u16_str` (UTF-8) |
+| `bytes` (min/max length) | Yes | — | `fixed_bytes(N)`, `len_u16_bytes`, `len_u32_bytes` |
+| `None` / `Optional[T]` / `Union[A, B]` | Yes | Yes (`type: [...]`) | — |
+| `list[T]` (homogeneous/nested, min/max items) | Yes | Yes | Batch frames |
+| `tuple[T1, T2, ...]` (heterogeneous) | Yes | — | `decode_tuple` |
+| `dict[K, V]` | Yes | — | `decode_dict` |
+| `TypedDict` / `@dataclass` / `pydantic.BaseModel` | Yes (with fingerprint guard) | — | — |
+| Extra-field policies (`ignore`, `forbid`, `allow`) | Yes | Yes (`additionalProperties`) | `exact_len` guard |
+| Fused zero-allocation aggregation | `CompiledSchema.filter_sum` | — | `BinaryLayout.batch_sum_field` |
+| Deferred materialization | — | — | `LazyRecord` (`decode_lazy`) |
+
+## Tier 3: Automatic Hot-Path Compilation Matrix
+
+| Python Feature | Supported in Tier 3? | Semantic Guard / Fallback Behavior |
+| --- | :---: | --- |
+| `int` arithmetic (`+`, `-`, `*`, `//`, `%`, `**`, `&`, `|`, `^`, `<<`, `>>`, unary `-`, `~`) | **Yes** | Overflow-checked `i64` → clean deopt to Python bigint; div/mod-by-0 → `ZeroDivisionError`; floor-div/mod matches Python sign semantics |
+| `float` arithmetic (`+`, `-`, `*`, `/`, `//`, `%`, `**`, unary `-`) | **Yes** | IEEE-754 left-to-right; div-by-0 / neg-pow-frac → clean deopt |
+| `bool` logic & comparisons (`<`, `<=`, `==`, `!=`, `>`, `>=`, `not`, `and`, `or`) | **Yes** | Exact `PyBool_Type` vs `PyLong_Type` guards |
+| Control flow (`if`/`elif`/`else`, `while`, `for`, `break`, `continue`, early `return`) | **Yes** | Labeled-switch CFG lowering; cold `raise` blocks deopt cleanly |
+| Iterators (`range(1..3)`, `list`, `tuple`, `bytes`, `bytearray`, ASCII `str`, `zip(a,b)`, `enumerate`) | **Yes** | `range(..., 0)` deopts (`ValueError`); non-ASCII `str` deopts |
+| PEP 709 inlined list comprehensions (`[f(x) for x in xs if p(x)]`, `sum([...])`) | **Yes** | Automatically fused into zero-allocation scalar loop when fed to `sum()` |
+| Fresh local arrays (`[val] * n`, `[]`, `arr.append(v)`, `arr[i]`, `arr[i] = v`) | **Yes** | Local-only mutation (zero observable side effects on deopt); negative/OOB index → deopt (`IndexError`) |
+| Static tuple unpacking & tuple returns (`a, b = b, a + b`, `return h, s, v`) | **Yes** | Unboxed registers; materialized as `PyTuple` only at `return` |
+| `math.*` (`sqrt`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `radians`, `degrees`, `exp`, `log`, `log2`, `log10`, `fabs`, `floor`, `ceil`, `hypot`, `pi`, `e`, `tau`) | **Yes** | Domain errors (`sqrt(-1)`, `log(0)`, `asin(2)`) → clean deopt (`ValueError`) |
+| Builtins (`range`, `len`, `abs`, `min`, `max`, `sum`, `int`, `float`, `ord`, `zip`, `enumerate`) | **Yes** | Watched via `PyDict_Watch` on both module globals and `builtins` |
+| Read-only closures (`LOAD_DEREF` scalars/math/builtins/self) | **Yes** | Guarded via `PyCell_GET` pointer checks on every call |
+| Self-recursion (`fib`, `countdown`) | **Yes** | Guarded at depth 900 → deopt preserves `RecursionError` |
+| External object mutation (`xs[i] = v` on parameter, `d[k] = v`), generators, `async`, `*args`/`**kwargs`, arbitrary dynamic method dispatch, `try`/`except` bodies | **Rejected (stays in CPython)** | Cleanly blacklisted with diagnostic reason in `zigaccel analyze` |

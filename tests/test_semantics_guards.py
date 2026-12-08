@@ -1,0 +1,168 @@
+"""Strict semantic correctness, guard invalidation, overflow, exception, aliasing, and multithreading tests."""
+
+from __future__ import annotations
+
+import builtins
+import concurrent.futures
+import math
+
+import pytest
+
+import zigaccel
+from zigaccel.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
+
+pytestmark = pytest.mark.skipif(not (CORE_AVAILABLE and HOOK_AVAILABLE), reason="native extensions required")
+
+
+def test_integer_overflow_arbitrary_precision_parity():
+    def arith_mix(a, b):
+        x = a + b
+        y = a * b
+        return x - y
+
+    def pow_fn(a, b):
+        return a ** b
+
+    cases = [
+        (10, 20),
+        (2**62, 2**62),  # i64 add overflow -> must deopt to Python bigint
+        (2**40, 2**40),  # i64 mul overflow -> must deopt to Python bigint
+        (-(2**63), -1),
+        (10**30, 10**30),
+    ]
+    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+        for a, b in cases * 3:
+            assert arith_mix(a, b) == (a + b) - (a * b)
+            assert type(arith_mix(a, b)) is int
+        for a, b in [(2, 10), (2, 100), (2, -3), (0, 0), (-3, 5)] * 3:
+            assert pow_fn(a, b) == a ** b
+            assert type(pow_fn(a, b)) is type(a ** b)
+
+
+def test_floor_div_mod_and_zero_division_parity():
+    def divmod_sum(a, b):
+        return (a // b) + (a % b)
+
+    def fdiv(a, b):
+        return a / b
+
+    pairs = [(7, 3), (-7, 3), (7, -3), (-7, -3), (-6, 3), (0, 5), (-(2**63), -1)]
+    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+        for a, b in pairs * 3:
+            assert divmod_sum(a, b) == (a // b) + (a % b)
+            assert fdiv(a, b) == a / b
+
+        with pytest.raises(ZeroDivisionError):
+            divmod_sum(10, 0)
+        with pytest.raises(ZeroDivisionError):
+            fdiv(10, 0)
+
+
+def test_math_domain_and_index_error_parity():
+    def safe_sqrt(x):
+        return math.sqrt(x)
+
+    def pick(xs, idx):
+        return xs[idx]
+
+    def range_sum(start, stop, step):
+        s = 0
+        for i in range(start, stop, step):
+            s += i
+        return s
+
+    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+        for _ in range(5):
+            assert safe_sqrt(16.0) == 4.0
+            assert pick([10, 20, 30], -1) == 30
+            assert range_sum(10, 0, -2) == sum(range(10, 0, -2))
+
+        with pytest.raises(ValueError):
+            safe_sqrt(-1.0)
+        with pytest.raises(IndexError):
+            pick([10, 20, 30], 5)
+        with pytest.raises(IndexError):
+            pick([10, 20, 30], -4)
+        with pytest.raises(ValueError):
+            range_sum(0, 10, 0)
+
+
+def test_recursion_error_parity():
+    def countdown(n):
+        if n <= 0:
+            return 0
+        return 1 + countdown(n - 1)
+
+    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+        for _ in range(5):
+            assert countdown(20) == 20
+        with pytest.raises(RecursionError):
+            countdown(2000)
+
+
+def test_no_reexecution_after_external_mutation():
+    """Functions that mutate externally visible lists must NOT be specialized if deopt could replay."""
+    def mutate_then_div(xs, d):
+        xs[0] = xs[0] + 1
+        return xs[0] // d
+
+    rep = zigaccel.analyze(mutate_then_div, [1, 2], 1)
+    assert rep["eligible"] is False
+
+    with zigaccel.install(hot_threshold=1, loop_threshold=1):
+        arr = [10, 20]
+        assert mutate_then_div(arr, 2) == 5
+        assert arr[0] == 11
+        with pytest.raises(ZeroDivisionError):
+            mutate_then_div(arr, 0)
+        # Exactly one mutation happened, never re-executed!
+        assert arr[0] == 12
+
+
+def test_builtin_shadowing_invalidation():
+    ns: dict = {}
+    exec(
+        "def my_len_plus(xs):\n"
+        "    return len(xs) + 1\n",
+        ns,
+    )
+    fn = ns["my_len_plus"]
+    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+        for _ in range(5):
+            assert fn([1, 2, 3]) == 4
+        # Shadow `len` in module globals -> guard MUST invalidate!
+        ns["len"] = lambda x: 100
+        assert fn([1, 2, 3]) == 101
+
+
+def test_bool_vs_int_strict_return_type_parity():
+    def add_one(x):
+        return x + 1
+
+    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+        for _ in range(5):
+            r = add_one(5)
+            assert r == 6 and type(r) is int
+        # bool argument must not silently break int semantics
+        rb = add_one(True)
+        assert rb == 2 and type(rb) is int
+
+
+def test_multithreaded_gil_free_correctness():
+    def heavy_pi(n):
+        s = 0.0
+        sign = 1.0
+        for i in range(n):
+            s += sign / (2.0 * i + 1.0)
+            sign = -sign
+        return 4.0 * s
+
+    ref = heavy_pi(50000)
+    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+        # Warm & compile once before parallel dispatch
+        assert heavy_pi(50000) == ref
+        assert heavy_pi(50000) == ref
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+            futs = [ex.submit(heavy_pi, 50000) for _ in range(16)]
+            results = [f.result() for f in futs]
+        assert all(r == ref for r in results)

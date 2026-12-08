@@ -1,0 +1,439 @@
+{
+  "environment": {
+    "python": "3.12.16",
+    "platform": "linux"
+  },
+  "workloads": [
+    {
+      "name": "clbg_leibniz_pi_200k",
+      "category": "pure_compute",
+      "transparent": true,
+      "stock_wall_ms": 27.672,
+      "accel_wall_ms": 0.431,
+      "stock_cpu_ms": 27.663,
+      "accel_cpu_ms": 0.429,
+      "speedup": 64.2
+    },
+    {
+      "name": "clbg_spectral_step_250",
+      "category": "pure_compute",
+      "transparent": true,
+      "stock_wall_ms": 17.637,
+      "accel_wall_ms": 0.485,
+      "stock_cpu_ms": 17.629,
+      "accel_cpu_ms": 0.483,
+      "speedup": 36.33
+    },
+    {
+      "name": "sieve_primes_100k",
+      "category": "pure_compute",
+      "transparent": true,
+      "stock_wall_ms": 12.486,
+      "accel_wall_ms": 0.595,
+      "stock_cpu_ms": 12.476,
+      "accel_cpu_ms": 0.592,
+      "speedup": 20.98
+    },
+    {
+      "name": "pyperf_fib_recursive_30",
+      "category": "pure_compute",
+      "transparent": true,
+      "stock_wall_ms": 194.739,
+      "accel_wall_ms": 13.062,
+      "stock_cpu_ms": 194.577,
+      "accel_cpu_ms": 13.055,
+      "speedup": 14.91
+    },
+    {
+      "name": "bytes_fnv1a_51kb",
+      "category": "bytes_str",
+      "transparent": true,
+      "stock_wall_ms": 9.192,
+      "accel_wall_ms": 0.079,
+      "stock_cpu_ms": 9.189,
+      "accel_cpu_ms": 0.078,
+      "speedup": 116.03
+    },
+    {
+      "name": "ascii_digit_sum_38kb",
+      "category": "bytes_str",
+      "transparent": true,
+      "stock_wall_ms": 4.353,
+      "accel_wall_ms": 0.074,
+      "stock_cpu_ms": 4.35,
+      "accel_cpu_ms": 0.073,
+      "speedup": 58.51
+    },
+    {
+      "name": "collection_fused_comp_50k",
+      "category": "collections",
+      "transparent": true,
+      "stock_wall_ms": 2.536,
+      "accel_wall_ms": 0.393,
+      "stock_cpu_ms": 2.532,
+      "accel_cpu_ms": 0.39,
+      "speedup": 6.45
+    },
+    {
+      "name": "collection_dot_zip_50k",
+      "category": "collections",
+      "transparent": true,
+      "stock_wall_ms": 2.675,
+      "accel_wall_ms": 1.137,
+      "stock_cpu_ms": 2.672,
+      "accel_cpu_ms": 1.133,
+      "speedup": 2.35
+    },
+    {
+      "name": "stdlib_colorsys_rgb_to_hsv_50k",
+      "category": "thirdparty_unmodified",
+      "transparent": true,
+      "stock_wall_ms": 73.619,
+      "accel_wall_ms": 27.799,
+      "stock_cpu_ms": 73.569,
+      "accel_cpu_ms": 27.79,
+      "speedup": 2.65
+    },
+    {
+      "name": "pkg_jsonschema_validate_1k",
+      "category": "thirdparty_unmodified",
+      "transparent": true,
+      "stock_wall_ms": 84.371,
+      "accel_wall_ms": 1.518,
+      "stock_cpu_ms": 84.359,
+      "accel_cpu_ms": 1.515,
+      "speedup": 55.59
+    },
+    {
+      "name": "pkg_haversine_20k",
+      "category": "thirdparty_unmodified",
+      "transparent": true,
+      "stock_wall_ms": 26.398,
+      "accel_wall_ms": 23.677,
+      "stock_cpu_ms": 26.389,
+      "accel_cpu_ms": 23.668,
+      "speedup": 1.11
+    },
+    {
+      "name": "pkg_utm_from_latlon_5k",
+      "category": "thirdparty_unmodified",
+      "transparent": true,
+      "stock_wall_ms": 223.199,
+      "accel_wall_ms": 233.777,
+      "stock_cpu_ms": 223.084,
+      "accel_cpu_ms": 233.483,
+      "speedup": 0.95
+    },
+    {
+      "name": "tier1_simd_parallel_unhex_5k",
+      "category": "serialization",
+      "transparent": false,
+      "stock_wall_ms": 0.947,
+      "accel_wall_ms": 0.494,
+      "stock_cpu_ms": 0.888,
+      "accel_cpu_ms": 0.516,
+      "speedup": 1.92
+    },
+    {
+      "name": "tier2_binary_decode_dict_5k",
+      "category": "binary_protocol",
+      "transparent": false,
+      "stock_wall_ms": 6.028,
+      "accel_wall_ms": 4.333,
+      "stock_cpu_ms": 5.982,
+      "accel_cpu_ms": 4.307,
+      "speedup": 1.39
+    },
+    {
+      "name": "tier2_binary_fused_sum_5k",
+      "category": "binary_protocol",
+      "transparent": false,
+      "stock_wall_ms": 1.082,
+      "accel_wall_ms": 0.207,
+      "stock_cpu_ms": 1.075,
+      "accel_cpu_ms": 0.206,
+      "speedup": 5.22
+    },
+    {
+      "name": "tier2_pydantic_batch_dict_5k",
+      "category": "pydantic_schema",
+      "transparent": false,
+      "stock_wall_ms": 25.592,
+      "accel_wall_ms": 4.79,
+      "stock_cpu_ms": 25.427,
+      "accel_cpu_ms": 4.784,
+      "speedup": 5.34
+    },
+    {
+      "name": "tier2_pydantic_fused_filter_sum_5k",
+      "category": "pydantic_schema",
+      "transparent": false,
+      "stock_wall_ms": 16.09,
+      "accel_wall_ms": 0.329,
+      "stock_cpu_ms": 16.065,
+      "accel_cpu_ms": 0.326,
+      "speedup": 48.95
+    }
+  ],
+  "geomean_speedup_transparent_unmodified": 12.27,
+  "geomean_speedup_all": 9.51,
+  "startup": {
+    "python_bare_ms": 22.06,
+    "zigaccel_import_install_ms": 170.73,
+    "startup_overhead_ms": 148.67
+  },
+  "guard_overhead": {
+    "noop_scalar_stock_ns": 109.8,
+    "noop_scalar_zigaccel_ns": 155.6,
+    "delta_ns": 45.8
+  },
+  "memory_fused_comprehension_50k": {
+    "stock_peak_bytes": 807440,
+    "accel_peak_bytes": 1069,
+    "stock_alloc_count": 106,
+    "accel_alloc_count": 13
+  },
+  "gil_free_scaling": {
+    "8x_leibniz_200k_1thread_ms": 16.48,
+    "8x_leibniz_200k_2threads_ms": 18.25,
+    "scaling_2t": 0.9
+  },
+  "cache_and_breakeven": {
+    "cold_total_compile_ms": 7839.01,
+    "warm_total_load_ms": 17.62,
+    "warm_cache_hit_rate": 1.0,
+    "leibniz_200k_breakeven_cold_calls": 5,
+    "leibniz_200k_breakeven_warm_calls": 1
+  },
+  "telemetry_warm": {
+    "tier1": {
+      "hits": 0,
+      "fallbacks": 0,
+      "by_kernel_hits": {},
+      "by_kernel_fallbacks": {}
+    },
+    "tier2": {
+      "hits": 5005,
+      "fallbacks": 0,
+      "schemas_compiled": 1,
+      "by_schema_hits": {
+        "jsonschema.Draft202012Validator": 5005
+      },
+      "by_schema_fallbacks": {}
+    },
+    "tier3": {
+      "eval_calls": 481620,
+      "native_hits": 475322,
+      "guard_fails": 110,
+      "invalidations": 0,
+      "compile_triggers": 1420,
+      "kernel_matches": 1,
+      "zig_compiled": 10,
+      "rejected": 2,
+      "cache_hits": 10,
+      "cache_misses": 0,
+      "cache_hit_rate": 1.0,
+      "total_compile_ms": 17.62,
+      "native_coverage": 0.9869,
+      "functions": [
+        {
+          "qualname": "__main__.fib_rec",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "i64"
+          ],
+          "compile_ms": 5.87,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.leibniz_pi",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "i64"
+          ],
+          "compile_ms": 1.26,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.spectral_step",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "list[f64]"
+          ],
+          "compile_ms": 1.81,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.sieve_count",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "i64"
+          ],
+          "compile_ms": 1.66,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.bytes_fnv1a",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 0.87,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.ascii_digit_sum",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "str"
+          ],
+          "compile_ms": 0.97,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.fused_comprehension",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "list[f64]"
+          ],
+          "compile_ms": 0.97,
+          "cache_hit": true,
+          "optimizations": [
+            "fusion:elim_intermediate_list",
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.dot_zip",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "list[f64]",
+            "list[f64]"
+          ],
+          "compile_ms": 0.47,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.try_dot_list"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "haversine.haversine._ensure_lat_lon",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "f64",
+            "f64"
+          ],
+          "compile_ms": 0.9,
+          "cache_hit": true,
+          "optimizations": [
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "colorsys.rgb_to_hsv",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "f64",
+            "f64",
+            "f64"
+          ],
+          "compile_ms": 2.3,
+          "cache_hit": true,
+          "optimizations": [
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "utm.conversion.check_valid_zone_number",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "i64"
+          ],
+          "compile_ms": 0.54,
+          "cache_hit": true,
+          "optimizations": [
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__._median_bench",
+          "tier": "rejected",
+          "arg_types": [
+            "unknown",
+            "i64"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "unsupported or unstable argument types"
+        },
+        {
+          "qualname": "statistics.median",
+          "tier": "rejected",
+          "arg_types": [
+            "list[f64]"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "unknown or unsupported global 'sorted'"
+        }
+      ]
+    },
+    "summary": {
+      "total_native_hits": 480327,
+      "total_fallbacks": 110,
+      "hit_rate": 0.9998
+    }
+  },
+  "accelerator_comparison": {
+    "leibniz_pi_200k": {
+      "stock_cpython_ms": 26.514,
+      "zigaccel_transparent_ms": 0.437,
+      "zigaccel_speedup": 60.63,
+      "numba_njit_ms": 0.301,
+      "numba_cold_compile_ms": 92.8,
+      "numpy_vectorized_ms": 4.847,
+      "cython_typed_ms": 0.306,
+      "cython_compile_ms": 2542.0
+    }
+  }
+}

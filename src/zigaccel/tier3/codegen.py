@@ -1,0 +1,627 @@
+"""Standalone, header-free Zig 0.14 code generator from Tier 3 Typed IR.
+
+Generates a self-contained `.zig` file exporting `zigaccel_entry` with:
+  - Direct CPython C API `extern fn` declarations (no 50k-line Python.h parse -> fast builds)
+  - Strict exact-type argument guards and stack-first contiguous list/tuple unboxing
+  - Overflow-checked i64 arithmetic, exact Python floor-div & modulo, divide-by-zero deopt
+  - Exact Python negative indexing + bounds checks -> clean deopt before any side effect
+  - Fresh local array allocation & mutation (`[val] * n`, `arr[i] = v`, `arr.append(v)`)
+  - Static tuple returns (`PyTuple_New`) and self-recursion with recursion-depth guard
+  - Optional GIL release (`PyEval_SaveThread` / `PyEval_RestoreThread`) around native loops
+"""
+
+from __future__ import annotations
+
+from zigaccel.tier3.ir import IRFunction, IRInst
+from zigaccel.tier3.types import TypeKind
+
+_PREAMBLE = """const std = @import("std");
+
+pub const PyObject = extern struct {
+    ob_refcnt: isize,
+    ob_type: *anyopaque,
+};
+pub const Obj = ?*PyObject;
+
+extern var PyLong_Type: u8;
+extern var PyFloat_Type: u8;
+extern var PyBool_Type: u8;
+extern var PyList_Type: u8;
+extern var PyTuple_Type: u8;
+extern var PyBytes_Type: u8;
+extern var PyByteArray_Type: u8;
+extern var PyUnicode_Type: u8;
+extern var _Py_NoneStruct: PyObject;
+extern var _Py_TrueStruct: PyObject;
+extern var _Py_FalseStruct: PyObject;
+
+extern fn PyLong_FromLongLong(v: c_longlong) Obj;
+extern fn PyLong_AsLongLongAndOverflow(obj: *PyObject, overflow: *c_int) c_longlong;
+extern fn PyLong_AsDouble(obj: *PyObject) f64;
+extern fn PyFloat_FromDouble(v: f64) Obj;
+extern fn PyFloat_AsDouble(obj: *PyObject) f64;
+extern fn PyList_Size(obj: *PyObject) isize;
+extern fn PyList_GetItem(obj: *PyObject, idx: isize) Obj;
+extern fn PyList_New(len: isize) Obj;
+extern fn PyList_SetItem(obj: *PyObject, idx: isize, item: *PyObject) c_int;
+extern fn PyTuple_Size(obj: *PyObject) isize;
+extern fn PyTuple_GetItem(obj: *PyObject, idx: isize) Obj;
+extern fn PyTuple_New(len: isize) Obj;
+extern fn PyTuple_SetItem(obj: *PyObject, idx: isize, item: *PyObject) c_int;
+extern fn PyBytes_AsStringAndSize(obj: *PyObject, buf: *[*]const u8, len: *isize) c_int;
+extern fn PyByteArray_AsString(obj: *PyObject) [*]const u8;
+extern fn PyByteArray_Size(obj: *PyObject) isize;
+extern fn PyUnicode_AsUTF8AndSize(obj: *PyObject, len: *isize) ?[*]const u8;
+extern fn PyEval_SaveThread() ?*anyopaque;
+extern fn PyEval_RestoreThread(tstate: ?*anyopaque) void;
+extern fn Py_IncRef(obj: *PyObject) void;
+extern fn Py_DecRef(obj: *PyObject) void;
+extern fn PyErr_Occurred() Obj;
+extern fn PyErr_Clear() void;
+
+inline fn isExact(o: *PyObject, tp: *u8) bool {
+    return o.ob_type == @as(*anyopaque, @ptrCast(tp));
+}
+
+inline fn unboxI64(o: *PyObject) ?i64 {
+    if (!isExact(o, &PyLong_Type)) return null;
+    var ov: c_int = 0;
+    const v = PyLong_AsLongLongAndOverflow(o, &ov);
+    if (ov != 0) return null;
+    if (v == -1 and PyErr_Occurred() != null) {
+        PyErr_Clear();
+        return null;
+    }
+    return @intCast(v);
+}
+
+inline fn unboxF64(o: *PyObject) ?f64 {
+    if (isExact(o, &PyFloat_Type)) return PyFloat_AsDouble(o);
+    if (isExact(o, &PyLong_Type)) {
+        if (unboxI64(o)) |iv| return @floatFromInt(iv);
+        const d = PyLong_AsDouble(o);
+        if (d == -1.0 and PyErr_Occurred() != null) {
+            PyErr_Clear();
+            return null;
+        }
+        return d;
+    }
+    return null;
+}
+
+inline fn unboxBool(o: *PyObject) ?bool {
+    if (!isExact(o, &PyBool_Type)) return null;
+    return o == &_Py_TrueStruct;
+}
+
+inline fn pyFloorDiv(a: i64, b: i64) ?i64 {
+    if (b == 0) return null;
+    if (a == std.math.minInt(i64) and b == -1) return null;
+    return @divFloor(a, b);
+}
+
+inline fn pyMod(a: i64, b: i64) ?i64 {
+    if (b == 0) return null;
+    if (a == std.math.minInt(i64) and b == -1) return 0;
+    const r = @rem(a, b);
+    if (r != 0 and ((r < 0) != (b < 0))) return r + b;
+    return r;
+}
+
+inline fn pyF64FloorDiv(a: f64, b: f64) ?f64 {
+    if (b == 0.0) return null;
+    return @floor(a / b);
+}
+
+inline fn pyF64Mod(a: f64, b: f64) ?f64 {
+    if (b == 0.0) return null;
+    const r = @rem(a, b);
+    if (r != 0.0 and ((r < 0.0) != (b < 0.0))) return r + b;
+    return r;
+}
+
+inline fn pyI64Pow(base_in: i64, exp_in: i64) ?i64 {
+    if (exp_in < 0) return null;
+    var res: i64 = 1;
+    var base: i64 = base_in;
+    var exp: u64 = @intCast(exp_in);
+    while (exp > 0) {
+        if ((exp & 1) != 0) {
+            const m = @mulWithOverflow(res, base);
+            if (m[1] != 0) return null;
+            res = m[0];
+        }
+        exp >>= 1;
+        if (exp > 0) {
+            const m2 = @mulWithOverflow(base, base);
+            if (m2[1] != 0) return null;
+            base = m2[0];
+        }
+    }
+    return res;
+}
+
+inline fn pyIndex(idx: i64, len_u: usize) ?usize {
+    const n: i64 = @intCast(len_u);
+    const adj = if (idx < 0) idx + n else idx;
+    if (adj < 0 or adj >= n) return null;
+    return @intCast(adj);
+}
+"""
+
+
+def _zig_ty(ty: TypeKind) -> str:
+    return {
+        TypeKind.I64: "i64",
+        TypeKind.F64: "f64",
+        TypeKind.BOOL: "bool",
+        TypeKind.NONE: "void",
+        TypeKind.BYTES: "[]const u8",
+        TypeKind.BYTEARRAY: "[]const u8",
+        TypeKind.STR: "[]const u8",
+        TypeKind.LIST_I64: "[]const i64",
+        TypeKind.LIST_F64: "[]const f64",
+        TypeKind.TUPLE_I64: "[]const i64",
+        TypeKind.TUPLE_F64: "[]const f64",
+    }[ty]
+
+
+def _zig_default(ty: TypeKind) -> str:
+    return {
+        TypeKind.I64: "0",
+        TypeKind.F64: "0.0",
+        TypeKind.BOOL: "false",
+        TypeKind.NONE: "{}",
+        TypeKind.BYTES: "&.{}",
+        TypeKind.BYTEARRAY: "&.{}",
+        TypeKind.STR: "&.{}",
+        TypeKind.LIST_I64: "&.{}",
+        TypeKind.LIST_F64: "&.{}",
+        TypeKind.TUPLE_I64: "&.{}",
+        TypeKind.TUPLE_F64: "&.{}",
+    }[ty]
+
+
+def _emit_body_switch(ir: IRFunction, lines: list[str], *, indent: str, is_recursive_inner: bool) -> None:
+    ind = indent + "    "
+    ind2 = indent + "        "
+    lines.append(f"{indent}sw: switch (@as(u32, {ir.entry_block})) {{")
+
+    def emit_inst(inst: IRInst) -> None:
+        op = inst.op
+        d = inst.dst
+        a = inst.args
+        if op == "const_i64":
+            lines.append(f"{ind2}r_{d} = {int(a[0])};")
+        elif op == "const_f64":
+            lines.append(f"{ind2}r_{d} = {repr(float(a[0]))};")
+        elif op == "const_bool":
+            lines.append(f"{ind2}r_{d} = {'true' if a[0] else 'false'};")
+        elif op == "const_none":
+            pass
+        elif op == "load_slot":
+            if ir.slots[int(a[0])].ty != TypeKind.NONE:
+                lines.append(f"{ind2}r_{d} = s_{int(a[0])};")
+        elif op == "store_slot":
+            if ir.slots[int(a[0])].ty != TypeKind.NONE:
+                lines.append(f"{ind2}s_{int(a[0])} = r_{int(a[1])};")
+        elif op == "cast_i64_to_f64":
+            lines.append(f"{ind2}r_{d} = @floatFromInt(r_{int(a[0])});")
+        elif op == "f64_to_i64_trunc":
+            lines.append(f"{ind2}if (!std.math.isFinite(r_{int(a[0])}) or r_{int(a[0])} < -9.2233720368547758e18 or r_{int(a[0])} >= 9.2233720368547758e18) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = @intFromFloat(@trunc(r_{int(a[0])}));")
+        elif op == "i64_to_bool":
+            lines.append(f"{ind2}r_{d} = (r_{int(a[0])} != 0);")
+        elif op == "f64_to_bool":
+            lines.append(f"{ind2}r_{d} = (r_{int(a[0])} != 0.0);")
+        elif op == "bool_not":
+            lines.append(f"{ind2}r_{d} = !r_{int(a[0])};")
+        elif op == "i64_add":
+            lines.append(f"{ind2}{{ const ov = @addWithOverflow(r_{a[0]}, r_{a[1]}); if (ov[1] != 0) {{ deopt.* = true; break :sw; }} r_{d} = ov[0]; }}")
+        elif op == "i64_sub":
+            lines.append(f"{ind2}{{ const ov = @subWithOverflow(r_{a[0]}, r_{a[1]}); if (ov[1] != 0) {{ deopt.* = true; break :sw; }} r_{d} = ov[0]; }}")
+        elif op == "i64_mul":
+            lines.append(f"{ind2}{{ const ov = @mulWithOverflow(r_{a[0]}, r_{a[1]}); if (ov[1] != 0) {{ deopt.* = true; break :sw; }} r_{d} = ov[0]; }}")
+        elif op == "i64_floordiv":
+            lines.append(f"{ind2}r_{d} = pyFloorDiv(r_{a[0]}, r_{a[1]}) orelse {{ deopt.* = true; break :sw; }};")
+        elif op == "i64_mod":
+            lines.append(f"{ind2}r_{d} = pyMod(r_{a[0]}, r_{a[1]}) orelse {{ deopt.* = true; break :sw; }};")
+        elif op == "i64_pow":
+            lines.append(f"{ind2}r_{d} = pyI64Pow(r_{a[0]}, r_{a[1]}) orelse {{ deopt.* = true; break :sw; }};")
+        elif op == "i64_bitand":
+            lines.append(f"{ind2}r_{d} = r_{a[0]} & r_{a[1]};")
+        elif op == "i64_bitor":
+            lines.append(f"{ind2}r_{d} = r_{a[0]} | r_{a[1]};")
+        elif op == "i64_bitxor":
+            lines.append(f"{ind2}r_{d} = r_{a[0]} ^ r_{a[1]};")
+        elif op == "i64_lshift":
+            lines.append(f"{ind2}if (r_{a[1]} < 0 or r_{a[1]} >= 63) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}{{ const sh: u6 = @intCast(r_{a[1]}); const res = r_{a[0]} << sh; if ((res >> sh) != r_{a[0]}) {{ deopt.* = true; break :sw; }} r_{d} = res; }}")
+        elif op == "i64_rshift":
+            lines.append(f"{ind2}if (r_{a[1]} < 0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = if (r_{a[1]} >= 63) (if (r_{a[0]} < 0) -1 else 0) else (r_{a[0]} >> @intCast(r_{a[1]}));")
+        elif op == "i64_neg":
+            lines.append(f"{ind2}if (r_{a[0]} == std.math.minInt(i64)) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = -r_{a[0]};")
+        elif op == "i64_invert":
+            lines.append(f"{ind2}r_{d} = ~r_{a[0]};")
+        elif op == "i64_abs":
+            lines.append(f"{ind2}if (r_{a[0]} == std.math.minInt(i64)) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = if (r_{a[0]} < 0) -r_{a[0]} else r_{a[0]};")
+        elif op == "i64_min":
+            lines.append(f"{ind2}r_{d} = @min(r_{a[0]}, r_{a[1]});")
+        elif op == "i64_max":
+            lines.append(f"{ind2}r_{d} = @max(r_{a[0]}, r_{a[1]});")
+        elif op == "f64_add":
+            lines.append(f"{ind2}r_{d} = r_{a[0]} + r_{a[1]};")
+        elif op == "f64_sub":
+            lines.append(f"{ind2}r_{d} = r_{a[0]} - r_{a[1]};")
+        elif op == "f64_mul":
+            lines.append(f"{ind2}r_{d} = r_{a[0]} * r_{a[1]};")
+        elif op == "f64_div":
+            lines.append(f"{ind2}if (r_{a[1]} == 0.0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = r_{a[0]} / r_{a[1]};")
+        elif op == "f64_floordiv":
+            lines.append(f"{ind2}r_{d} = pyF64FloorDiv(r_{a[0]}, r_{a[1]}) orelse {{ deopt.* = true; break :sw; }};")
+        elif op == "f64_mod":
+            lines.append(f"{ind2}r_{d} = pyF64Mod(r_{a[0]}, r_{a[1]}) orelse {{ deopt.* = true; break :sw; }};")
+        elif op == "f64_pow":
+            lines.append(f"{ind2}if (r_{a[0]} < 0.0 and @floor(r_{a[1]}) != r_{a[1]}) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}if (r_{a[0]} == 0.0 and r_{a[1]} < 0.0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = std.math.pow(f64, r_{a[0]}, r_{a[1]});")
+        elif op == "f64_neg":
+            lines.append(f"{ind2}r_{d} = -r_{a[0]};")
+        elif op == "f64_abs":
+            lines.append(f"{ind2}r_{d} = @abs(r_{a[0]});")
+        elif op == "f64_min":
+            lines.append(f"{ind2}r_{d} = if (r_{a[1]} < r_{a[0]}) r_{a[1]} else r_{a[0]};")
+        elif op == "f64_max":
+            lines.append(f"{ind2}r_{d} = if (r_{a[1]} > r_{a[0]}) r_{a[1]} else r_{a[0]};")
+        elif op in ("i64_lt", "i64_le", "i64_eq", "i64_ne", "i64_gt", "i64_ge",
+                    "f64_lt", "f64_le", "f64_eq", "f64_ne", "f64_gt", "f64_ge",
+                    "bool_eq", "bool_ne"):
+            sym = {"lt": "<", "le": "<=", "eq": "==", "ne": "!=", "gt": ">", "ge": ">="}[op.split("_")[1]]
+            lines.append(f"{ind2}r_{d} = (r_{a[0]} {sym} r_{a[1]});")
+        elif op == "math_sqrt":
+            lines.append(f"{ind2}if (r_{a[0]} < 0.0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = @sqrt(r_{a[0]});")
+        elif op == "math_sin":
+            lines.append(f"{ind2}r_{d} = @sin(r_{a[0]});")
+        elif op == "math_cos":
+            lines.append(f"{ind2}r_{d} = @cos(r_{a[0]});")
+        elif op == "math_tan":
+            lines.append(f"{ind2}r_{d} = @tan(r_{a[0]});")
+        elif op == "math_asin":
+            lines.append(f"{ind2}if (r_{a[0]} < -1.0 or r_{a[0]} > 1.0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = std.math.asin(r_{a[0]});")
+        elif op == "math_acos":
+            lines.append(f"{ind2}if (r_{a[0]} < -1.0 or r_{a[0]} > 1.0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = std.math.acos(r_{a[0]});")
+        elif op == "math_atan":
+            lines.append(f"{ind2}r_{d} = std.math.atan(r_{a[0]});")
+        elif op == "math_atan2":
+            lines.append(f"{ind2}r_{d} = std.math.atan2(r_{a[0]}, r_{a[1]});")
+        elif op == "math_radians":
+            lines.append(f"{ind2}r_{d} = r_{a[0]} * (std.math.pi / 180.0);")
+        elif op == "math_degrees":
+            lines.append(f"{ind2}r_{d} = r_{a[0]} * (180.0 / std.math.pi);")
+        elif op == "math_exp":
+            lines.append(f"{ind2}r_{d} = @exp(r_{a[0]});")
+            lines.append(f"{ind2}if (std.math.isInf(r_{d}) and !std.math.isInf(r_{a[0]})) {{ deopt.* = true; break :sw; }}")
+        elif op == "math_log":
+            lines.append(f"{ind2}if (r_{a[0]} <= 0.0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = @log(r_{a[0]});")
+        elif op == "math_log2":
+            lines.append(f"{ind2}if (r_{a[0]} <= 0.0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = @log2(r_{a[0]});")
+        elif op == "math_log10":
+            lines.append(f"{ind2}if (r_{a[0]} <= 0.0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = @log10(r_{a[0]});")
+        elif op == "math_fabs":
+            lines.append(f"{ind2}r_{d} = @abs(r_{a[0]});")
+        elif op == "math_floor":
+            lines.append(f"{ind2}if (!std.math.isFinite(r_{a[0]})) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = @intFromFloat(@floor(r_{a[0]}));")
+        elif op == "math_ceil":
+            lines.append(f"{ind2}if (!std.math.isFinite(r_{a[0]})) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}r_{d} = @intFromFloat(@ceil(r_{a[0]}));")
+        elif op == "math_hypot":
+            lines.append(f"{ind2}r_{d} = std.math.hypot(r_{a[0]}, r_{a[1]});")
+        elif op == "self_call":
+            cargs = ", ".join([*(f"r_{x}" for x in a), "depth + 1", "deopt"])
+            lines.append(f"{ind2}r_{d} = za_inner({cargs});")
+            lines.append(f"{ind2}if (deopt.*) break :sw;")
+        elif op == "seq_len":
+            lines.append(f"{ind2}r_{d} = @intCast(r_{a[0]}.len);")
+        elif op == "fresh_list_len":
+            lines.append(f"{ind2}r_{d} = @intCast(fl_{a[0]}.items.len);")
+        elif op in ("seq_get_i64", "seq_get_f64"):
+            lines.append(f"{ind2}{{ const ui = pyIndex(r_{a[1]}, r_{a[0]}.len) orelse {{ deopt.* = true; break :sw; }}; r_{d} = r_{a[0]}[ui]; }}")
+        elif op == "bytes_get_u8":
+            lines.append(f"{ind2}{{ const ui = pyIndex(r_{a[1]}, r_{a[0]}.len) orelse {{ deopt.* = true; break :sw; }}; r_{d} = @intCast(r_{a[0]}[ui]); }}")
+        elif op in ("fresh_list_get_i64", "fresh_list_get_f64"):
+            lines.append(f"{ind2}{{ const ui = pyIndex(r_{a[1]}, fl_{a[0]}.items.len) orelse {{ deopt.* = true; break :sw; }}; r_{d} = fl_{a[0]}.items[ui]; }}")
+        elif op == "fresh_list_set":
+            lines.append(f"{ind2}{{ const ui = pyIndex(r_{a[1]}, fl_{a[0]}.items.len) orelse {{ deopt.* = true; break :sw; }}; fl_{a[0]}.items[ui] = r_{a[2]}; }}")
+        elif op == "seq_sum_i64":
+            lines.append(f"{ind2}{{ var acc: i128 = 0; for (r_{a[0]}) |v| acc += @as(i128, v); if (acc < std.math.minInt(i64) or acc > std.math.maxInt(i64)) {{ deopt.* = true; break :sw; }} r_{d} = @intCast(acc); }}")
+        elif op == "seq_sum_f64":
+            lines.append(f"{ind2}{{ var acc: f64 = 0.0; for (r_{a[0]}) |v| acc += v; r_{d} = acc; }}")
+        elif op == "range_init":
+            idx_s, stop_s, step_s, st_r, sp_r, step_r = a
+            lines.append(f"{ind2}if (r_{step_r} == 0) {{ deopt.* = true; break :sw; }}")
+            lines.append(f"{ind2}s_{idx_s} = r_{st_r}; s_{stop_s} = r_{sp_r}; s_{step_s} = r_{step_r};")
+        elif op == "range_has_next":
+            idx_s, stop_s, step_s = a
+            lines.append(f"{ind2}r_{d} = if (s_{step_s} > 0) (s_{idx_s} < s_{stop_s}) else (s_{idx_s} > s_{stop_s});")
+        elif op == "range_next":
+            idx_s, step_s = a
+            lines.append(f"{ind2}r_{d} = s_{idx_s};")
+            lines.append(f"{ind2}{{ const ov = @addWithOverflow(s_{idx_s}, s_{step_s}); if (ov[1] != 0) {{ s_{idx_s} = if (s_{step_s} > 0) std.math.maxInt(i64) else std.math.minInt(i64); }} else {{ s_{idx_s} = ov[0]; }} }}")
+        elif op == "seq_has_next":
+            idx_s, stop_s = a
+            lines.append(f"{ind2}r_{d} = (s_{idx_s} < s_{stop_s});")
+        elif op == "fresh_list_next":
+            idx_s, fl_sid = a
+            cond_r = inst.attrs["cond_reg"]
+            lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = fl_{fl_sid}.items[@intCast(s_{idx_s})]; s_{idx_s} += 1; }}")
+        elif op == "seq_next":
+            idx_s, src_r = a
+            cond_r = inst.attrs["cond_reg"]
+            src_ty = inst.attrs["src_ty"]
+            if src_ty in (TypeKind.BYTES, TypeKind.BYTEARRAY, TypeKind.STR):
+                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = @intCast(r_{src_r}[@intCast(s_{idx_s})]); s_{idx_s} += 1; }}")
+            else:
+                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = r_{src_r}[@intCast(s_{idx_s})]; s_{idx_s} += 1; }}")
+        elif op == "zip_next_0":
+            idx_s, src_r = a
+            cond_r = inst.attrs["cond_reg"]
+            src_ty = inst.attrs["src_ty"]
+            if src_ty in (TypeKind.BYTES, TypeKind.BYTEARRAY, TypeKind.STR):
+                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = @intCast(r_{src_r}[@intCast(s_{idx_s})]); }}")
+            else:
+                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = r_{src_r}[@intCast(s_{idx_s})]; }}")
+        elif op == "zip_next_1":
+            idx_s, src_r = a
+            cond_r = inst.attrs["cond_reg"]
+            src_ty = inst.attrs["src_ty"]
+            if src_ty in (TypeKind.BYTES, TypeKind.BYTEARRAY, TypeKind.STR):
+                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = @intCast(r_{src_r}[@intCast(s_{idx_s})]); s_{idx_s} += 1; }}")
+            else:
+                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = r_{src_r}[@intCast(s_{idx_s})]; s_{idx_s} += 1; }}")
+        elif op == "enum_next_cnt":
+            cnt_s = a[0]
+            cond_r = inst.attrs["cond_reg"]
+            lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = s_{cnt_s}; s_{cnt_s} += 1; }}")
+        elif op == "list_new":
+            lines.append(f"{ind2}fl_{a[0]}.clearRetainingCapacity();")
+        elif op == "list_repeat":
+            lsid, val_r, n_r = a
+            lines.append(f"{ind2}{{ const cnt: usize = if (r_{n_r} <= 0) 0 else @intCast(r_{n_r}); fl_{lsid}.clearRetainingCapacity(); fl_{lsid}.appendNTimes(alloc, r_{val_r}, cnt) catch {{ deopt.* = true; break :sw; }}; }}")
+        elif op == "list_append":
+            lines.append(f"{ind2}fl_{a[0]}.append(alloc, r_{a[1]}) catch {{ deopt.* = true; break :sw; }};")
+        elif op == "alias_list":
+            lines.append(f"{ind2}fl_{a[0]} = fl_{a[1]}; fl_{a[1]} = .{{}};")
+        elif op == "fresh_list_materialize":
+            lines.append(f"{ind2}r_{d} = fl_{a[0]}.items;")
+        elif op == "fresh_list_sum_i64":
+            lines.append(f"{ind2}{{ var acc: i128 = 0; for (fl_{a[0]}.items) |v| acc += @as(i128, v); if (acc < std.math.minInt(i64) or acc > std.math.maxInt(i64)) {{ deopt.* = true; break :sw; }} r_{d} = @intCast(acc); }}")
+        elif op == "fresh_list_sum_f64":
+            lines.append(f"{ind2}{{ var acc: f64 = 0.0; for (fl_{a[0]}.items) |v| acc += v; r_{d} = acc; }}")
+        else:
+            raise ValueError(f"codegen unsupported IR op: {op}")
+
+    for bid in sorted(ir.blocks):
+        blk = ir.blocks[bid]
+        lines.append(f"{ind}{bid} => {{")
+        for inst in blk.insts:
+            emit_inst(inst)
+        term = blk.term
+        assert term is not None
+        if term.op == "jump":
+            lines.append(f"{ind2}continue :sw {term.targets[0]};")
+        elif term.op == "branch":
+            lines.append(f"{ind2}if (r_{term.cond_reg}) continue :sw {term.targets[0]} else continue :sw {term.targets[1]};")
+        elif term.op == "deopt":
+            lines.append(f"{ind2}deopt.* = true;")
+            lines.append(f"{ind2}break :sw;")
+        elif term.op == "return":
+            if ir.return_tuple_types:
+                for ti, rr in enumerate(term.ret_regs):
+                    lines.append(f"{ind2}ret_tup_{ti} = r_{rr};")
+                lines.append(f"{ind2}break :sw;")
+            elif ir.return_type == TypeKind.NONE:
+                lines.append(f"{ind2}break :sw;")
+            elif ir.return_type in (TypeKind.LIST_I64, TypeKind.LIST_F64):
+                lines.append(f"{ind2}ret_slice = r_{term.ret_reg};")
+                lines.append(f"{ind2}break :sw;")
+            elif is_recursive_inner:
+                lines.append(f"{ind2}return r_{term.ret_reg};")
+            else:
+                lines.append(f"{ind2}ret_val = r_{term.ret_reg};")
+                lines.append(f"{ind2}break :sw;")
+        lines.append(f"{ind}}},")
+
+    lines.append(f"{ind}else => unreachable,")
+    lines.append(f"{indent}}}")
+
+
+def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True) -> str:
+    """Emit standalone Zig 0.14 source code for a specialized IRFunction."""
+    lines: list[str] = [_PREAMBLE]
+    lines.append(f"// Specialized Tier 3 Zig kernel for {ir.qualname}")
+
+    needs_alloc = any(
+        p.ty in (TypeKind.LIST_I64, TypeKind.LIST_F64, TypeKind.TUPLE_I64, TypeKind.TUPLE_F64)
+        for p in ir.params
+    ) or any(slot.is_fresh_list for slot in ir.slots.values())
+
+    # If recursive, emit a pure internal Zig function `za_inner` called from `zigaccel_entry`
+    if ir.is_recursive:
+        if ir.return_type not in (TypeKind.I64, TypeKind.F64, TypeKind.BOOL):
+            raise ValueError("recursive codegen supports scalar return types only")
+        psig = ", ".join(
+            [*(f"p_{p.slot_id}: {_zig_ty(p.ty)}" for p in ir.params), "depth: u32", "deopt: *bool"]
+        )
+        rty_z = _zig_ty(ir.return_type)
+        lines.append(f"fn za_inner({psig}) {rty_z} {{")
+        lines.append(f"    if (depth > 900) {{ deopt.* = true; return {_zig_default(ir.return_type)}; }}")
+        for p in ir.params:
+            lines.append(f"    var s_{p.slot_id}: {_zig_ty(p.ty)} = p_{p.slot_id}; _ = &s_{p.slot_id};")
+        for sid, slot in sorted(ir.slots.items()):
+            if slot.is_param:
+                continue
+            lines.append(f"    var s_{sid}: {_zig_ty(slot.ty)} = {_zig_default(slot.ty)}; _ = &s_{sid};")
+        for r, rty in sorted(ir.reg_types.items()):
+            if rty in (TypeKind.UNKNOWN, TypeKind.NONE):
+                continue
+            lines.append(f"    var r_{r}: {_zig_ty(rty)} = {_zig_default(rty)}; _ = &r_{r};")
+        _emit_body_switch(ir, lines, indent="    ", is_recursive_inner=True)
+        lines.append(f"    return {_zig_default(ir.return_type)};")
+        lines.append("}")
+        lines.append("")
+
+    lines.append("pub export fn zigaccel_entry(")
+    lines.append("    args: [*]const *PyObject,")
+    lines.append("    nargs: isize,")
+    lines.append("    _: ?*PyObject,")
+    lines.append("    guard_failed: *c_int,")
+    lines.append(") callconv(.C) Obj {")
+    lines.append("    guard_failed.* = 0;")
+    lines.append(f"    if (nargs != {len(ir.params)}) {{ guard_failed.* = 1; return null; }}")
+    if needs_alloc:
+        lines.append("    const alloc = std.heap.c_allocator;")
+
+    # 1. Unbox parameter slots with strict exact-type guards
+    for i, p in enumerate(ir.params):
+        sid = p.slot_id
+        if p.ty == TypeKind.I64:
+            lines.append(f"    var s_{sid}: i64 = unboxI64(args[{i}]) orelse {{ guard_failed.* = 1; return null; }};")
+        elif p.ty == TypeKind.F64:
+            lines.append(f"    var s_{sid}: f64 = unboxF64(args[{i}]) orelse {{ guard_failed.* = 1; return null; }};")
+        elif p.ty == TypeKind.BOOL:
+            lines.append(f"    var s_{sid}: bool = unboxBool(args[{i}]) orelse {{ guard_failed.* = 1; return null; }};")
+        elif p.ty == TypeKind.BYTES:
+            lines.append(f"    if (!isExact(args[{i}], &PyBytes_Type)) {{ guard_failed.* = 1; return null; }}")
+            lines.append(f"    var bptr_{sid}: [*]const u8 = undefined;")
+            lines.append(f"    var blen_{sid}: isize = 0;")
+            lines.append(f"    if (PyBytes_AsStringAndSize(args[{i}], &bptr_{sid}, &blen_{sid}) < 0) {{ PyErr_Clear(); guard_failed.* = 1; return null; }}")
+            lines.append(f"    var s_{sid}: []const u8 = bptr_{sid}[0..@intCast(blen_{sid})];")
+        elif p.ty == TypeKind.BYTEARRAY:
+            lines.append(f"    if (!isExact(args[{i}], &PyByteArray_Type)) {{ guard_failed.* = 1; return null; }}")
+            lines.append(f"    const blen_{sid}: usize = @intCast(PyByteArray_Size(args[{i}]));")
+            lines.append(f"    var s_{sid}: []const u8 = PyByteArray_AsString(args[{i}])[0..blen_{sid}];")
+        elif p.ty == TypeKind.STR:
+            lines.append(f"    if (!isExact(args[{i}], &PyUnicode_Type)) {{ guard_failed.* = 1; return null; }}")
+            lines.append(f"    var slen_{sid}: isize = 0;")
+            lines.append(f"    const sptr_{sid} = PyUnicode_AsUTF8AndSize(args[{i}], &slen_{sid}) orelse {{ PyErr_Clear(); guard_failed.* = 1; return null; }};")
+            lines.append(f"    const s_{sid}_raw = sptr_{sid}[0..@intCast(slen_{sid})];")
+            lines.append(f"    for (s_{sid}_raw) |ch| {{ if (ch >= 128) {{ guard_failed.* = 1; return null; }} }}")
+            lines.append(f"    var s_{sid}: []const u8 = s_{sid}_raw;")
+        elif p.ty in (TypeKind.LIST_I64, TypeKind.LIST_F64, TypeKind.TUPLE_I64, TypeKind.TUPLE_F64):
+            is_list = p.ty in (TypeKind.LIST_I64, TypeKind.LIST_F64)
+            is_i64 = p.ty in (TypeKind.LIST_I64, TypeKind.TUPLE_I64)
+            tp_sym = "PyList_Type" if is_list else "PyTuple_Type"
+            sz_fn = "PyList_Size" if is_list else "PyTuple_Size"
+            get_fn = "PyList_GetItem" if is_list else "PyTuple_GetItem"
+            elem_z = "i64" if is_i64 else "f64"
+            unbox_fn = "unboxI64" if is_i64 else "unboxF64"
+            lines.append(f"    if (!isExact(args[{i}], &{tp_sym})) {{ guard_failed.* = 1; return null; }}")
+            lines.append(f"    const n_{sid}: usize = @intCast({sz_fn}(args[{i}]));")
+            lines.append(f"    var stk_{sid}: [512]{elem_z} = undefined;")
+            lines.append(f"    var heap_{sid}: ?[]{elem_z} = null;")
+            lines.append(f"    const buf_{sid}: []{elem_z} = if (n_{sid} <= 512) stk_{sid}[0..n_{sid}] else blk_{sid}: {{")
+            lines.append(f"        heap_{sid} = alloc.alloc({elem_z}, n_{sid}) catch {{ guard_failed.* = 1; return null; }};")
+            lines.append(f"        break :blk_{sid} heap_{sid}.?;")
+            lines.append("    };")
+            lines.append(f"    defer if (heap_{sid}) |h| alloc.free(h);")
+            lines.append(f"    for (0..n_{sid}) |ui| {{")
+            lines.append(f"        const item = {get_fn}(args[{i}], @intCast(ui)) orelse {{ guard_failed.* = 1; return null; }};")
+            lines.append(f"        buf_{sid}[ui] = {unbox_fn}(item) orelse {{ guard_failed.* = 1; return null; }};")
+            lines.append("    }")
+            lines.append(f"    var s_{sid}: []const {elem_z} = buf_{sid};")
+        else:
+            raise ValueError(f"codegen unsupported param type {p.ty}")
+        lines.append(f"    _ = &s_{sid};")
+
+    do_gil = enable_gil_release and ir.can_release_gil
+    lines.append("    var deopt_flag: bool = false;")
+    lines.append("    var deopt: *bool = &deopt_flag;")
+    lines.append("    _ = &deopt;")
+
+    if ir.is_recursive:
+        cargs = ", ".join([*(f"s_{p.slot_id}" for p in ir.params), "0", "deopt"])
+        if do_gil:
+            lines.append("    const gil_state = PyEval_SaveThread();")
+        lines.append(f"    const ret_val = za_inner({cargs});")
+        if do_gil:
+            lines.append("    PyEval_RestoreThread(gil_state);")
+    else:
+        for sid, slot in sorted(ir.slots.items()):
+            if slot.is_param:
+                continue
+            if slot.is_fresh_list:
+                elem_z = "i64" if slot.ty == TypeKind.LIST_I64 else "f64"
+                lines.append(f"    var fl_{sid} = std.ArrayListUnmanaged({elem_z}){{}};")
+                lines.append(f"    defer fl_{sid}.deinit(alloc);")
+            else:
+                lines.append(f"    var s_{sid}: {_zig_ty(slot.ty)} = {_zig_default(slot.ty)}; _ = &s_{sid};")
+        for r, rty in sorted(ir.reg_types.items()):
+            if rty in (TypeKind.UNKNOWN, TypeKind.NONE):
+                continue
+            lines.append(f"    var r_{r}: {_zig_ty(rty)} = {_zig_default(rty)}; _ = &r_{r};")
+
+        if ir.return_tuple_types:
+            for ti, tty in enumerate(ir.return_tuple_types):
+                lines.append(f"    var ret_tup_{ti}: {_zig_ty(tty)} = {_zig_default(tty)}; _ = &ret_tup_{ti};")
+        elif ir.return_type in (TypeKind.LIST_I64, TypeKind.LIST_F64):
+            elem_z = "i64" if ir.return_type == TypeKind.LIST_I64 else "f64"
+            lines.append(f"    var ret_slice: []const {elem_z} = &.{{}}; _ = &ret_slice;")
+        elif ir.return_type != TypeKind.NONE:
+            lines.append(f"    var ret_val: {_zig_ty(ir.return_type)} = {_zig_default(ir.return_type)}; _ = &ret_val;")
+
+        if do_gil:
+            lines.append("    const gil_state = PyEval_SaveThread();")
+        _emit_body_switch(ir, lines, indent="    ", is_recursive_inner=False)
+        if do_gil:
+            lines.append("    PyEval_RestoreThread(gil_state);")
+
+    lines.append("    if (deopt_flag) { guard_failed.* = 1; return null; }")
+
+    # Materialize return value
+    if ir.return_tuple_types:
+        lines.append(f"    const tup = PyTuple_New({len(ir.return_tuple_types)}) orelse return null;")
+        for ti, tty in enumerate(ir.return_tuple_types):
+            if tty == TypeKind.I64:
+                expr = f"PyLong_FromLongLong(@intCast(ret_tup_{ti}))"
+            elif tty == TypeKind.F64:
+                expr = f"PyFloat_FromDouble(ret_tup_{ti})"
+            else:
+                expr = f"blk_b_{ti}: {{ const o: *PyObject = if (ret_tup_{ti}) &_Py_TrueStruct else &_Py_FalseStruct; Py_IncRef(o); break :blk_b_{ti} o; }}"
+            lines.append(f"    const ti_{ti} = {expr} orelse {{ Py_DecRef(tup); return null; }};")
+            lines.append(f"    _ = PyTuple_SetItem(tup, {ti}, ti_{ti});")
+        lines.append("    return tup;")
+    elif ir.return_type == TypeKind.I64:
+        lines.append("    return PyLong_FromLongLong(@intCast(ret_val));")
+    elif ir.return_type == TypeKind.F64:
+        lines.append("    return PyFloat_FromDouble(ret_val);")
+    elif ir.return_type == TypeKind.BOOL:
+        lines.append("    const bobj: *PyObject = if (ret_val) &_Py_TrueStruct else &_Py_FalseStruct;")
+        lines.append("    Py_IncRef(bobj);")
+        lines.append("    return bobj;")
+    elif ir.return_type == TypeKind.NONE:
+        lines.append("    Py_IncRef(&_Py_NoneStruct);")
+        lines.append("    return &_Py_NoneStruct;")
+    elif ir.return_type in (TypeKind.LIST_I64, TypeKind.LIST_F64):
+        box_fn = "PyLong_FromLongLong(@intCast(v))" if ir.return_type == TypeKind.LIST_I64 else "PyFloat_FromDouble(v)"
+        lines.append("    const out = PyList_New(@intCast(ret_slice.len)) orelse return null;")
+        lines.append("    for (ret_slice, 0..) |v, idx| {")
+        lines.append(f"        const item = {box_fn} orelse {{ Py_DecRef(out); return null; }};")
+        lines.append("        _ = PyList_SetItem(out, @intCast(idx), item);")
+        lines.append("    }")
+        lines.append("    return out;")
+    else:
+        raise ValueError(f"codegen unsupported return type {ir.return_type}")
+
+    lines.append("}")
+    return "\n".join(lines) + "\n"

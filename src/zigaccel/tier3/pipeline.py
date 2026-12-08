@@ -1,0 +1,286 @@
+"""End-to-end Tier 3 automatic hot-path specialization controller."""
+
+from __future__ import annotations
+
+import builtins
+import time
+import types
+from typing import Any, Callable
+
+from zigaccel.config import AccelConfig
+from zigaccel.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
+from zigaccel.telemetry import CompilationRecord, Telemetry
+from zigaccel.tier3.codegen import generate_zig_source
+from zigaccel.tier3.compiler import ZigNativeCompiler
+from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
+from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
+from zigaccel.tier3.optimizer import optimize_ir
+from zigaccel.tier3.types import TypeKind, observe_value_type
+
+
+class Tier3Pipeline:
+    """Manages PEP 523 hot-path profiling, lifting, optimization, Zig codegen, and guarded dispatch."""
+
+    def __init__(self, config: AccelConfig, telemetry: Telemetry) -> None:
+        self.config = config
+        self.telemetry = telemetry
+        self.compiler = ZigNativeCompiler(config)
+        self._installed = False
+        self._specialized_codes: dict[int, types.CodeType] = {}
+
+    def _is_excluded(self, code: types.CodeType, f_globals: Any) -> bool:
+        mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
+        if any(mod_name == p or mod_name.startswith(p + ".") for p in self.config.excluded_module_prefixes):
+            return True
+        fn = code.co_filename or ""
+        pkg_root = str(__file__).rsplit("/tier3/", 1)[0]
+        if fn.startswith(pkg_root + "/"):
+            return True
+        return False
+
+    def _on_profile_sample(self, code: types.CodeType, arg_types_tup: tuple[Any, ...], f_globals: Any) -> None:
+        if self._is_excluded(code, f_globals):
+            return
+        key = f"{f_globals.get('__name__', '<unknown>') if isinstance(f_globals, dict) else '<unknown>'}.{getattr(code, 'co_qualname', code.co_name)}"
+        rec = self.telemetry.profiled_functions.setdefault(
+            key,
+            {
+                "qualname": getattr(code, "co_qualname", code.co_name),
+                "module": f_globals.get("__name__", "") if isinstance(f_globals, dict) else "",
+                "filename": code.co_filename,
+                "lineno": code.co_firstlineno,
+                "code": code,
+                "globals": f_globals,
+                "observed_arg_types": set(),
+            },
+        )
+        rec["observed_arg_types"].add(tuple(getattr(t, "__name__", str(t)) for t in arg_types_tup))
+
+    def _on_compile_trigger(
+        self,
+        code: types.CodeType,
+        sample_args: tuple[Any, ...],
+        f_globals: Any,
+        f_builtins: Any,
+        funcobj: Any,
+    ) -> None:
+        if not HOOK_AVAILABLE:
+            return
+        if self._is_excluded(code, f_globals):
+            hook.blacklist_code(code)
+            return
+
+        qual = getattr(code, "co_qualname", code.co_name)
+        mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
+        full_name = f"{mod_name}.{qual}" if mod_name else qual
+
+        observed = tuple(observe_value_type(a) for a in sample_args)
+        arg_type_names = tuple(t.value for t in observed)
+
+        if any(t == TypeKind.UNKNOWN for t in observed):
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=arg_type_names,
+                    reason="unsupported or unstable argument types",
+                )
+            )
+            hook.blacklist_code(code)
+            return
+
+        t0 = time.perf_counter()
+        try:
+            ir = lift_code_to_ir(
+                code,
+                observed,
+                f_globals=f_globals if isinstance(f_globals, dict) else {},
+                f_builtins=f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
+                funcobj=funcobj,
+            )
+            optimize_ir(ir)
+        except LiftError as err:
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=arg_type_names,
+                    reason=str(err),
+                )
+            )
+            hook.blacklist_code(code)
+            return
+        except Exception as err:
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=arg_type_names,
+                    reason=f"lift error: {err}",
+                )
+            )
+            hook.blacklist_code(code)
+            return
+
+        py_guard_types = tuple(t.py_guard_type for t in observed)
+        watched_globals = tuple(sorted(ir.watched_globals)) if ir.watched_globals else None
+
+        # Fast path 1: Zero-compile-time match to precompiled `_zigaccel_core.abi3.so` kernel!
+        matched = match_precompiled_kernel(ir) if not code.co_freevars else None
+        if matched is not None:
+            kname, kfn = matched
+            hook.attach_callable(
+                code,
+                kfn,
+                f_globals if isinstance(f_globals, dict) else {},
+                f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
+                arg_types=py_guard_types,
+                watched_global_keys=watched_globals,
+                watch_builtins=ir.uses_builtins,
+            )
+            self._specialized_codes[id(code)] = code
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            self.telemetry.tier3_kernel_matches += 1
+            self.telemetry.tier3_total_compile_ms += elapsed_ms
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="tier3-kernel",
+                    arg_types=arg_type_names,
+                    compile_ms=elapsed_ms,
+                    cache_hit=True,
+                    optimizations=tuple(ir.optimizations_applied) + (f"kernel:{kname}",),
+                )
+            )
+            return
+
+        # Fast path 2: Standalone Zig codegen + content-addressed native `.so` cache!
+        if not self.config.enable_zig_jit or not self.compiler.available:
+            self.telemetry.tier3_rejected += 1
+            hook.blacklist_code(code)
+            return
+
+        try:
+            zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release)
+            cres = self.compiler.compile_source(zig_src)
+            hook.attach_native(
+                code,
+                str(cres.so_path),
+                "zigaccel_entry",
+                f_globals if isinstance(f_globals, dict) else {},
+                f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
+                arg_types=py_guard_types,
+                watched_global_keys=watched_globals,
+                watch_builtins=ir.uses_builtins,
+                closure_func=funcobj if code.co_freevars else None,
+            )
+            self._specialized_codes[id(code)] = code
+            if cres.cache_hit:
+                self.telemetry.tier3_cache_hits += 1
+            else:
+                self.telemetry.tier3_cache_misses += 1
+            total_ms = (time.perf_counter() - t0) * 1000.0
+            self.telemetry.tier3_total_compile_ms += total_ms
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="tier3-zig",
+                    arg_types=arg_type_names,
+                    compile_ms=total_ms,
+                    cache_hit=cres.cache_hit,
+                    optimizations=tuple(ir.optimizations_applied),
+                    so_path=str(cres.so_path),
+                )
+            )
+        except Exception as err:
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=arg_type_names,
+                    reason=f"codegen/compile error: {err}",
+                )
+            )
+            hook.blacklist_code(code)
+
+    def install(self) -> bool:
+        if self._installed or not HOOK_AVAILABLE:
+            return False
+        hook.install(
+            compile_callback=None if self.config.profile_only else self._on_compile_trigger,
+            profile_callback=self._on_profile_sample if self.config.profile_only else None,
+            fallback_sentinel=GUARD_FALLBACK,
+            hot_threshold=self.config.hot_threshold,
+            loop_threshold=self.config.loop_threshold,
+            profile_only=self.config.profile_only,
+            measure_time=self.config.measure_native_time,
+        )
+        self._installed = True
+        return True
+
+    def uninstall(self) -> None:
+        if not self._installed or not HOOK_AVAILABLE:
+            return
+        hook.uninstall()
+        for code in list(self._specialized_codes.values()):
+            try:
+                hook.reset_code(code)
+            except Exception:
+                pass
+        self._specialized_codes.clear()
+        self._installed = False
+
+    def analyze_callable(
+        self,
+        fn: Callable[..., Any],
+        sample_args: tuple[Any, ...],
+    ) -> dict[str, Any]:
+        """Static + type-observed eligibility report for a Python function without executing Zig."""
+        code = getattr(fn, "__code__", None)
+        if code is None:
+            return {"eligible": False, "reason": "not a Python function"}
+        observed = tuple(observe_value_type(a) for a in sample_args)
+        try:
+            ir = lift_code_to_ir(
+                code,
+                observed,
+                f_globals=getattr(fn, "__globals__", {}),
+                f_builtins=builtins.__dict__,
+            )
+            optimize_ir(ir)
+            matched = match_precompiled_kernel(ir)
+            return {
+                "eligible": True,
+                "qualname": ir.qualname,
+                "arg_types": [t.value for t in observed],
+                "return_type": ir.return_type.value,
+                "dispatch_mode": f"precompiled:{matched[0]}" if matched else "zig-jit",
+                "optimizations": list(ir.optimizations_applied),
+                "watched_globals": sorted(ir.watched_globals),
+                "uses_builtins": ir.uses_builtins,
+                "gil_free": ir.can_release_gil,
+                "ir": ir.dump(),
+            }
+        except LiftError as err:
+            return {
+                "eligible": False,
+                "qualname": getattr(code, "co_qualname", code.co_name),
+                "arg_types": [t.value for t in observed],
+                "reason": str(err),
+            }

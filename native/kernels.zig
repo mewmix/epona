@@ -1,0 +1,640 @@
+const std = @import("std");
+const simd = @import("core_simd.zig");
+
+pub const py = @cImport({
+    @cDefine("Py_LIMITED_API", "0x030B0000");
+    @cInclude("Python.h");
+});
+
+pub const Object = [*c]py.PyObject;
+
+// C helper shims exported by module_core.c (strictly Py_LIMITED_API 3.10+)
+pub extern fn za_return_fallback(module: Object) Object;
+pub extern fn za_borrowed_fallback(module: Object) Object;
+pub extern fn za_return_none() Object;
+pub extern fn za_borrowed_none() Object;
+pub extern fn za_return_bool(v: c_int) Object;
+pub extern fn za_inc_ref(o: Object) Object;
+pub extern fn za_is_long_exact(o: Object) c_int;
+pub extern fn za_is_bool(o: Object) c_int;
+pub extern fn za_is_float_exact(o: Object) c_int;
+pub extern fn za_is_unicode_exact(o: Object) c_int;
+pub extern fn za_is_bytes_exact(o: Object) c_int;
+pub extern fn za_is_list_exact(o: Object) c_int;
+pub extern fn za_is_tuple_exact(o: Object) c_int;
+pub extern fn za_is_dict_exact(o: Object) c_int;
+pub extern fn za_is_unicode(o: Object) c_int;
+pub extern fn za_is_verified_str(module: Object, o: Object) c_int;
+pub extern fn za_new_verified_str(module: Object, ptr: [*]const u8, len: py.Py_ssize_t) Object;
+pub extern fn za_list_get_borrowed(list: Object, idx: py.Py_ssize_t) Object;
+pub extern fn za_list_set_steal(list: Object, idx: py.Py_ssize_t, item: Object) void;
+pub extern fn za_tuple_get_borrowed(tup: Object, idx: py.Py_ssize_t) Object;
+pub extern fn za_tuple_set_steal(tup: Object, idx: py.Py_ssize_t, item: Object) void;
+pub extern fn za_dict_get_borrowed(dict: Object, key: Object) Object;
+pub extern fn za_long_from_limbs(module: Object, limbs: [*]const u64, count: usize) Object;
+pub extern fn za_get_readonly_buffer(obj: Object, out_ptr: *[*]const u8, out_len: *usize, out_view: *py.Py_buffer) c_int;
+pub extern fn za_release_buffer(view: *py.Py_buffer) void;
+
+pub fn valueError(msg: [:0]const u8) Object {
+    py.PyErr_SetString(py.PyExc_ValueError, msg.ptr);
+    return null;
+}
+
+pub fn typeError(msg: [:0]const u8) Object {
+    py.PyErr_SetString(py.PyExc_TypeError, msg.ptr);
+    return null;
+}
+
+/// Helper: extract exact Python int into i64 (rejecting bool and >64-bit ints).
+pub inline fn extractExactI64(obj: Object) ?i64 {
+    if (za_is_long_exact(obj) == 0) return null;
+    var overflow: c_int = 0;
+    const v = py.PyLong_AsLongLongAndOverflow(obj, &overflow);
+    if (overflow != 0) return null;
+    if (v == -1 and py.PyErr_Occurred() != null) {
+        py.PyErr_Clear();
+        return null;
+    }
+    return @intCast(v);
+}
+
+/// Helper: extract Python float OR exact int as f64 (matching Python numeric promotion).
+pub inline fn extractNumberF64(obj: Object) ?f64 {
+    if (za_is_float_exact(obj) != 0) {
+        return py.PyFloat_AsDouble(obj);
+    }
+    if (za_is_long_exact(obj) != 0) {
+        var overflow: c_int = 0;
+        const v = py.PyLong_AsLongLongAndOverflow(obj, &overflow);
+        if (overflow == 0 and !(v == -1 and py.PyErr_Occurred() != null)) {
+            return @floatFromInt(v);
+        }
+        py.PyErr_Clear();
+        const d = py.PyLong_AsDouble(obj);
+        if (d == -1.0 and py.PyErr_Occurred() != null) {
+            py.PyErr_Clear();
+            return null;
+        }
+        return d;
+    }
+    return null;
+}
+
+/// Helper: extract exact float only.
+pub inline fn extractExactF64(obj: Object) ?f64 {
+    if (za_is_float_exact(obj) == 0) return null;
+    return py.PyFloat_AsDouble(obj);
+}
+
+// ============================================================================
+// Tier 1 Kernel: SIMD Hex, ASCII, Byte Ops & Zero-Copy Buffer Ops
+// ============================================================================
+
+export fn za_try_unhex(module: Object, arg: Object, allow_0x: c_int) Object {
+    var slice: []const u8 = undefined;
+    var view: py.Py_buffer = undefined;
+    var has_buf = false;
+    defer if (has_buf) za_release_buffer(&view);
+
+    if (za_is_unicode_exact(arg) != 0) {
+        var sz: py.Py_ssize_t = 0;
+        const ptr = py.PyUnicode_AsUTF8AndSize(arg, &sz);
+        if (ptr == null) return null;
+        slice = ptr[0..@intCast(sz)];
+    } else if (za_is_bytes_exact(arg) != 0) {
+        var ptr: [*c]u8 = null;
+        var sz: py.Py_ssize_t = 0;
+        if (py.PyBytes_AsStringAndSize(arg, &ptr, &sz) < 0) return null;
+        slice = ptr[0..@intCast(sz)];
+    } else {
+        var ptr: [*]const u8 = undefined;
+        var len: usize = 0;
+        if (za_get_readonly_buffer(arg, &ptr, &len, &view) != 0) {
+            py.PyErr_Clear();
+            return za_return_fallback(module);
+        }
+        has_buf = true;
+        slice = ptr[0..len];
+    }
+
+    if (allow_0x != 0) {
+        slice = simd.strip0x(slice);
+    }
+    if ((slice.len & 1) != 0) return za_return_fallback(module);
+
+    const out_len = slice.len / 2;
+    const result = py.PyBytes_FromStringAndSize(null, @intCast(out_len));
+    if (result == null) return null;
+    const out_ptr = py.PyBytes_AsString(result);
+    if (simd.unhex(slice, out_ptr[0..out_len])) {
+        return result;
+    }
+    py.Py_DecRef(result);
+    return za_return_fallback(module);
+}
+
+export fn za_try_hex_encode(module: Object, arg: Object) Object {
+    var ptr: [*]const u8 = undefined;
+    var len: usize = 0;
+    var view: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(arg, &ptr, &len, &view) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&view);
+
+    const out_len = len * 2;
+    const result = py.PyBytes_FromStringAndSize(null, @intCast(out_len));
+    if (result == null) return null;
+    const out_ptr = py.PyBytes_AsString(result);
+    simd.hexEncode(ptr[0..len], out_ptr[0..out_len]);
+    return result;
+}
+
+export fn za_try_is_ascii(module: Object, arg: Object) Object {
+    if (za_is_unicode_exact(arg) != 0) {
+        var sz: py.Py_ssize_t = 0;
+        const ptr = py.PyUnicode_AsUTF8AndSize(arg, &sz);
+        if (ptr == null) return null;
+        return za_return_bool(if (simd.isAscii(ptr[0..@intCast(sz)])) 1 else 0);
+    }
+    var ptr: [*]const u8 = undefined;
+    var len: usize = 0;
+    var view: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(arg, &ptr, &len, &view) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&view);
+    return za_return_bool(if (simd.isAscii(ptr[0..len])) 1 else 0);
+}
+
+export fn za_try_count_byte(module: Object, arg: Object, needle_in: c_int) Object {
+    if (needle_in < 0 or needle_in > 255) return za_return_fallback(module);
+    var ptr: [*]const u8 = undefined;
+    var len: usize = 0;
+    var view: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(arg, &ptr, &len, &view) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&view);
+    const n = simd.countByte(ptr[0..len], @intCast(needle_in));
+    return py.PyLong_FromUnsignedLongLong(@intCast(n));
+}
+
+export fn za_try_xor_bytes(module: Object, data_obj: Object, key_obj: Object) Object {
+    var dptr: [*]const u8 = undefined;
+    var dlen: usize = 0;
+    var dview: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(data_obj, &dptr, &dlen, &dview) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&dview);
+
+    var kptr: [*]const u8 = undefined;
+    var klen: usize = 0;
+    var kview: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(key_obj, &kptr, &klen, &kview) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&kview);
+
+    if (klen == 0) return za_return_fallback(module);
+    const result = py.PyBytes_FromStringAndSize(null, @intCast(dlen));
+    if (result == null) return null;
+    const out_ptr = py.PyBytes_AsString(result);
+
+    // Release GIL for large buffers!
+    if (dlen >= 16384) {
+        const save = py.PyEval_SaveThread();
+        simd.xorRepeating(dptr[0..dlen], kptr[0..klen], out_ptr[0..dlen]);
+        py.PyEval_RestoreThread(save);
+    } else {
+        simd.xorRepeating(dptr[0..dlen], kptr[0..klen], out_ptr[0..dlen]);
+    }
+    return result;
+}
+
+export fn za_try_byte_freq(module: Object, data_obj: Object) Object {
+    var dptr: [*]const u8 = undefined;
+    var dlen: usize = 0;
+    var dview: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(data_obj, &dptr, &dlen, &dview) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&dview);
+
+    var counts: [256]u64 = undefined;
+    if (dlen >= 16384) {
+        const save = py.PyEval_SaveThread();
+        simd.byteFrequency(dptr[0..dlen], &counts);
+        py.PyEval_RestoreThread(save);
+    } else {
+        simd.byteFrequency(dptr[0..dlen], &counts);
+    }
+    const out = py.PyList_New(256);
+    if (out == null) return null;
+    for (counts, 0..) |c, i| {
+        const v = py.PyLong_FromUnsignedLongLong(c);
+        if (v == null) {
+            py.Py_DecRef(out);
+            return null;
+        }
+        za_list_set_steal(out, @intCast(i), v);
+    }
+    return out;
+}
+
+// ============================================================================
+// Tier 1 Kernel: Numeric List & Zero-Copy Buffer Reductions / Fused Pipelines
+// ============================================================================
+
+/// Guarded sum(xs) for homogeneous list[int] or list[float] (strict Python semantics!).
+/// Falls back on non-list, mixed types, bool elements, or >64-bit integer overflow.
+export fn za_try_sum_list(module: Object, list_obj: Object) Object {
+    if (za_is_list_exact(list_obj) == 0) return za_return_fallback(module);
+    const n: usize = @intCast(py.PyList_Size(list_obj));
+    if (n == 0) return py.PyLong_FromLongLong(0);
+
+    const first = za_list_get_borrowed(list_obj, 0);
+    if (za_is_long_exact(first) != 0) {
+        var acc: i128 = 0;
+        for (0..n) |i| {
+            const item = za_list_get_borrowed(list_obj, @intCast(i));
+            const v = extractExactI64(item) orelse return za_return_fallback(module);
+            acc += @as(i128, v);
+        }
+        if (acc >= std.math.minInt(i64) and acc <= std.math.maxInt(i64)) {
+            return py.PyLong_FromLongLong(@intCast(acc));
+        }
+        return za_return_fallback(module);
+    }
+    if (za_is_float_exact(first) != 0) {
+        var acc: f64 = 0.0;
+        for (0..n) |i| {
+            const item = za_list_get_borrowed(list_obj, @intCast(i));
+            const v = extractNumberF64(item) orelse return za_return_fallback(module);
+            acc += v;
+        }
+        return py.PyFloat_FromDouble(acc);
+    }
+    return za_return_fallback(module);
+}
+
+/// Guarded dot product `sum(a * b for a, b in zip(xs, ys))` for list[int] or list[float].
+export fn za_try_dot_list(module: Object, xs_obj: Object, ys_obj: Object) Object {
+    if (za_is_list_exact(xs_obj) == 0 or za_is_list_exact(ys_obj) == 0) return za_return_fallback(module);
+    const nx: usize = @intCast(py.PyList_Size(xs_obj));
+    const ny: usize = @intCast(py.PyList_Size(ys_obj));
+    const n = @min(nx, ny);
+    if (n == 0) return py.PyLong_FromLongLong(0);
+
+    const x0 = za_list_get_borrowed(xs_obj, 0);
+    const y0 = za_list_get_borrowed(ys_obj, 0);
+    if (za_is_long_exact(x0) != 0 and za_is_long_exact(y0) != 0) {
+        var acc: i128 = 0;
+        for (0..n) |i| {
+            const xv = extractExactI64(za_list_get_borrowed(xs_obj, @intCast(i))) orelse return za_return_fallback(module);
+            const yv = extractExactI64(za_list_get_borrowed(ys_obj, @intCast(i))) orelse return za_return_fallback(module);
+            const prod = @as(i128, xv) * @as(i128, yv);
+            const next = @addWithOverflow(acc, prod);
+            if (next[1] != 0) return za_return_fallback(module);
+            acc = next[0];
+        }
+        if (acc >= std.math.minInt(i64) and acc <= std.math.maxInt(i64)) {
+            return py.PyLong_FromLongLong(@intCast(acc));
+        }
+        return za_return_fallback(module);
+    }
+    if ((za_is_float_exact(x0) != 0 or za_is_long_exact(x0) != 0) and
+        (za_is_float_exact(y0) != 0 or za_is_long_exact(y0) != 0))
+    {
+        var acc: f64 = 0.0;
+        var has_float = false;
+        for (0..n) |i| {
+            const xi = za_list_get_borrowed(xs_obj, @intCast(i));
+            const yi = za_list_get_borrowed(ys_obj, @intCast(i));
+            if (za_is_float_exact(xi) != 0 or za_is_float_exact(yi) != 0) has_float = true;
+            const xv = extractNumberF64(xi) orelse return za_return_fallback(module);
+            const yv = extractNumberF64(yi) orelse return za_return_fallback(module);
+            acc += xv * yv;
+        }
+        if (!has_float) return za_return_fallback(module);
+        return py.PyFloat_FromDouble(acc);
+    }
+    return za_return_fallback(module);
+}
+
+/// Fused map-filter-reduce over list[float]/list[int]:
+///   sum(scale * x + bias for x in xs if x > threshold)
+/// Eliminates ALL intermediate Python lists & boxed floats/ints!
+export fn za_try_fused_filter_affine_sum(
+    module: Object,
+    list_obj: Object,
+    cmp_op: c_int, // 0=none, 1=>, 2=>=, 3=<, 4=<=, 5===, 6=!=
+    threshold: f64,
+    scale: f64,
+    bias: f64,
+) Object {
+    if (za_is_list_exact(list_obj) == 0) return za_return_fallback(module);
+    const n: usize = @intCast(py.PyList_Size(list_obj));
+    var acc: f64 = 0.0;
+    for (0..n) |i| {
+        const v = extractNumberF64(za_list_get_borrowed(list_obj, @intCast(i))) orelse return za_return_fallback(module);
+        const keep = switch (cmp_op) {
+            0 => true,
+            1 => v > threshold,
+            2 => v >= threshold,
+            3 => v < threshold,
+            4 => v <= threshold,
+            5 => v == threshold,
+            6 => v != threshold,
+            else => return za_return_fallback(module),
+        };
+        if (keep) {
+            acc += scale * v + bias;
+        }
+    }
+    return py.PyFloat_FromDouble(acc);
+}
+
+/// Fused integer filter-map-reduce:
+///   sum(scale * x + bias for x in xs if pred(x, threshold))
+export fn za_try_fused_filter_affine_sum_i64(
+    module: Object,
+    list_obj: Object,
+    cmp_op: c_int, // 0=none, 1=>, 2=>=, 3=<, 4=<=, 5===, 6=!=, 7=(x%mod==rem)
+    threshold: i64,
+    scale: i64,
+    bias: i64,
+    mod_val: i64,
+) Object {
+    if (za_is_list_exact(list_obj) == 0) return za_return_fallback(module);
+    const n: usize = @intCast(py.PyList_Size(list_obj));
+    var acc: i128 = 0;
+    for (0..n) |i| {
+        const v = extractExactI64(za_list_get_borrowed(list_obj, @intCast(i))) orelse return za_return_fallback(module);
+        const keep = switch (cmp_op) {
+            0 => true,
+            1 => v > threshold,
+            2 => v >= threshold,
+            3 => v < threshold,
+            4 => v <= threshold,
+            5 => v == threshold,
+            6 => v != threshold,
+            7 => blk: {
+                const m = simd.pyModI64(v, mod_val) orelse return za_return_fallback(module);
+                break :blk m == threshold;
+            },
+            else => return za_return_fallback(module),
+        };
+        if (keep) {
+            const term = @as(i128, scale) * @as(i128, v) + @as(i128, bias);
+            const next = @addWithOverflow(acc, term);
+            if (next[1] != 0) return za_return_fallback(module);
+            acc = next[0];
+        }
+    }
+    if (acc >= std.math.minInt(i64) and acc <= std.math.maxInt(i64)) {
+        return py.PyLong_FromLongLong(@intCast(acc));
+    }
+    return za_return_fallback(module);
+}
+
+/// Fused affine map: [scale * x + bias for x in xs] -> list[float]
+export fn za_try_affine_map_f64(module: Object, list_obj: Object, scale: f64, bias: f64) Object {
+    if (za_is_list_exact(list_obj) == 0) return za_return_fallback(module);
+    const n: usize = @intCast(py.PyList_Size(list_obj));
+    // Validate and unbox to native scratch buffer before allocating output list (zero partial side effects on guard fail!)
+    const alloc = std.heap.c_allocator;
+    var stack_buf: [256]f64 = undefined;
+    var heap_buf: ?[]f64 = null;
+    const vals: []f64 = if (n <= stack_buf.len) stack_buf[0..n] else blk: {
+        heap_buf = alloc.alloc(f64, n) catch {
+            py.PyErr_SetString(py.PyExc_MemoryError, "out of memory");
+            return null;
+        };
+        break :blk heap_buf.?;
+    };
+    defer if (heap_buf) |b| alloc.free(b);
+
+    for (0..n) |i| {
+        const v = extractNumberF64(za_list_get_borrowed(list_obj, @intCast(i))) orelse return za_return_fallback(module);
+        vals[i] = scale * v + bias;
+    }
+    const out = py.PyList_New(@intCast(n));
+    if (out == null) return null;
+    for (vals, 0..) |v, i| {
+        const fobj = py.PyFloat_FromDouble(v);
+        if (fobj == null) {
+            py.Py_DecRef(out);
+            return null;
+        }
+        za_list_set_steal(out, @intCast(i), fobj);
+    }
+    return out;
+}
+
+/// Guarded statistics: (mean, variance) in single native pass (Welford or two-pass exact).
+export fn za_try_mean_var_f64(module: Object, list_obj: Object, ddof: c_int) Object {
+    if (za_is_list_exact(list_obj) == 0) return za_return_fallback(module);
+    const n: usize = @intCast(py.PyList_Size(list_obj));
+    if (n == 0 or (ddof != 0 and n <= @as(usize, @intCast(ddof)))) return za_return_fallback(module);
+
+    const alloc = std.heap.c_allocator;
+    var stack_buf: [256]f64 = undefined;
+    var heap_buf: ?[]f64 = null;
+    const vals: []f64 = if (n <= stack_buf.len) stack_buf[0..n] else blk: {
+        heap_buf = alloc.alloc(f64, n) catch {
+            py.PyErr_SetString(py.PyExc_MemoryError, "out of memory");
+            return null;
+        };
+        break :blk heap_buf.?;
+    };
+    defer if (heap_buf) |b| alloc.free(b);
+
+    var sum: f64 = 0.0;
+    for (0..n) |i| {
+        const v = extractNumberF64(za_list_get_borrowed(list_obj, @intCast(i))) orelse return za_return_fallback(module);
+        vals[i] = v;
+        sum += v;
+    }
+    const nf: f64 = @floatFromInt(n);
+    const mean = sum / nf;
+    var sq_sum: f64 = 0.0;
+    for (vals) |v| {
+        const d = v - mean;
+        sq_sum += d * d;
+    }
+    const denom: f64 = @floatFromInt(@as(i64, @intCast(n)) - @as(i64, ddof));
+    const variance = sq_sum / denom;
+
+    const tup = py.PyTuple_New(2);
+    if (tup == null) return null;
+    const m_obj = py.PyFloat_FromDouble(mean);
+    const v_obj = py.PyFloat_FromDouble(variance);
+    if (m_obj == null or v_obj == null) {
+        if (m_obj != null) py.Py_DecRef(m_obj);
+        if (v_obj != null) py.Py_DecRef(v_obj);
+        py.Py_DecRef(tup);
+        return null;
+    }
+    za_tuple_set_steal(tup, 0, m_obj);
+    za_tuple_set_steal(tup, 1, v_obj);
+    return tup;
+}
+
+/// Zero-copy buffer f64 dot product (works on array('d'), memoryview, numpy f64 arrays).
+export fn za_try_buffer_dot_f64(module: Object, a_obj: Object, b_obj: Object) Object {
+    var aptr: [*]const u8 = undefined;
+    var alen: usize = 0;
+    var aview: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(a_obj, &aptr, &alen, &aview) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&aview);
+
+    var bptr: [*]const u8 = undefined;
+    var blen: usize = 0;
+    var bview: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(b_obj, &bptr, &blen, &bview) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&bview);
+
+    if (alen != blen or (alen % 8) != 0) return za_return_fallback(module);
+    if (@intFromPtr(aptr) % 8 != 0 or @intFromPtr(bptr) % 8 != 0) return za_return_fallback(module);
+
+    const n = alen / 8;
+    const xs: [*]const f64 = @ptrCast(@alignCast(aptr));
+    const ys: [*]const f64 = @ptrCast(@alignCast(bptr));
+    var acc: f64 = 0.0;
+    if (n >= 4096) {
+        const save = py.PyEval_SaveThread();
+        acc = simd.dotF64Exact(xs[0..n], ys[0..n]);
+        py.PyEval_RestoreThread(save);
+    } else {
+        acc = simd.dotF64Exact(xs[0..n], ys[0..n]);
+    }
+    return py.PyFloat_FromDouble(acc);
+}
+
+// ============================================================================
+// GIL-Free Parallel Batch Unhex (demonstrating safe native thread pool)
+// ============================================================================
+
+const SliceRef = struct { ptr: [*]const u8, len: usize };
+const OutBuf = struct { ptr: [*]u8, len: usize };
+
+fn unhexWorker(ins: []const SliceRef, outs: []const OutBuf, ok: *std.atomic.Value(u8)) void {
+    for (ins, outs) |src, dst| {
+        if (!simd.unhex(src.ptr[0..src.len], dst.ptr[0..dst.len])) {
+            ok.store(0, .release);
+            return;
+        }
+    }
+}
+
+export fn za_try_parallel_unhex_batch(module: Object, list_obj: Object, num_threads_in: c_int) Object {
+    if (za_is_list_exact(list_obj) == 0) return za_return_fallback(module);
+    const n: usize = @intCast(py.PyList_Size(list_obj));
+    if (n == 0) return py.PyList_New(0);
+
+    const alloc = std.heap.c_allocator;
+    const ins = alloc.alloc(SliceRef, n) catch return py.PyErr_NoMemory();
+    defer alloc.free(ins);
+    const outs = alloc.alloc(OutBuf, n) catch return py.PyErr_NoMemory();
+    defer alloc.free(outs);
+
+    const out_list = py.PyList_New(@intCast(n));
+    if (out_list == null) return null;
+
+    for (0..n) |i| {
+        const item = za_list_get_borrowed(list_obj, @intCast(i));
+        if (za_is_unicode_exact(item) == 0) {
+            py.Py_DecRef(out_list);
+            return za_return_fallback(module);
+        }
+        var sz: py.Py_ssize_t = 0;
+        const ptr = py.PyUnicode_AsUTF8AndSize(item, &sz);
+        if (ptr == null) {
+            py.Py_DecRef(out_list);
+            return null;
+        }
+        const s = simd.strip0x(ptr[0..@intCast(sz)]);
+        if ((s.len & 1) != 0) {
+            py.Py_DecRef(out_list);
+            return za_return_fallback(module);
+        }
+        ins[i] = .{ .ptr = s.ptr, .len = s.len };
+        const bobj = py.PyBytes_FromStringAndSize(null, @intCast(s.len / 2));
+        if (bobj == null) {
+            py.Py_DecRef(out_list);
+            return null;
+        }
+        outs[i] = .{ .ptr = py.PyBytes_AsString(bobj), .len = s.len / 2 };
+        za_list_set_steal(out_list, @intCast(i), bobj);
+    }
+
+    const threads: usize = if (num_threads_in <= 0)
+        @max(1, std.Thread.getCpuCount() catch 1)
+    else
+        @intCast(num_threads_in);
+
+    var ok_val = std.atomic.Value(u8).init(1);
+    const save = py.PyEval_SaveThread();
+    if (threads <= 1 or n < 64) {
+        unhexWorker(ins, outs, &ok_val);
+    } else {
+        const t = @min(threads, n);
+        if (simd.getThreadPool(t)) |pool| {
+            var wg: std.Thread.WaitGroup = .{};
+            const chunk = (n + t - 1) / t;
+            var start: usize = 0;
+            while (start < n) : (start += chunk) {
+                const end = @min(start + chunk, n);
+                pool.spawnWg(&wg, unhexWorker, .{ ins[start..end], outs[start..end], &ok_val });
+            }
+            pool.waitAndWork(&wg);
+        } else |_| {
+            unhexWorker(ins, outs, &ok_val);
+        }
+    }
+    py.PyEval_RestoreThread(save);
+
+    if (ok_val.load(.acquire) == 0) {
+        py.Py_DecRef(out_list);
+        return za_return_fallback(module);
+    }
+    return out_list;
+}
+
+// ============================================================================
+// Provenance-Carrying VerifiedStr Validation (Generalized from VerifiedAddress)
+// ============================================================================
+
+export fn za_validate_ascii_str(module: Object, arg: Object, emit_verified: c_int) Object {
+    // O(1) provenance bypass: Py_IS_TYPE pointer equality check!
+    if (za_is_verified_str(module, arg) != 0) {
+        return za_inc_ref(arg);
+    }
+    if (za_is_unicode_exact(arg) == 0) return za_return_fallback(module);
+    var sz: py.Py_ssize_t = 0;
+    const ptr = py.PyUnicode_AsUTF8AndSize(arg, &sz);
+    if (ptr == null) return null;
+    if (!simd.isAscii(ptr[0..@intCast(sz)])) return za_return_fallback(module);
+    if (emit_verified != 0) {
+        return za_new_verified_str(module, ptr, sz);
+    }
+    return za_inc_ref(arg);
+}
+
+export fn za_deinit_pools() void {
+    simd.deinitAllPools();
+}

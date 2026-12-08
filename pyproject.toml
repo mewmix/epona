@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zigaccel"
+version = "0.1.0"
+description = "Generalized transparent native acceleration runtime for CPython powered by Zig"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "zigaccel contributors" }]
+dependencies = [
+    "packaging>=23.0",
+]
+
+[project.optional-dependencies]
+jit = ["ziglang==0.14.1"]
+dev = [
+    "ziglang==0.14.1",
+    "pytest>=8.0",
+    "hypothesis>=6.100",
+    "pydantic>=2.0",
+    "networkx>=3.0",
+    "toml>=0.10",
+    "jsonschema>=4.0",
+    "msgpack>=1.0",
+]
+
+[project.scripts]
+zigaccel = "zigaccel.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+zigaccel = ["*.so", "*.pyd", "*.dylib"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

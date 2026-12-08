@@ -1,0 +1,1015 @@
+#define Py_LIMITED_API 0x030B0000
+#include <Python.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* =========================================================================
+ * Shared ABI structs matching native/schema_engine.zig
+ * ========================================================================= */
+
+typedef struct {
+    uint8_t kind;
+    uint8_t _pad0;
+    uint16_t _pad1;
+    uint32_t flags;
+    int64_t min_i;
+    int64_t max_i;
+    double min_f;
+    double max_f;
+    uint32_t child_start;
+    uint32_t child_count;
+} SchemaNode;
+
+typedef struct {
+    PyObject *name;
+    uint32_t node_idx;
+    uint8_t required;
+    uint8_t _pad0;
+    uint16_t _pad1;
+    PyObject *default_val;
+} StructField;
+
+typedef struct {
+    uint8_t kind;
+    uint8_t _pad0;
+    uint16_t param;
+} BinFieldDesc;
+
+typedef struct {
+    PyObject *shift_64;
+    PyObject *guard_fallback;
+    PyObject *str_dict;
+    PyObject *str_fields_set;
+    PyObject *str_extra;
+    PyObject *str_private;
+    PyTypeObject *verified_str_type;
+    PyTypeObject *schema_type;
+    allocfunc schema_alloc;
+    PyTypeObject *bin_schema_type;
+    allocfunc bin_schema_alloc;
+    PyTypeObject *lazy_record_type;
+    allocfunc lazy_record_alloc;
+} ModuleState;
+
+typedef struct {
+    PyObject_HEAD
+    PyObject *module_ref;
+    SchemaNode *nodes;
+    size_t node_count;
+    uint32_t *children;
+    size_t children_count;
+    StructField *fields;
+    size_t fields_count;
+    uint32_t root_idx;
+    PyObject *pydantic_cls;       /* Optional bound Pydantic model class for C-level construct */
+    allocfunc pydantic_alloc;
+    PyObject *pydantic_fields_set; /* Pre-built set/frozenset of all fields */
+    PyObject *descr_dict;
+    PyObject *descr_fields_set;
+    PyObject *descr_extra;
+    PyObject *descr_private;
+    descrsetfunc set_dict;
+    descrsetfunc set_fields_set;
+    descrsetfunc set_extra;
+    descrsetfunc set_private;
+    int pydantic_has_defaults;
+    uint64_t hits;
+    uint64_t fallbacks;
+} SchemaObject;
+
+typedef struct {
+    PyObject_HEAD
+    PyObject *module_ref;
+    BinFieldDesc *fields;
+    size_t field_count;
+    PyObject **names;
+    int exact_len;
+} BinarySchemaObject;
+
+typedef struct {
+    PyObject_HEAD
+    BinarySchemaObject *schema;
+    PyObject *raw_bytes; /* owns a bytes object (or pinned copy) */
+    const uint8_t *data_ptr;
+    size_t data_len;
+    uint32_t *offsets;
+    uint32_t *lengths;
+    PyObject **cache;
+} LazyRecordObject;
+
+/* =========================================================================
+ * C Helpers exported to Zig (strictly CPython 3.11+ Limited API)
+ * ========================================================================= */
+
+PyObject *za_return_fallback(PyObject *module) {
+    ModuleState *st = PyModule_GetState(module);
+    Py_INCREF(st->guard_fallback);
+    return st->guard_fallback;
+}
+
+PyObject *za_borrowed_fallback(PyObject *module) {
+    ModuleState *st = PyModule_GetState(module);
+    return st->guard_fallback;
+}
+
+PyObject *za_return_none(void) {
+    Py_INCREF(Py_None);
+    return Py_None;
+}
+
+PyObject *za_borrowed_none(void) {
+    return Py_None;
+}
+
+PyObject *za_return_bool(int v) {
+    PyObject *o = v ? Py_True : Py_False;
+    Py_INCREF(o);
+    return o;
+}
+
+PyObject *za_inc_ref(PyObject *o) {
+    Py_INCREF(o);
+    return o;
+}
+
+int za_is_long_exact(PyObject *o) { return PyLong_CheckExact(o); }
+int za_is_bool(PyObject *o) { return PyBool_Check(o); }
+int za_is_float_exact(PyObject *o) { return PyFloat_CheckExact(o); }
+int za_is_unicode_exact(PyObject *o) { return PyUnicode_CheckExact(o); }
+int za_is_bytes_exact(PyObject *o) { return PyBytes_CheckExact(o); }
+int za_is_list_exact(PyObject *o) { return PyList_CheckExact(o); }
+int za_is_tuple_exact(PyObject *o) { return PyTuple_CheckExact(o); }
+int za_is_dict_exact(PyObject *o) { return PyDict_CheckExact(o); }
+int za_is_unicode(PyObject *o) { return PyUnicode_Check(o); }
+
+int za_is_verified_str(PyObject *module, PyObject *o) {
+    ModuleState *st = PyModule_GetState(module);
+    return Py_IS_TYPE(o, st->verified_str_type);
+}
+
+PyObject *za_new_verified_str(PyObject *module, const char *ptr, Py_ssize_t len) {
+    ModuleState *st = PyModule_GetState(module);
+    PyObject *tmp = PyUnicode_FromStringAndSize(ptr, len);
+    if (!tmp) return NULL;
+    PyObject *vs = PyObject_CallFunctionObjArgs((PyObject *)st->verified_str_type, tmp, NULL);
+    Py_DECREF(tmp);
+    return vs;
+}
+
+PyObject *za_list_get_borrowed(PyObject *list, Py_ssize_t idx) { return PyList_GetItem(list, idx); }
+void za_list_set_steal(PyObject *list, Py_ssize_t idx, PyObject *item) { PyList_SetItem(list, idx, item); }
+PyObject *za_tuple_get_borrowed(PyObject *tup, Py_ssize_t idx) { return PyTuple_GetItem(tup, idx); }
+void za_tuple_set_steal(PyObject *tup, Py_ssize_t idx, PyObject *item) { PyTuple_SetItem(tup, idx, item); }
+PyObject *za_dict_get_borrowed(PyObject *dict, PyObject *key) { return PyDict_GetItem(dict, key); }
+
+PyObject *za_long_from_limbs(PyObject *module, const uint64_t *limbs, size_t count) {
+    ModuleState *st = PyModule_GetState(module);
+    PyObject *value = PyLong_FromUnsignedLongLong(limbs[0]);
+    for (size_t i = 1; value && i < count; i++) {
+        PyObject *shifted = PyNumber_Lshift(value, st->shift_64);
+        Py_DECREF(value);
+        value = shifted;
+        if (shifted && limbs[i]) {
+            PyObject *low = PyLong_FromUnsignedLongLong(limbs[i]);
+            value = low ? PyNumber_Or(shifted, low) : NULL;
+            Py_XDECREF(low);
+            Py_DECREF(shifted);
+        }
+    }
+    return value;
+}
+
+int za_get_readonly_buffer(PyObject *obj, const uint8_t **out_ptr, size_t *out_len, Py_buffer *out_view) {
+    if (PyObject_GetBuffer(obj, out_view, PyBUF_SIMPLE) < 0) {
+        return -1;
+    }
+    *out_ptr = (const uint8_t *)out_view->buf;
+    *out_len = (size_t)out_view->len;
+    return 0;
+}
+
+void za_release_buffer(Py_buffer *view) {
+    PyBuffer_Release(view);
+}
+
+/* =========================================================================
+ * External Zig symbols
+ * ========================================================================= */
+
+extern PyObject *za_try_unhex(PyObject *, PyObject *, int);
+extern PyObject *za_try_hex_encode(PyObject *, PyObject *);
+extern PyObject *za_try_is_ascii(PyObject *, PyObject *);
+extern PyObject *za_try_count_byte(PyObject *, PyObject *, int);
+extern PyObject *za_try_xor_bytes(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_byte_freq(PyObject *, PyObject *);
+extern PyObject *za_try_sum_list(PyObject *, PyObject *);
+extern PyObject *za_try_dot_list(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_fused_filter_affine_sum(PyObject *, PyObject *, int, double, double, double);
+extern PyObject *za_try_fused_filter_affine_sum_i64(PyObject *, PyObject *, int, int64_t, int64_t, int64_t, int64_t);
+extern PyObject *za_try_affine_map_f64(PyObject *, PyObject *, double, double);
+extern PyObject *za_try_mean_var_f64(PyObject *, PyObject *, int);
+extern PyObject *za_try_buffer_dot_f64(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_parallel_unhex_batch(PyObject *, PyObject *, int);
+extern PyObject *za_validate_ascii_str(PyObject *, PyObject *, int);
+extern void za_deinit_pools(void);
+
+extern PyObject *za_schema_check(
+    PyObject *, const SchemaNode *, size_t, const uint32_t *, size_t,
+    const StructField *, size_t, uint32_t, PyObject *
+);
+extern PyObject *za_schema_validate(
+    PyObject *, const SchemaNode *, size_t, const uint32_t *, size_t,
+    const StructField *, size_t, uint32_t, PyObject *
+);
+extern PyObject *za_schema_validate_batch(
+    PyObject *, const SchemaNode *, size_t, const uint32_t *, size_t,
+    const StructField *, size_t, uint32_t, PyObject *
+);
+extern PyObject *za_schema_filter_sum_f64(
+    PyObject *, PyObject *, PyObject *, int, double, PyObject *
+);
+
+extern PyObject *za_bin_decode(
+    PyObject *, const BinFieldDesc *, size_t, PyObject *const *, int, int, PyObject *
+);
+extern int za_bin_scan_lazy(
+    const BinFieldDesc *, size_t, int, const uint8_t *, size_t, uint32_t *, uint32_t *
+);
+extern PyObject *za_bin_decode_field_at(
+    PyObject *, BinFieldDesc, const uint8_t *, size_t, uint32_t
+);
+extern PyObject *za_bin_batch_sum_field(
+    PyObject *, const BinFieldDesc *, size_t, int, size_t, PyObject *
+);
+
+/* =========================================================================
+ * VerifiedStr Type (str subtype carrying validation provenance)
+ * ========================================================================= */
+
+static PyType_Slot VerifiedStr_slots[] = {{0, NULL}};
+static PyType_Spec VerifiedStr_spec = {
+    .name = "_zigaccel_core.VerifiedStr",
+    .basicsize = 0,
+    .flags = Py_TPFLAGS_DEFAULT,
+    .slots = VerifiedStr_slots,
+};
+
+/* =========================================================================
+ * Schema Type (Tier 2 Recursive Runtime Descriptor)
+ * ========================================================================= */
+
+static void Schema_dealloc(PyObject *self_obj) {
+    SchemaObject *self = (SchemaObject *)self_obj;
+    if (self->fields) {
+        for (size_t i = 0; i < self->fields_count; i++) {
+            Py_XDECREF(self->fields[i].name);
+            Py_XDECREF(self->fields[i].default_val);
+        }
+        free(self->fields);
+    }
+    free(self->children);
+    free(self->nodes);
+    Py_XDECREF(self->pydantic_cls);
+    Py_XDECREF(self->pydantic_fields_set);
+    Py_XDECREF(self->descr_dict);
+    Py_XDECREF(self->descr_fields_set);
+    Py_XDECREF(self->descr_extra);
+    Py_XDECREF(self->descr_private);
+    Py_XDECREF(self->module_ref);
+    PyTypeObject *tp = Py_TYPE(self_obj);
+    freefunc free_fn = (freefunc)PyType_GetSlot(tp, Py_tp_free);
+    free_fn(self_obj);
+    Py_DECREF(tp);
+}
+
+static PyObject *Schema_try_check(PyObject *self_obj, PyObject *arg) {
+    SchemaObject *self = (SchemaObject *)self_obj;
+    PyObject *res = za_schema_check(
+        self->module_ref,
+        self->nodes, self->node_count,
+        self->children, self->children_count,
+        self->fields, self->fields_count,
+        self->root_idx, arg
+    );
+    ModuleState *st = PyModule_GetState(self->module_ref);
+    if (res == st->guard_fallback) self->fallbacks++; else if (res) self->hits++;
+    return res;
+}
+
+static PyObject *Schema_try_validate(PyObject *self_obj, PyObject *arg) {
+    SchemaObject *self = (SchemaObject *)self_obj;
+    return za_schema_validate(
+        self->module_ref,
+        self->nodes, self->node_count,
+        self->children, self->children_count,
+        self->fields, self->fields_count,
+        self->root_idx, arg
+    );
+}
+
+static int resolve_descr(PyObject *cls, PyObject *name, PyObject **out_descr, descrsetfunc *out_set) {
+    PyObject *mro = PyObject_GetAttrString(cls, "__mro__");
+    if (!mro) return -1;
+    Py_ssize_t n = PyTuple_Size(mro);
+    PyObject *found = NULL;
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *base = PyTuple_GetItem(mro, i);
+        PyObject *dict = PyObject_GetAttrString(base, "__dict__");
+        if (!dict) { PyErr_Clear(); continue; }
+        PyObject *d = PyObject_GetItem(dict, name);
+        Py_DECREF(dict);
+        if (d) { found = d; break; }
+        PyErr_Clear();
+    }
+    Py_DECREF(mro);
+    if (!found) return -1;
+    descrsetfunc fn = (descrsetfunc)PyType_GetSlot(Py_TYPE(found), Py_tp_descr_set);
+    if (!fn) { Py_DECREF(found); return -1; }
+    Py_XDECREF(*out_descr);
+    *out_descr = found;
+    *out_set = fn;
+    return 0;
+}
+
+static PyObject *Schema_bind_pydantic(PyObject *self_obj, PyObject *args) {
+    SchemaObject *self = (SchemaObject *)self_obj;
+    ModuleState *st = PyModule_GetState(self->module_ref);
+    PyObject *cls = NULL;
+    PyObject *fields_set = NULL;
+    int has_defaults = 0;
+    if (!PyArg_ParseTuple(args, "OO|p", &cls, &fields_set, &has_defaults)) return NULL;
+    if (!PyType_Check(cls)) {
+        PyErr_SetString(PyExc_TypeError, "cls must be a type");
+        return NULL;
+    }
+    allocfunc alloc = (allocfunc)PyType_GetSlot((PyTypeObject *)cls, Py_tp_alloc);
+    if (!alloc) {
+        PyErr_SetString(PyExc_TypeError, "cls has no tp_alloc");
+        return NULL;
+    }
+    if (resolve_descr(cls, st->str_dict, &self->descr_dict, &self->set_dict) < 0 ||
+        resolve_descr(cls, st->str_fields_set, &self->descr_fields_set, &self->set_fields_set) < 0 ||
+        resolve_descr(cls, st->str_extra, &self->descr_extra, &self->set_extra) < 0 ||
+        resolve_descr(cls, st->str_private, &self->descr_private, &self->set_private) < 0) {
+        PyErr_SetString(PyExc_RuntimeError, "failed to resolve Pydantic slot descriptors");
+        return NULL;
+    }
+    Py_XDECREF(self->pydantic_cls);
+    Py_XDECREF(self->pydantic_fields_set);
+    Py_INCREF(cls);
+    Py_INCREF(fields_set);
+    self->pydantic_cls = cls;
+    self->pydantic_alloc = alloc;
+    self->pydantic_fields_set = fields_set;
+    self->pydantic_has_defaults = has_defaults ? 1 : 0;
+    Py_RETURN_NONE;
+}
+
+static PyObject *Schema_try_validate_pydantic(PyObject *self_obj, PyObject *arg) {
+    SchemaObject *self = (SchemaObject *)self_obj;
+    ModuleState *st = PyModule_GetState(self->module_ref);
+    if (!self->pydantic_cls || !PyDict_CheckExact(arg)) {
+        self->fallbacks++;
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+    PyObject *validated = za_schema_validate(
+        self->module_ref,
+        self->nodes, self->node_count,
+        self->children, self->children_count,
+        self->fields, self->fields_count,
+        self->root_idx, arg
+    );
+    if (!validated) return NULL;
+    if (validated == st->guard_fallback) {
+        self->fallbacks++;
+        return validated;
+    }
+
+    PyObject *inst = self->pydantic_alloc((PyTypeObject *)self->pydantic_cls, 0);
+    if (!inst) {
+        Py_DECREF(validated);
+        return NULL;
+    }
+    PyObject *fset = NULL;
+    if (self->pydantic_has_defaults) {
+        fset = PySet_New(NULL);
+        if (!fset) { Py_DECREF(validated); Py_DECREF(inst); return NULL; }
+        for (size_t i = 0; i < self->fields_count; i++) {
+            if (PyDict_GetItem(arg, self->fields[i].name) != NULL) {
+                if (PySet_Add(fset, self->fields[i].name) < 0) {
+                    Py_DECREF(fset); Py_DECREF(validated); Py_DECREF(inst); return NULL;
+                }
+            }
+        }
+    } else {
+        fset = PySet_New(self->pydantic_fields_set);
+        if (!fset) { Py_DECREF(validated); Py_DECREF(inst); return NULL; }
+    }
+
+    int rc = self->set_dict(self->descr_dict, inst, validated);
+    if (rc == 0) rc = self->set_fields_set(self->descr_fields_set, inst, fset);
+    if (rc == 0) rc = self->set_extra(self->descr_extra, inst, Py_None);
+    if (rc == 0) rc = self->set_private(self->descr_private, inst, Py_None);
+    Py_DECREF(validated);
+    Py_DECREF(fset);
+    if (rc < 0) {
+        Py_DECREF(inst);
+        return NULL;
+    }
+    self->hits++;
+    return inst;
+}
+
+static PyObject *Schema_stats(PyObject *self_obj, PyObject *Py_UNUSED(ignored)) {
+    SchemaObject *self = (SchemaObject *)self_obj;
+    return Py_BuildValue("(KK)", (unsigned long long)self->hits, (unsigned long long)self->fallbacks);
+}
+
+static PyObject *Schema_try_validate_batch(PyObject *self_obj, PyObject *arg) {
+    SchemaObject *self = (SchemaObject *)self_obj;
+    return za_schema_validate_batch(
+        self->module_ref,
+        self->nodes, self->node_count,
+        self->children, self->children_count,
+        self->fields, self->fields_count,
+        self->root_idx, arg
+    );
+}
+
+static PyMethodDef Schema_methods[] = {
+    {"try_check", Schema_try_check, METH_O, "Zero-copy validation check; returns True or GUARD_FALLBACK."},
+    {"try_validate", Schema_try_validate, METH_O, "Validate object against compiled runtime schema."},
+    {"try_validate_batch", Schema_try_validate_batch, METH_O, "Validate list of objects in one native call."},
+    {"bind_pydantic", Schema_bind_pydantic, METH_VARARGS, "Bind flat Pydantic v2 model class for C-level slot construction."},
+    {"try_validate_pydantic", Schema_try_validate_pydantic, METH_O, "Validate dict in Zig and construct bound Pydantic v2 model in C."},
+    {"stats", Schema_stats, METH_NOARGS, "Return (hits, fallbacks) tuple."},
+    {NULL, NULL, 0, NULL}
+};
+
+static PyType_Slot Schema_slots[] = {
+    {Py_tp_dealloc, Schema_dealloc},
+    {Py_tp_methods, Schema_methods},
+    {0, NULL}
+};
+
+static PyType_Spec Schema_spec = {
+    .name = "_zigaccel_core.Schema",
+    .basicsize = sizeof(SchemaObject),
+    .flags = Py_TPFLAGS_DEFAULT,
+    .slots = Schema_slots,
+};
+
+/* =========================================================================
+ * LazyRecord Type (Generalized Deferred Materialization Proxy)
+ * ========================================================================= */
+
+static void LazyRecord_dealloc(PyObject *self_obj) {
+    LazyRecordObject *self = (LazyRecordObject *)self_obj;
+    if (self->cache && self->schema) {
+        for (size_t i = 0; i < self->schema->field_count; i++) {
+            Py_XDECREF(self->cache[i]);
+        }
+        free(self->cache);
+    }
+    free(self->offsets);
+    free(self->lengths);
+    Py_XDECREF(self->raw_bytes);
+    Py_XDECREF((PyObject *)self->schema);
+    PyTypeObject *tp = Py_TYPE(self_obj);
+    freefunc free_fn = (freefunc)PyType_GetSlot(tp, Py_tp_free);
+    free_fn(self_obj);
+    Py_DECREF(tp);
+}
+
+static Py_ssize_t LazyRecord_len(PyObject *self_obj) {
+    LazyRecordObject *self = (LazyRecordObject *)self_obj;
+    return (Py_ssize_t)self->schema->field_count;
+}
+
+static PyObject *LazyRecord_get_by_idx(LazyRecordObject *self, size_t idx) {
+    if (!self->cache[idx]) {
+        PyObject *val = za_bin_decode_field_at(
+            self->schema->module_ref,
+            self->schema->fields[idx],
+            self->data_ptr,
+            self->data_len,
+            self->offsets[idx]
+        );
+        if (!val) return NULL;
+        self->cache[idx] = val;
+    }
+    Py_INCREF(self->cache[idx]);
+    return self->cache[idx];
+}
+
+static PyObject *LazyRecord_subscript(PyObject *self_obj, PyObject *key) {
+    LazyRecordObject *self = (LazyRecordObject *)self_obj;
+    BinarySchemaObject *sc = self->schema;
+    if (PyLong_CheckExact(key)) {
+        Py_ssize_t idx = PyLong_AsSsize_t(key);
+        if (idx < 0) idx += (Py_ssize_t)sc->field_count;
+        if (idx < 0 || (size_t)idx >= sc->field_count) {
+            PyErr_SetString(PyExc_IndexError, "field index out of range");
+            return NULL;
+        }
+        return LazyRecord_get_by_idx(self, (size_t)idx);
+    }
+    if (PyUnicode_Check(key)) {
+        /* Fast interned pointer check first, then string compare fallback */
+        for (size_t i = 0; i < sc->field_count; i++) {
+            if (sc->names[i] == key || PyUnicode_Compare(sc->names[i], key) == 0) {
+                return LazyRecord_get_by_idx(self, i);
+            }
+        }
+    }
+    PyErr_SetObject(PyExc_KeyError, key);
+    return NULL;
+}
+
+static PyObject *LazyRecord_materialize(PyObject *self_obj, PyObject *Py_UNUSED(ignored)) {
+    LazyRecordObject *self = (LazyRecordObject *)self_obj;
+    BinarySchemaObject *sc = self->schema;
+    PyObject *d = PyDict_New();
+    if (!d) return NULL;
+    for (size_t i = 0; i < sc->field_count; i++) {
+        PyObject *v = LazyRecord_get_by_idx(self, i);
+        if (!v) { Py_DECREF(d); return NULL; }
+        int rc = PyDict_SetItem(d, sc->names[i], v);
+        Py_DECREF(v);
+        if (rc < 0) { Py_DECREF(d); return NULL; }
+    }
+    return d;
+}
+
+static PyMethodDef LazyRecord_methods[] = {
+    {"materialize", LazyRecord_materialize, METH_NOARGS, "Materialize all fields into a dict."},
+    {NULL, NULL, 0, NULL}
+};
+
+static PyType_Slot LazyRecord_slots[] = {
+    {Py_tp_dealloc, LazyRecord_dealloc},
+    {Py_tp_methods, LazyRecord_methods},
+    {Py_mp_length, LazyRecord_len},
+    {Py_mp_subscript, LazyRecord_subscript},
+    {0, NULL}
+};
+
+static PyType_Spec LazyRecord_spec = {
+    .name = "_zigaccel_core.LazyRecord",
+    .basicsize = sizeof(LazyRecordObject),
+    .flags = Py_TPFLAGS_DEFAULT,
+    .slots = LazyRecord_slots,
+};
+
+/* =========================================================================
+ * BinarySchema Type (Tier 2 Generalized Binary Protocol Descriptor)
+ * ========================================================================= */
+
+static void BinarySchema_dealloc(PyObject *self_obj) {
+    BinarySchemaObject *self = (BinarySchemaObject *)self_obj;
+    if (self->names) {
+        for (size_t i = 0; i < self->field_count; i++) Py_XDECREF(self->names[i]);
+        free(self->names);
+    }
+    free(self->fields);
+    Py_XDECREF(self->module_ref);
+    PyTypeObject *tp = Py_TYPE(self_obj);
+    freefunc free_fn = (freefunc)PyType_GetSlot(tp, Py_tp_free);
+    free_fn(self_obj);
+    Py_DECREF(tp);
+}
+
+static PyObject *BinarySchema_try_decode_dict(PyObject *self_obj, PyObject *arg) {
+    BinarySchemaObject *self = (BinarySchemaObject *)self_obj;
+    return za_bin_decode(self->module_ref, self->fields, self->field_count, self->names, self->exact_len, 1, arg);
+}
+
+static PyObject *BinarySchema_try_decode_tuple(PyObject *self_obj, PyObject *arg) {
+    BinarySchemaObject *self = (BinarySchemaObject *)self_obj;
+    return za_bin_decode(self->module_ref, self->fields, self->field_count, self->names, self->exact_len, 0, arg);
+}
+
+static PyObject *BinarySchema_try_decode_lazy(PyObject *self_obj, PyObject *arg) {
+    BinarySchemaObject *self = (BinarySchemaObject *)self_obj;
+    PyObject *raw_bytes = NULL;
+    if (PyBytes_CheckExact(arg)) {
+        Py_INCREF(arg);
+        raw_bytes = arg;
+    } else {
+        Py_buffer view;
+        if (PyObject_GetBuffer(arg, &view, PyBUF_SIMPLE) < 0) {
+            PyErr_Clear();
+            return za_return_fallback(self->module_ref);
+        }
+        raw_bytes = PyBytes_FromStringAndSize((const char *)view.buf, view.len);
+        PyBuffer_Release(&view);
+        if (!raw_bytes) return NULL;
+    }
+
+    char *dptr = NULL;
+    Py_ssize_t dlen = 0;
+    if (PyBytes_AsStringAndSize(raw_bytes, &dptr, &dlen) < 0) {
+        Py_DECREF(raw_bytes);
+        return NULL;
+    }
+
+    size_t n = self->field_count;
+    uint32_t *offsets = n > 0 ? (uint32_t *)calloc(n, sizeof(uint32_t)) : NULL;
+    uint32_t *lengths = n > 0 ? (uint32_t *)calloc(n, sizeof(uint32_t)) : NULL;
+    if (n > 0 && (!offsets || !lengths)) {
+        free(offsets); free(lengths); Py_DECREF(raw_bytes);
+        return PyErr_NoMemory();
+    }
+    if (!za_bin_scan_lazy(self->fields, n, self->exact_len, (const uint8_t *)dptr, (size_t)dlen, offsets, lengths)) {
+        free(offsets); free(lengths); Py_DECREF(raw_bytes);
+        return za_return_fallback(self->module_ref);
+    }
+
+    ModuleState *st = PyModule_GetState(self->module_ref);
+    LazyRecordObject *rec = (LazyRecordObject *)st->lazy_record_alloc(st->lazy_record_type, 0);
+    if (!rec) {
+        free(offsets); free(lengths); Py_DECREF(raw_bytes);
+        return NULL;
+    }
+    Py_INCREF((PyObject *)self);
+    rec->schema = self;
+    rec->raw_bytes = raw_bytes;
+    rec->data_ptr = (const uint8_t *)dptr;
+    rec->data_len = (size_t)dlen;
+    rec->offsets = offsets;
+    rec->lengths = lengths;
+    rec->cache = n > 0 ? (PyObject **)calloc(n, sizeof(PyObject *)) : NULL;
+    if (n > 0 && !rec->cache) {
+        Py_DECREF(rec);
+        return PyErr_NoMemory();
+    }
+    return (PyObject *)rec;
+}
+
+static PyObject *BinarySchema_try_batch_sum_field(PyObject *self_obj, PyObject *args) {
+    BinarySchemaObject *self = (BinarySchemaObject *)self_obj;
+    PyObject *list_obj = NULL;
+    Py_ssize_t field_idx = 0;
+    if (!PyArg_ParseTuple(args, "On", &list_obj, &field_idx)) return NULL;
+    if (field_idx < 0 || (size_t)field_idx >= self->field_count) {
+        return za_return_fallback(self->module_ref);
+    }
+    return za_bin_batch_sum_field(
+        self->module_ref, self->fields, self->field_count,
+        self->exact_len, (size_t)field_idx, list_obj
+    );
+}
+
+static PyMethodDef BinarySchema_methods[] = {
+    {"try_decode_dict", BinarySchema_try_decode_dict, METH_O, "Decode binary frame to dict."},
+    {"try_decode_tuple", BinarySchema_try_decode_tuple, METH_O, "Decode binary frame to tuple."},
+    {"try_decode_lazy", BinarySchema_try_decode_lazy, METH_O, "Validate binary frame into LazyRecord."},
+    {"try_batch_sum_field", BinarySchema_try_batch_sum_field, METH_VARARGS, "Fused zero-object sum of one numeric field over list of binary frames."},
+    {NULL, NULL, 0, NULL}
+};
+
+static PyType_Slot BinarySchema_slots[] = {
+    {Py_tp_dealloc, BinarySchema_dealloc},
+    {Py_tp_methods, BinarySchema_methods},
+    {0, NULL}
+};
+
+static PyType_Spec BinarySchema_spec = {
+    .name = "_zigaccel_core.BinarySchema",
+    .basicsize = sizeof(BinarySchemaObject),
+    .flags = Py_TPFLAGS_DEFAULT,
+    .slots = BinarySchema_slots,
+};
+
+/* =========================================================================
+ * Module-level constructors & kernel entrypoints
+ * ========================================================================= */
+
+static PyObject *py_compile_schema(PyObject *module, PyObject *args) {
+    PyObject *nodes_seq_in = NULL;
+    PyObject *children_seq_in = NULL;
+    PyObject *fields_seq_in = NULL;
+    unsigned int root_idx = 0;
+    if (!PyArg_ParseTuple(args, "OOOI", &nodes_seq_in, &children_seq_in, &fields_seq_in, &root_idx)) {
+        return NULL;
+    }
+    PyObject *nodes_seq = PySequence_Fast(nodes_seq_in, "nodes must be a sequence");
+    PyObject *children_seq = PySequence_Fast(children_seq_in, "children must be a sequence");
+    PyObject *fields_seq = PySequence_Fast(fields_seq_in, "fields must be a sequence");
+    if (!nodes_seq || !children_seq || !fields_seq) {
+        Py_XDECREF(nodes_seq); Py_XDECREF(children_seq); Py_XDECREF(fields_seq);
+        return NULL;
+    }
+    Py_ssize_t nn = PySequence_Size(nodes_seq);
+    Py_ssize_t nc = PySequence_Size(children_seq);
+    Py_ssize_t nf = PySequence_Size(fields_seq);
+
+    ModuleState *st = PyModule_GetState(module);
+    SchemaObject *obj = (SchemaObject *)st->schema_alloc(st->schema_type, 0);
+    if (!obj) {
+        Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+        return NULL;
+    }
+    Py_INCREF(module);
+    obj->module_ref = module;
+    obj->node_count = (size_t)nn;
+    obj->children_count = (size_t)nc;
+    obj->fields_count = (size_t)nf;
+    obj->root_idx = root_idx;
+    obj->nodes = nn > 0 ? (SchemaNode *)calloc((size_t)nn, sizeof(SchemaNode)) : NULL;
+    obj->children = nc > 0 ? (uint32_t *)calloc((size_t)nc, sizeof(uint32_t)) : NULL;
+    obj->fields = nf > 0 ? (StructField *)calloc((size_t)nf, sizeof(StructField)) : NULL;
+    if ((nn > 0 && !obj->nodes) || (nc > 0 && !obj->children) || (nf > 0 && !obj->fields)) {
+        Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+        Py_DECREF(obj);
+        return PyErr_NoMemory();
+    }
+
+    for (Py_ssize_t i = 0; i < nn; i++) {
+        PyObject *item = PySequence_GetItem(nodes_seq, i);
+        unsigned int kind = 0, flags = 0, cstart = 0, ccount = 0;
+        long long min_i = 0, max_i = -1;
+        double min_f = 0.0, max_f = 0.0;
+        if (!item || !PyArg_ParseTuple(item, "IILLddII", &kind, &flags, &min_i, &max_i, &min_f, &max_f, &cstart, &ccount)) {
+            Py_XDECREF(item); Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+            Py_DECREF(obj);
+            return NULL;
+        }
+        Py_DECREF(item);
+        if (kind > 12) {
+            Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj);
+            PyErr_SetString(PyExc_ValueError, "invalid schema node kind");
+            return NULL;
+        }
+        obj->nodes[i].kind = (uint8_t)kind;
+        obj->nodes[i].flags = (uint32_t)flags;
+        obj->nodes[i].min_i = (int64_t)min_i;
+        obj->nodes[i].max_i = (int64_t)max_i;
+        obj->nodes[i].min_f = min_f;
+        obj->nodes[i].max_f = max_f;
+        obj->nodes[i].child_start = cstart;
+        obj->nodes[i].child_count = ccount;
+    }
+
+    for (Py_ssize_t i = 0; i < nc; i++) {
+        PyObject *item = PySequence_GetItem(children_seq, i);
+        if (!item) { Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj); return NULL; }
+        unsigned long v = PyLong_AsUnsignedLong(item);
+        Py_DECREF(item);
+        if (PyErr_Occurred()) { Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj); return NULL; }
+        obj->children[i] = (uint32_t)v;
+    }
+
+    for (Py_ssize_t i = 0; i < nf; i++) {
+        PyObject *item = PySequence_GetItem(fields_seq, i);
+        PyObject *name_obj = NULL;
+        unsigned int node_idx = 0;
+        int required = 1;
+        PyObject *default_val = NULL;
+        int has_default = 0;
+        if (!item || !PyArg_ParseTuple(item, "UIpOp", &name_obj, &node_idx, &required, &default_val, &has_default)) {
+            Py_XDECREF(item); Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+            Py_DECREF(obj);
+            return NULL;
+        }
+        Py_INCREF(name_obj);
+        PyUnicode_InternInPlace(&name_obj);
+        obj->fields[i].name = name_obj;
+        obj->fields[i].node_idx = node_idx;
+        obj->fields[i].required = required ? 1 : 0;
+        if (has_default) {
+            Py_INCREF(default_val);
+            obj->fields[i].default_val = default_val;
+        } else {
+            obj->fields[i].default_val = NULL;
+        }
+        Py_DECREF(item);
+    }
+
+    Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+    return (PyObject *)obj;
+}
+
+static PyObject *py_compile_binary_schema(PyObject *module, PyObject *args) {
+    PyObject *specs_in = NULL;
+    PyObject *names_in = NULL;
+    int exact_len = 1;
+    if (!PyArg_ParseTuple(args, "OO|p", &specs_in, &names_in, &exact_len)) return NULL;
+    PyObject *specs = PySequence_Fast(specs_in, "field_specs must be a sequence");
+    PyObject *names = PySequence_Fast(names_in, "field_names must be a sequence");
+    if (!specs || !names) { Py_XDECREF(specs); Py_XDECREF(names); return NULL; }
+    Py_ssize_t n = PySequence_Size(specs);
+    if (n != PySequence_Size(names)) {
+        Py_DECREF(specs); Py_DECREF(names);
+        PyErr_SetString(PyExc_ValueError, "field_specs and field_names length mismatch");
+        return NULL;
+    }
+
+    ModuleState *st = PyModule_GetState(module);
+    BinarySchemaObject *obj = (BinarySchemaObject *)st->bin_schema_alloc(st->bin_schema_type, 0);
+    if (!obj) { Py_DECREF(specs); Py_DECREF(names); return NULL; }
+    Py_INCREF(module);
+    obj->module_ref = module;
+    obj->field_count = (size_t)n;
+    obj->exact_len = exact_len ? 1 : 0;
+    obj->fields = n > 0 ? (BinFieldDesc *)calloc((size_t)n, sizeof(BinFieldDesc)) : NULL;
+    obj->names = n > 0 ? (PyObject **)calloc((size_t)n, sizeof(PyObject *)) : NULL;
+    if (n > 0 && (!obj->fields || !obj->names)) {
+        Py_DECREF(specs); Py_DECREF(names); Py_DECREF(obj);
+        return PyErr_NoMemory();
+    }
+
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *sp = PySequence_GetItem(specs, i);
+        unsigned int kind = 0, param = 0;
+        if (!sp || !PyArg_ParseTuple(sp, "II", &kind, &param)) {
+            Py_XDECREF(sp); Py_DECREF(specs); Py_DECREF(names); Py_DECREF(obj);
+            return NULL;
+        }
+        Py_DECREF(sp);
+        if (kind > 24) {
+            Py_DECREF(specs); Py_DECREF(names); Py_DECREF(obj);
+            PyErr_SetString(PyExc_ValueError, "invalid binary field kind");
+            return NULL;
+        }
+        obj->fields[i].kind = (uint8_t)kind;
+        obj->fields[i].param = (uint16_t)param;
+
+        PyObject *nm = PySequence_GetItem(names, i);
+        if (!nm || !PyUnicode_Check(nm)) {
+            Py_XDECREF(nm); Py_DECREF(specs); Py_DECREF(names); Py_DECREF(obj);
+            PyErr_SetString(PyExc_TypeError, "field names must be strings");
+            return NULL;
+        }
+        PyUnicode_InternInPlace(&nm);
+        obj->names[i] = nm;
+    }
+
+    Py_DECREF(specs); Py_DECREF(names);
+    return (PyObject *)obj;
+}
+
+static PyObject *py_try_unhex(PyObject *m, PyObject *args) {
+    PyObject *arg = NULL; int allow_0x = 1;
+    if (!PyArg_ParseTuple(args, "O|p", &arg, &allow_0x)) return NULL;
+    return za_try_unhex(m, arg, allow_0x);
+}
+
+static PyObject *py_try_count_byte(PyObject *m, PyObject *args) {
+    PyObject *arg = NULL; int needle = 0;
+    if (!PyArg_ParseTuple(args, "Oi", &arg, &needle)) return NULL;
+    return za_try_count_byte(m, arg, needle);
+}
+
+static PyObject *py_try_xor_bytes(PyObject *m, PyObject *args) {
+    PyObject *d = NULL, *k = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &d, &k)) return NULL;
+    return za_try_xor_bytes(m, d, k);
+}
+
+static PyObject *py_try_dot_list(PyObject *m, PyObject *args) {
+    PyObject *a = NULL, *b = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
+    return za_try_dot_list(m, a, b);
+}
+
+static PyObject *py_try_fused_filter_affine_sum(PyObject *m, PyObject *args) {
+    PyObject *xs = NULL; int cmp_op = 0; double thr = 0.0, sc = 1.0, bi = 0.0;
+    if (!PyArg_ParseTuple(args, "Oiddd", &xs, &cmp_op, &thr, &sc, &bi)) return NULL;
+    return za_try_fused_filter_affine_sum(m, xs, cmp_op, thr, sc, bi);
+}
+
+static PyObject *py_try_fused_filter_affine_sum_i64(PyObject *m, PyObject *args) {
+    PyObject *xs = NULL; int cmp_op = 0; long long thr = 0, sc = 1, bi = 0, mv = 1;
+    if (!PyArg_ParseTuple(args, "OiLLL|L", &xs, &cmp_op, &thr, &sc, &bi, &mv)) return NULL;
+    return za_try_fused_filter_affine_sum_i64(m, xs, cmp_op, thr, sc, bi, mv);
+}
+
+static PyObject *py_try_affine_map_f64(PyObject *m, PyObject *args) {
+    PyObject *xs = NULL; double sc = 1.0, bi = 0.0;
+    if (!PyArg_ParseTuple(args, "Odd", &xs, &sc, &bi)) return NULL;
+    return za_try_affine_map_f64(m, xs, sc, bi);
+}
+
+static PyObject *py_try_mean_var_f64(PyObject *m, PyObject *args) {
+    PyObject *xs = NULL; int ddof = 0;
+    if (!PyArg_ParseTuple(args, "O|i", &xs, &ddof)) return NULL;
+    return za_try_mean_var_f64(m, xs, ddof);
+}
+
+static PyObject *py_try_buffer_dot_f64(PyObject *m, PyObject *args) {
+    PyObject *a = NULL, *b = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
+    return za_try_buffer_dot_f64(m, a, b);
+}
+
+static PyObject *py_try_parallel_unhex_batch(PyObject *m, PyObject *args) {
+    PyObject *lst = NULL; int nthreads = 0;
+    if (!PyArg_ParseTuple(args, "O|i", &lst, &nthreads)) return NULL;
+    return za_try_parallel_unhex_batch(m, lst, nthreads);
+}
+
+static PyObject *py_validate_ascii_str(PyObject *m, PyObject *args) {
+    PyObject *arg = NULL; int emit_verified = 1;
+    if (!PyArg_ParseTuple(args, "O|p", &arg, &emit_verified)) return NULL;
+    return za_validate_ascii_str(m, arg, emit_verified);
+}
+
+static PyObject *py_schema_filter_sum_f64(PyObject *m, PyObject *args) {
+    PyObject *lst = NULL, *fk = NULL, *sk = NULL; int op = 0; double thr = 0.0;
+    if (!PyArg_ParseTuple(args, "OOidO", &lst, &fk, &op, &thr, &sk)) return NULL;
+    return za_schema_filter_sum_f64(m, lst, fk, op, thr, sk);
+}
+
+static PyMethodDef module_methods[] = {
+    {"compile_schema", py_compile_schema, METH_VARARGS, "Compile recursive runtime schema descriptor."},
+    {"compile_binary_schema", py_compile_binary_schema, METH_VARARGS, "Compile generalized binary layout descriptor."},
+    {"try_unhex", py_try_unhex, METH_VARARGS, "SIMD guarded hex decoder."},
+    {"try_hex_encode", za_try_hex_encode, METH_O, "Fast guarded hex encoder."},
+    {"try_is_ascii", za_try_is_ascii, METH_O, "SIMD ASCII check."},
+    {"try_count_byte", py_try_count_byte, METH_VARARGS, "SIMD byte counter."},
+    {"try_xor_bytes", py_try_xor_bytes, METH_VARARGS, "SIMD repeating-key XOR (GIL-released for large buffers)."},
+    {"try_byte_freq", za_try_byte_freq, METH_O, "256-bucket byte frequency histogram."},
+    {"try_sum_list", za_try_sum_list, METH_O, "Guarded homogeneous list sum (i64 overflow-checked / exact f64)."},
+    {"try_dot_list", py_try_dot_list, METH_VARARGS, "Guarded list dot product."},
+    {"try_fused_filter_affine_sum", py_try_fused_filter_affine_sum, METH_VARARGS, "Fused float filter+affine+sum."},
+    {"try_fused_filter_affine_sum_i64", py_try_fused_filter_affine_sum_i64, METH_VARARGS, "Fused int filter+affine+sum."},
+    {"try_affine_map_f64", py_try_affine_map_f64, METH_VARARGS, "Fused affine list transform."},
+    {"try_mean_var_f64", py_try_mean_var_f64, METH_VARARGS, "Single-pass mean and variance."},
+    {"try_buffer_dot_f64", py_try_buffer_dot_f64, METH_VARARGS, "Zero-copy buffer f64 dot product."},
+    {"try_parallel_unhex_batch", py_try_parallel_unhex_batch, METH_VARARGS, "GIL-free parallel batch unhex."},
+    {"validate_ascii_str", py_validate_ascii_str, METH_VARARGS, "Provenance-carrying ASCII str validation."},
+    {"schema_filter_sum_f64", py_schema_filter_sum_f64, METH_VARARGS, "Fused dict-list filter + sum."},
+    {NULL, NULL, 0, NULL}
+};
+
+static int module_exec(PyObject *module) {
+    ModuleState *st = PyModule_GetState(module);
+    st->shift_64 = PyLong_FromLong(64);
+    st->guard_fallback = PyObject_CallNoArgs((PyObject *)&PyBaseObject_Type);
+    st->str_dict = PyUnicode_InternFromString("__dict__");
+    st->str_fields_set = PyUnicode_InternFromString("__pydantic_fields_set__");
+    st->str_extra = PyUnicode_InternFromString("__pydantic_extra__");
+    st->str_private = PyUnicode_InternFromString("__pydantic_private__");
+    if (!st->shift_64 || !st->guard_fallback || !st->str_dict || !st->str_fields_set || !st->str_extra || !st->str_private) return -1;
+
+    PyObject *bases = PyTuple_Pack(1, (PyObject *)&PyUnicode_Type);
+    if (!bases) return -1;
+    st->verified_str_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &VerifiedStr_spec, bases);
+    Py_DECREF(bases);
+    if (!st->verified_str_type) return -1;
+
+    st->schema_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &Schema_spec, NULL);
+    st->bin_schema_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &BinarySchema_spec, NULL);
+    st->lazy_record_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &LazyRecord_spec, NULL);
+    if (!st->schema_type || !st->bin_schema_type || !st->lazy_record_type) return -1;
+
+    st->schema_alloc = (allocfunc)PyType_GetSlot(st->schema_type, Py_tp_alloc);
+    st->bin_schema_alloc = (allocfunc)PyType_GetSlot(st->bin_schema_type, Py_tp_alloc);
+    st->lazy_record_alloc = (allocfunc)PyType_GetSlot(st->lazy_record_type, Py_tp_alloc);
+
+    if (PyModule_AddObjectRef(module, "GUARD_FALLBACK", st->guard_fallback) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "VerifiedStr", (PyObject *)st->verified_str_type) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "Schema", (PyObject *)st->schema_type) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "BinarySchema", (PyObject *)st->bin_schema_type) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "LazyRecord", (PyObject *)st->lazy_record_type) < 0) return -1;
+    return 0;
+}
+
+static void module_free(void *module_ptr) {
+    ModuleState *st = PyModule_GetState((PyObject *)module_ptr);
+    if (st) {
+        Py_CLEAR(st->shift_64);
+        Py_CLEAR(st->guard_fallback);
+        Py_CLEAR(st->str_dict);
+        Py_CLEAR(st->str_fields_set);
+        Py_CLEAR(st->str_extra);
+        Py_CLEAR(st->str_private);
+        Py_CLEAR(st->verified_str_type);
+        Py_CLEAR(st->schema_type);
+        Py_CLEAR(st->bin_schema_type);
+        Py_CLEAR(st->lazy_record_type);
+    }
+    za_deinit_pools();
+}
+
+static PyModuleDef_Slot module_slots[] = {
+    {Py_mod_exec, module_exec},
+    {0, NULL}
+};
+
+static struct PyModuleDef module_def = {
+    PyModuleDef_HEAD_INIT,
+    .m_name = "_zigaccel_core",
+    .m_doc = "Portable CPython 3.11+ Limited API core runtime for zigaccel powered by Zig.",
+    .m_size = sizeof(ModuleState),
+    .m_methods = module_methods,
+    .m_slots = module_slots,
+    .m_free = module_free,
+};
+
+PyMODINIT_FUNC PyInit__zigaccel_core(void) {
+    return PyModuleDef_Init(&module_def);
+}
