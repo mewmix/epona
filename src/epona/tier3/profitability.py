@@ -5,7 +5,7 @@ Implements explicit per-call saving and break-even utility estimates:
     utility = expected_remaining_calls * saving - T_compile - T_attach
 
 Uses distinct admission policies for:
-  - "kernel": zero-compile precompiled `_zigaccel_core` kernels (T_compile = 0)
+  - "kernel": zero-compile precompiled `_epona_core` kernels (T_compile = 0)
   - "warm":   warm manifest / cached `.so` attachment (T_compile = 0, T_attach ~ 0.3 ms)
   - "cold":   cold Zig compilation (T_compile ~ 210 ms warm toolchain)
 """
@@ -14,8 +14,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from zigaccel.tier3.ir import IRFunction
-from zigaccel.tier3.types import TypeKind
+from epona.tier3.ir import IRFunction
+from epona.tier3.types import TypeKind
 
 # Empirically calibrated cost constants on CPython 3.12 x86_64 (nanoseconds)
 _T_DISPATCH_NS = 46.0

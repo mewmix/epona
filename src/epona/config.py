@@ -1,11 +1,11 @@
-"""Runtime configuration for zigaccel (zero-dataclasses, lazy pathlib for fast cold startup)."""
+"""Runtime configuration for epona (zero-dataclasses, lazy pathlib for fast cold startup)."""
 
 from __future__ import annotations
 
 import os
 
 _DEFAULT_EXCLUDED_MODULE_PREFIXES: tuple[str, ...] = (
-    "zigaccel",
+    "epona",
     "importlib",
     "_frozen_importlib",
     "pkgutil",
@@ -28,12 +28,12 @@ _DEFAULT_EXCLUDED_MODULE_PREFIXES: tuple[str, ...] = (
 
 
 def _default_cache_dir_str() -> str:
-    env = os.environ.get("ZIGACCEL_CACHE_DIR")
+    env = os.environ.get("EPONA_CACHE_DIR")
     if env:
         return env
     xdg = os.environ.get("XDG_CACHE_HOME")
     base = xdg if xdg else os.path.join(os.path.expanduser("~"), ".cache")
-    return os.path.join(base, "zigaccel")
+    return os.path.join(base, "epona")
 
 
 def default_cache_dir() -> Path:

@@ -1,12 +1,12 @@
-"""Command-line interface for zigaccel.
+"""Command-line interface for epona.
 
 Supports:
-    zigaccel profile app.py [args...]
-    zigaccel analyze app.py [args...]
-    zigaccel verify app.py [args...]
-    zigaccel run app.py [args...]
-    zigaccel --auto app.py [args...]
-    python -m zigaccel -m some_package [args...]
+    epona profile app.py [args...]
+    epona analyze app.py [args...]
+    epona verify app.py [args...]
+    epona run app.py [args...]
+    epona --auto app.py [args...]
+    python -m epona -m some_package [args...]
 """
 
 from __future__ import annotations
@@ -23,11 +23,11 @@ import time
 from pathlib import Path
 from typing import Any
 
-from zigaccel import AcceleratorRuntime, AccelConfig
-from zigaccel.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
-from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
-from zigaccel.tier3.optimizer import optimize_ir
-from zigaccel.tier3.types import TypeKind
+from epona import AcceleratorRuntime, AccelConfig
+from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
+from epona.tier3.lifter import LiftError, lift_code_to_ir
+from epona.tier3.optimizer import optimize_ir
+from epona.tier3.types import TypeKind
 
 
 def _execute_target(target: str, target_args: list[str], *, as_module: bool) -> None:
@@ -72,7 +72,7 @@ def _cmd_run(target: str, target_args: list[str], *, as_module: bool, args: argp
         else:
             t1, t2, t3 = snap["tier1"], snap["tier2"], snap["tier3"]
             print(
-                f"\n[zigaccel] wall={elapsed_ms:.2f} ms | "
+                f"\n[epona] wall={elapsed_ms:.2f} ms | "
                 f"tier1_hits={t1['hits']} (fb={t1['fallbacks']}) | "
                 f"tier2_hits={t2['hits']} (fb={t2['fallbacks']}) | "
                 f"tier3_hits={t3['native_hits']} (fb={t3['guard_fails']}, "
@@ -119,7 +119,7 @@ def _cmd_profile(target: str, target_args: list[str], *, as_module: bool, args: 
         }
         print(json.dumps(out, indent=2))
     else:
-        print(f"=== zigaccel profile ({elapsed_ms:.2f} ms) ===")
+        print(f"=== epona profile ({elapsed_ms:.2f} ms) ===")
         print(sio.getvalue())
         print(f"Observed {len(rt.telemetry.profiled_functions)} hot Python call sites.")
     return 0
@@ -180,7 +180,7 @@ def _cmd_analyze(target: str, target_args: list[str], *, as_module: bool, args: 
     if args.json:
         print(json.dumps({"eligible": eligible, "ineligible": ineligible}, indent=2))
     else:
-        print(f"=== zigaccel analyze: {len(eligible)} eligible, {len(ineligible)} ineligible ===")
+        print(f"=== epona analyze: {len(eligible)} eligible, {len(ineligible)} ineligible ===")
         for item in eligible:
             print(f"  [ELIGIBLE]   {item['function']}({', '.join(item['arg_types'])}) -> {item['return_type']}  opts={item['optimizations']}")
         for item in ineligible[:20]:
@@ -189,13 +189,13 @@ def _cmd_analyze(target: str, target_args: list[str], *, as_module: bool, args: 
 
 
 def _cmd_verify(target: str, target_args: list[str], *, as_module: bool, args: argparse.Namespace) -> int:
-    """Run target in isolated stock CPython vs zigaccel subprocesses and verify identical outputs & exit code."""
+    """Run target in isolated stock CPython vs epona subprocesses and verify identical outputs & exit code."""
     base_cmd = [sys.executable]
     stock_cmd = [*base_cmd, "-m", target, *target_args] if as_module else [*base_cmd, target, *target_args]
     accel_cmd = (
-        [*base_cmd, "-m", "zigaccel", "run", "-m", target, *target_args]
+        [*base_cmd, "-m", "epona", "run", "-m", target, *target_args]
         if as_module
-        else [*base_cmd, "-m", "zigaccel", "run", target, *target_args]
+        else [*base_cmd, "-m", "epona", "run", target, *target_args]
     )
 
     t0 = time.perf_counter()
@@ -220,7 +220,7 @@ def _cmd_verify(target: str, target_args: list[str], *, as_module: bool, args: a
     else:
         status = "PASS" if matched else "FAIL"
         print(
-            f"[zigaccel verify] {status} | stock={stock_ms:.2f} ms vs zigaccel={accel_ms:.2f} ms "
+            f"[epona verify] {status} | stock={stock_ms:.2f} ms vs epona={accel_ms:.2f} ms "
             f"({report['speedup']:.2f}x) | rc={p_stock.returncode}/{p_accel.returncode}"
         )
         if not matched:
@@ -234,7 +234,7 @@ def _cmd_verify(target: str, target_args: list[str], *, as_module: bool, args: a
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
 
-    # Support shorthand: `zigaccel --auto app.py ...` and `python -m zigaccel -m pkg ...`
+    # Support shorthand: `epona --auto app.py ...` and `python -m epona -m pkg ...`
     if argv and argv[0] == "--auto":
         argv = ["run", *argv[1:]]
     elif argv and argv[0] == "-m":
@@ -244,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
             argv = ["run", *argv]
 
     parser = argparse.ArgumentParser(
-        prog="zigaccel",
+        prog="epona",
         description="Generalized transparent Zig acceleration runtime for CPython.",
     )
     sub = parser.add_subparsers(dest="command", required=True)

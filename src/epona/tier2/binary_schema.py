@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
+from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
 
 # Must match BinKind enum in native/schema_engine.zig
 BIN_KINDS: dict[str, int] = {
@@ -49,7 +49,7 @@ class BinaryLayout:
 
     def __init__(self, fields: Sequence[BinaryField], *, exact_len: bool = True) -> None:
         if not CORE_AVAILABLE:
-            raise RuntimeError("_zigaccel_core native extension not available")
+            raise RuntimeError("_epona_core native extension not available")
         self.fields = tuple(fields)
         self.exact_len = exact_len
         self._name_to_idx = {f.name: i for i, f in enumerate(self.fields)}

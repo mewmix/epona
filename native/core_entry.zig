@@ -1,4 +1,4 @@
-// Single Zig compilation unit aggregating all _zigaccel_core modules.
+// Single Zig compilation unit aggregating all _epona_core modules.
 comptime {
     _ = @import("core_simd.zig");
     _ = @import("kernels.zig");

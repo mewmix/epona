@@ -5,9 +5,9 @@ from __future__ import annotations
 import typing
 from typing import Any, get_args, get_origin
 
-from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK
-from zigaccel.telemetry import Telemetry
-from zigaccel.tier2.descriptors import CompiledSchema, compile_schema
+from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK
+from epona.telemetry import Telemetry
+from epona.tier2.descriptors import CompiledSchema, compile_schema
 
 
 def _has_nested_pydantic(cls: type) -> bool:
@@ -25,7 +25,7 @@ def _has_nested_pydantic(cls: type) -> bool:
 class PydanticAccelerator:
     """Transparently accelerates unmodified Pydantic v2 BaseModel.model_validate calls.
 
-    For eligible flat models, binds a C-level slot constructor directly inside `_zigaccel_core.Schema`
+    For eligible flat models, binds a C-level slot constructor directly inside `_epona_core.Schema`
     so validation + Pydantic object construction execute in a single Zig+C crossing with minimal
     Python wrapper overhead. Falls back transparently to stock `pydantic_core` on any custom
     validator, nested coercion edge case, extra kwargs, or invalid input.

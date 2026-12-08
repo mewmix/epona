@@ -1,11 +1,11 @@
-"""zigaccel: Generalized transparent native acceleration runtime for CPython powered by Zig.
+"""epona: Generalized transparent native acceleration runtime for CPython powered by Zig.
 
 Programmatic API:
-    import zigaccel
-    zigaccel.install()    # Activate all three acceleration tiers transparently
+    import epona
+    epona.install()    # Activate all three acceleration tiers transparently
     ...
-    print(zigaccel.stats())
-    zigaccel.uninstall()
+    print(epona.stats())
+    epona.uninstall()
 """
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ class AcceleratorRuntime:
     """Unified controller coordinating Tier 1, Tier 2, and Tier 3 acceleration."""
 
     def __init__(self, config: AccelConfig | None = None) -> None:
-        from zigaccel.config import AccelConfig
+        from epona.config import AccelConfig
 
         self.config = config or AccelConfig()
         self._installed = False
@@ -93,25 +93,25 @@ class AcceleratorRuntime:
 
     @cached_property
     def telemetry(self):
-        from zigaccel.telemetry import Telemetry
+        from epona.telemetry import Telemetry
         return Telemetry()
 
     @cached_property
     def tier1(self):
-        from zigaccel.tier1.registry import KernelRegistry
-        from zigaccel.tier1.builtin_kernels import register_builtin_kernels
+        from epona.tier1.registry import KernelRegistry
+        from epona.tier1.builtin_kernels import register_builtin_kernels
         registry = KernelRegistry(telemetry=self.telemetry)
         register_builtin_kernels(registry)
         return registry
 
     @cached_property
     def tier2_pydantic(self):
-        from zigaccel.tier2.pydantic_hook import PydanticAccelerator
+        from epona.tier2.pydantic_hook import PydanticAccelerator
         return PydanticAccelerator(telemetry=self.telemetry)
 
     @cached_property
     def tier2_jsonschema(self):
-        from zigaccel.tier2.jsonschema_hook import JsonSchemaAccelerator
+        from epona.tier2.jsonschema_hook import JsonSchemaAccelerator
         return JsonSchemaAccelerator(telemetry=self.telemetry)
 
     def _activate_jsonschema(self, module):
@@ -120,7 +120,7 @@ class AcceleratorRuntime:
 
     @cached_property
     def tier3(self):
-        from zigaccel.tier3.pipeline import Tier3Pipeline
+        from epona.tier3.pipeline import Tier3Pipeline
         return Tier3Pipeline(config=self.config, telemetry=self.telemetry)
 
     @property
@@ -164,14 +164,14 @@ class AcceleratorRuntime:
         self._installed = False
 
     def stats(self) -> dict[str, Any]:
-        from zigaccel.native_loader import HOOK_AVAILABLE, hook
+        from epona.native_loader import HOOK_AVAILABLE, hook
         if "tier2_pydantic" in self.__dict__:
             self.tier2_pydantic.sync_telemetry()
         hs = hook.get_stats() if HOOK_AVAILABLE else {}
         return self.telemetry.snapshot(hook_stats=hs)
 
     def reset_stats(self) -> None:
-        from zigaccel.native_loader import HOOK_AVAILABLE, hook
+        from epona.native_loader import HOOK_AVAILABLE, hook
         self.telemetry.reset()
         if HOOK_AVAILABLE:
             hook.reset_stats()
@@ -190,18 +190,18 @@ _GLOBAL_RUNTIME: AcceleratorRuntime | None = None
 
 
 def install(config: AccelConfig | None = None, **kwargs: Any) -> AcceleratorRuntime:
-    """Install zigaccel transparently into the active CPython interpreter."""
+    """Install epona transparently into the active CPython interpreter."""
     global _GLOBAL_RUNTIME
     if _GLOBAL_RUNTIME is not None and _GLOBAL_RUNTIME.is_installed:
         return _GLOBAL_RUNTIME
-    from zigaccel.config import AccelConfig
+    from epona.config import AccelConfig
     cfg = config or AccelConfig(**kwargs)
     _GLOBAL_RUNTIME = AcceleratorRuntime(cfg)
     return _GLOBAL_RUNTIME.install()
 
 
 def uninstall() -> None:
-    """Uninstall zigaccel and restore stock CPython execution."""
+    """Uninstall epona and restore stock CPython execution."""
     global _GLOBAL_RUNTIME
     if _GLOBAL_RUNTIME is not None:
         _GLOBAL_RUNTIME.uninstall()
@@ -210,7 +210,7 @@ def uninstall() -> None:
 def stats() -> dict[str, Any]:
     """Return structured telemetry across all three acceleration tiers."""
     if _GLOBAL_RUNTIME is None:
-        from zigaccel.telemetry import Telemetry
+        from epona.telemetry import Telemetry
         return Telemetry().snapshot()
     return _GLOBAL_RUNTIME.stats()
 

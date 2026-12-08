@@ -9,11 +9,11 @@ import types
 
 import pytest
 
-import zigaccel
-from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
-from zigaccel.tier1.registry import KernelRegistry, KernelSpec
+import epona
+from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
+from epona.tier1.registry import KernelRegistry, KernelSpec
 
-pytestmark = pytest.mark.skipif(not CORE_AVAILABLE, reason="_zigaccel_core required")
+pytestmark = pytest.mark.skipif(not CORE_AVAILABLE, reason="_epona_core required")
 
 
 def test_tier1_binascii_parity_and_exceptions():
@@ -46,18 +46,18 @@ def test_tier1_binascii_parity_and_exceptions():
             bytearray(b"cafebabe"),
         ]
         for s in samples:
-            expected = binascii.unhexlify.__zigaccel_original__(s)
+            expected = binascii.unhexlify.__epona_original__(s)
             got = binascii.unhexlify(s)
             assert got == expected and type(got) is bytes
 
         for raw in [b"", b"\x00\xff\x10\xab" * 64, memoryview(b"hello world")]:
-            expected = binascii.hexlify.__zigaccel_original__(raw)
+            expected = binascii.hexlify.__epona_original__(raw)
             got = binascii.hexlify(raw)
             assert got == expected and type(got) is bytes
 
         for bad in ["0xdeadbeef", "abc", "zz", "éé", 12345]:
             try:
-                binascii.unhexlify.__zigaccel_original__(bad)
+                binascii.unhexlify.__epona_original__(bad)
                 assert False
             except Exception as exc_stock:
                 with pytest.raises(type(exc_stock)):
@@ -72,7 +72,7 @@ def test_tier1_binascii_parity_and_exceptions():
 
 def test_tier1_version_guard_and_import_hook():
     reg = KernelRegistry()
-    mod_name = "_zigaccel_dummy_mod_test"
+    mod_name = "_epona_dummy_mod_test"
     mod = types.ModuleType(mod_name)
     mod.double = lambda x: x * 2
     sys.modules[mod_name] = mod
@@ -112,7 +112,7 @@ def test_tier1_version_guard_and_import_hook():
 
 
 def test_tier1_native_composition_and_buffer_protocol():
-    rt = zigaccel.AcceleratorRuntime()
+    rt = epona.AcceleratorRuntime()
     comp = rt.tier1.compose(
         "binascii.unhexlify",
         "byte_freq",

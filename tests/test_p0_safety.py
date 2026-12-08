@@ -6,8 +6,8 @@ import math
 
 import pytest
 
-import zigaccel
-from zigaccel.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE, hook
+import epona
+from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE, hook
 
 pytestmark = pytest.mark.skipif(not (CORE_AVAILABLE and HOOK_AVAILABLE), reason="native extensions required")
 
@@ -61,7 +61,7 @@ def test_p0_2_1_mixed_int_float_comparisons_exact():
     ref_if = {(iv, fv): cmp_if(iv, fv) for iv in int_vals for fv in float_vals}
     ref_fi = {(fv, iv): cmp_fi(fv, iv) for fv in float_vals for iv in int_vals}
 
-    with zigaccel.install(hot_threshold=1, loop_threshold=1):
+    with epona.install(hot_threshold=1, loop_threshold=1):
         # Warm with simple values so both signatures compile natively
         assert cmp_if(1, 1.5) == ref_if[(1, 1.5)]
         assert cmp_fi(1.5, 1) == ref_fi[(1.5, 1)]
@@ -91,7 +91,7 @@ def test_p0_2_1_mixed_min_max_exact_type_and_value():
     refs_min = [(my_min(a, b), type(my_min(a, b))) for a, b in cases]
     refs_max = [(my_max(a, b), type(my_max(a, b))) for a, b in cases]
 
-    with zigaccel.install(hot_threshold=1, loop_threshold=1):
+    with epona.install(hot_threshold=1, loop_threshold=1):
         for (a, b), (rv, rt) in zip(cases, refs_min):
             gv = my_min(a, b)
             assert gv == rv and type(gv) is rt
@@ -102,7 +102,7 @@ def test_p0_2_1_mixed_min_max_exact_type_and_value():
 
 def test_p0_2_2_buffer_dot_f64_contract_and_non_f64_rejection():
     import array
-    from zigaccel.native_loader import GUARD_FALLBACK, core
+    from epona.native_loader import GUARD_FALLBACK, core
 
     # Valid contiguous 1D native f64 buffers MUST succeed natively
     a = array.array("d", [1.5, -2.0, 3.25, 4.0])
@@ -152,7 +152,7 @@ def test_p0_2_2_parallel_unhex_concurrent_list_clear_and_mutable_xor():
     # Run in subprocess so any use-after-free / crash fails cleanly instead of killing pytest
     code = """
 import threading
-from zigaccel.native_loader import core
+from epona.native_loader import core
 
 for trial in range(12):
     items = [f"{i:064x}" for i in range(4000)]
@@ -189,7 +189,7 @@ def test_p0_2_3_malformed_schema_and_binary_descriptors_rejected():
     import sys
 
     code = """
-from zigaccel.native_loader import core
+from epona.native_loader import core
 
 bad_schemas = [
     # empty nodes
@@ -257,8 +257,8 @@ for idx, args in enumerate(bad_bins):
 def test_p0_2_4_revalidates_bindings_during_compile_even_without_manifest(tmp_path, monkeypatch):
     """If a binding (helper/closure/global) mutates while Zig compiles and manifest_path is None,
     pipeline MUST NOT attach the stale native library."""
-    from zigaccel.config import AccelConfig
-    from zigaccel.tier3 import compiler
+    from epona.config import AccelConfig
+    from epona.tier3 import compiler
 
     ns: dict = {}
     exec(
@@ -285,7 +285,7 @@ def test_p0_2_4_revalidates_bindings_during_compile_even_without_manifest(tmp_pa
 
     monkeypatch.setattr(compiler.ZigNativeCompiler, "compile_source", mutating_compile)
     cfg = AccelConfig(cache_dir=tmp_path, loop_threshold=1)
-    with zigaccel.AcceleratorRuntime(cfg):
+    with epona.AcceleratorRuntime(cfg):
         # First call triggers compile during which leaf.__code__ changes to x * 10
         assert caller(10) == sum(i * 10 for i in range(10))
         # Subsequent call MUST also see the new leaf(i) == i * 10, never stale x * 2 + 1!
@@ -314,14 +314,14 @@ def test_p0_2_4_revalidates_bindings_during_compile_even_without_manifest(tmp_pa
 
     monkeypatch.setattr(compiler.ZigNativeCompiler, "compile_source", mutating_compile2)
     cfg_nodisk = AccelConfig(cache_dir=tmp_path, loop_threshold=1, enable_disk_cache=False)
-    with zigaccel.AcceleratorRuntime(cfg_nodisk):
+    with epona.AcceleratorRuntime(cfg_nodisk):
         # First call triggers compile during which MULT changes 2 -> 9!
         assert scale_g(10) == sum(i * 9 for i in range(10))
         assert scale_g(10) == sum(i * 9 for i in range(10))
 
 
 def test_p0_2_4_dict_clone_invalidation_and_corrupt_manifest(tmp_path):
-    from zigaccel.config import AccelConfig
+    from epona.config import AccelConfig
 
     ns: dict = {"SCALE": 2}
     exec(
@@ -334,7 +334,7 @@ def test_p0_2_4_dict_clone_invalidation_and_corrupt_manifest(tmp_path):
     )
     fn = ns["scaled"]
     cfg = AccelConfig(cache_dir=tmp_path, loop_threshold=1)
-    with zigaccel.AcceleratorRuntime(cfg):
+    with epona.AcceleratorRuntime(cfg):
         assert fn(20) == sum(i * 2 for i in range(20))
         assert hook.code_stats(fn.__code__)["hits"] >= 1
         # Update namespace via dict.update (can emit PyDict_EVENT_CLONE or MODIFIED)
@@ -346,18 +346,18 @@ def test_p0_2_4_dict_clone_invalidation_and_corrupt_manifest(tmp_path):
     v2 = tmp_path / "v2"
     for p in v2.glob("*.json"):
         p.write_text("{corrupt json", encoding="utf-8")
-    with zigaccel.AcceleratorRuntime(cfg):
+    with epona.AcceleratorRuntime(cfg):
         assert fn(20) == sum(i * 7 for i in range(20))
         assert hook.code_stats(fn.__code__)["hits"] >= 1
 
 
 def test_p0_2_5_direct_attach_arg_limits_and_runtime_generations(tmp_path):
-    from zigaccel.config import AccelConfig
+    from epona.config import AccelConfig
 
     def ten_args(a, b, c, d, e, f, g, h, i, j):
         return a + b + c + d + e + f + g + h + i + j
 
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, enable_tier3=True):
+    with epona.install(enable_tier1=False, enable_tier2=False, enable_tier3=True):
         # Direct attach_callable on >8 args MUST raise ValueError (not OOB guard_types[8..9]!)
         with pytest.raises(ValueError):
             hook.attach_callable(
@@ -376,12 +376,12 @@ def test_p0_2_5_direct_attach_arg_limits_and_runtime_generations(tmp_path):
         return s
 
     cfg_no_jit = AccelConfig(cache_dir=tmp_path, loop_threshold=1, enable_zig_jit=False)
-    with zigaccel.AcceleratorRuntime(cfg_no_jit):
+    with epona.AcceleratorRuntime(cfg_no_jit):
         assert tri_gen(50) == 1225
         assert hook.code_stats(tri_gen.__code__)["hits"] == 0
 
     cfg_jit = AccelConfig(cache_dir=tmp_path, loop_threshold=1, enable_zig_jit=True)
-    with zigaccel.AcceleratorRuntime(cfg_jit):
+    with epona.AcceleratorRuntime(cfg_jit):
         assert tri_gen(50) == 1225
         assert hook.code_stats(tri_gen.__code__)["hits"] >= 1
 
@@ -401,7 +401,7 @@ def test_p0_2_5_reentrant_destructor_on_frame_pop_and_monitoring():
     def target_fn(obj):
         return 123
 
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, enable_tier3=True):
+    with epona.install(enable_tier1=False, enable_tier2=False, enable_tier3=True):
         hook.attach_callable(
             target_fn.__code__,
             lambda o: 123,
@@ -420,12 +420,12 @@ def test_p0_2_5_reentrant_destructor_on_frame_pop_and_monitoring():
             s += i
         return s
 
-    with zigaccel.install(loop_threshold=1):
+    with epona.install(loop_threshold=1):
         assert mon_fn(100) == 4950
         assert hook.code_stats(mon_fn.__code__)["hits"] == 1
         seen_mon = []
         tool_id = 4
-        sys.monitoring.use_tool_id(tool_id, "zigaccel_test")
+        sys.monitoring.use_tool_id(tool_id, "epona_test")
         try:
             sys.monitoring.register_callback(
                 tool_id,

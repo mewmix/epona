@@ -1,4 +1,4 @@
-"""Generalized differential parity verifier comparing stock CPython vs zigaccel."""
+"""Generalized differential parity verifier comparing stock CPython vs epona."""
 
 from __future__ import annotations
 

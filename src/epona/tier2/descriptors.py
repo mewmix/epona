@@ -7,8 +7,8 @@ import types
 import typing
 from typing import Any, Union, get_args, get_origin, get_type_hints
 
-from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
-from zigaccel.telemetry import Telemetry
+from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
+from epona.telemetry import Telemetry
 
 # Must match NodeKind enum in native/schema_engine.zig
 NODE_ANY = 0

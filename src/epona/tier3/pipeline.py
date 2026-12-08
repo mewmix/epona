@@ -6,9 +6,9 @@ import builtins
 import time
 import types
 
-from zigaccel.config import AccelConfig
-from zigaccel.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
-from zigaccel.telemetry import CompilationRecord, Telemetry
+from epona.config import AccelConfig
+from epona.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
+from epona.telemetry import CompilationRecord, Telemetry
 from functools import cached_property
 
 
@@ -24,7 +24,7 @@ class Tier3Pipeline:
 
     @cached_property
     def compiler(self):
-        from zigaccel.tier3.compiler import ZigNativeCompiler
+        from epona.tier3.compiler import ZigNativeCompiler
         return ZigNativeCompiler(self.config)
 
     def _is_excluded(self, code: types.CodeType, f_globals: Any) -> bool:
@@ -73,7 +73,7 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
-        from zigaccel.tier3.lifter import check_code_static_eligibility
+        from epona.tier3.lifter import check_code_static_eligibility
 
         static_reject = check_code_static_eligibility(code)
         if static_reject is not None:
@@ -91,7 +91,7 @@ class Tier3Pipeline:
             hook.blacklist_code(code)
             return
 
-        from zigaccel.tier3.types import TypeKind, observe_value_type
+        from epona.tier3.types import TypeKind, observe_value_type
 
         observed = tuple(observe_value_type(a) for a in sample_args)
         arg_type_names = tuple(t.value for t in observed)
@@ -118,7 +118,7 @@ class Tier3Pipeline:
         cached = self.compiler.read_manifest(manifest)
 
         def attach(path, keys, uses_builtins, opts, hit, dependencies=()):
-            hook.attach_native(code, str(path), "zigaccel_entry", f_globals, f_builtins,
+            hook.attach_native(code, str(path), "epona_entry", f_globals, f_builtins,
                                arg_types=guard_types, watched_global_keys=keys,
                                watch_builtins=uses_builtins,
                                closure_func=funcobj if code.co_freevars else None,
@@ -150,10 +150,10 @@ class Tier3Pipeline:
             except (KeyError, TypeError, RuntimeError, OSError):
                 pass
 
-        from zigaccel.tier3.codegen import generate_zig_source
-        from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
-        from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
-        from zigaccel.tier3.optimizer import optimize_ir
+        from epona.tier3.codegen import generate_zig_source
+        from epona.tier3.kernel_matcher import match_precompiled_kernel
+        from epona.tier3.lifter import LiftError, lift_code_to_ir
+        from epona.tier3.optimizer import optimize_ir
         try:
             ir = lift_code_to_ir(
                 code,
@@ -239,7 +239,7 @@ class Tier3Pipeline:
                         return False
             return True
 
-        # Fast path 1: Zero-compile-time match to precompiled `_zigaccel_core.abi3.so` kernel!
+        # Fast path 1: Zero-compile-time match to precompiled `_epona_core.abi3.so` kernel!
         matched = match_precompiled_kernel(ir) if not code.co_freevars else None
         if matched is not None:
             if not assumptions_still_valid():
@@ -290,7 +290,7 @@ class Tier3Pipeline:
         # Profitability admission gate (active for production thresholds; explicit low-threshold
         # unit tests with hot_threshold < 16 bypass the minimum-work floor so small test kernels run).
         if self.config.enable_profitability_model and self.config.hot_threshold >= 16:
-            from zigaccel.tier3.profitability import evaluate_profitability
+            from epona.tier3.profitability import evaluate_profitability
 
             cs = hook.code_stats(code)
             cc = int(cs["call_count"]) if isinstance(cs, dict) else self.config.hot_threshold
@@ -420,10 +420,10 @@ class Tier3Pipeline:
         sample_args: tuple[Any, ...],
     ) -> dict[str, Any]:
         """Static + type-observed eligibility report for a Python function without executing Zig."""
-        from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
-        from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
-        from zigaccel.tier3.optimizer import optimize_ir
-        from zigaccel.tier3.types import TypeKind, observe_value_type
+        from epona.tier3.kernel_matcher import match_precompiled_kernel
+        from epona.tier3.lifter import LiftError, lift_code_to_ir
+        from epona.tier3.optimizer import optimize_ir
+        from epona.tier3.types import TypeKind, observe_value_type
 
         code = getattr(fn, "__code__", None)
         if code is None:

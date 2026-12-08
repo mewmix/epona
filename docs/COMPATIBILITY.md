@@ -4,8 +4,8 @@
 
 | Component | CPython 3.11 | CPython 3.12 | CPython 3.13+ | Linux x86_64 | macOS arm64/x86_64 | Zig Compiler Needed at Runtime? |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `_zigaccel_core.abi3.so` (Tier 1 + Tier 2) | Supported (`abi3`) | Verified | Supported (`abi3`) | Verified | Supported (`build_native.py`) | **No** (precompiled) |
-| `_zigaccel_hook` (Tier 3 PEP 523 Hook) | Optional fallback | Verified | Needs 3.13 frame layout port | Verified | Supported (`-undefined dynamic_lookup`) | Only on Tier 3 JIT cold cache miss |
+| `_epona_core.abi3.so` (Tier 1 + Tier 2) | Supported (`abi3`) | Verified | Supported (`abi3`) | Verified | Supported (`build_native.py`) | **No** (precompiled) |
+| `_epona_hook` (Tier 3 PEP 523 Hook) | Optional fallback | Verified | Needs 3.13 frame layout port | Verified | Supported (`-undefined dynamic_lookup`) | Only on Tier 3 JIT cold cache miss |
 | Tier 3 Disk Cache (Warm Load) | — | Verified | — | Verified | Supported | **No** (loads cached `.so`) |
 
 ## Tier 1: Native Kernels & Compositions
@@ -56,4 +56,4 @@
 | Builtins (`range`, `len`, `abs`, `min`, `max`, `sum`, `int`, `float`, `ord`, `zip`, `enumerate`) | **Yes** | Watched via `PyDict_Watch` on both module globals and `builtins` |
 | Read-only closures (`LOAD_DEREF` scalars/math/builtins/self) | **Yes** | Guarded via `PyCell_GET` pointer checks on every call |
 | Self-recursion (`fib`, `countdown`) | **Yes** | Guarded at depth 900 → deopt preserves `RecursionError` |
-| External object mutation (`xs[i] = v` on parameter, `d[k] = v`), generators, `async`, `*args`/`**kwargs`, arbitrary dynamic method dispatch, `try`/`except` bodies | **Rejected (stays in CPython)** | Cleanly blacklisted with diagnostic reason in `zigaccel analyze` |
+| External object mutation (`xs[i] = v` on parameter, `d[k] = v`), generators, `async`, `*args`/`**kwargs`, arbitrary dynamic method dispatch, `try`/`except` bodies | **Rejected (stays in CPython)** | Cleanly blacklisted with diagnostic reason in `epona analyze` |

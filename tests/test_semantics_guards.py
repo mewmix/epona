@@ -8,8 +8,8 @@ import math
 
 import pytest
 
-import zigaccel
-from zigaccel.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
+import epona
+from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
 
 pytestmark = pytest.mark.skipif(not (CORE_AVAILABLE and HOOK_AVAILABLE), reason="native extensions required")
 
@@ -30,7 +30,7 @@ def test_integer_overflow_arbitrary_precision_parity():
         (-(2**63), -1),
         (10**30, 10**30),
     ]
-    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+    with epona.install(hot_threshold=2, loop_threshold=2):
         for a, b in cases * 3:
             assert arith_mix(a, b) == (a + b) - (a * b)
             assert type(arith_mix(a, b)) is int
@@ -47,7 +47,7 @@ def test_floor_div_mod_and_zero_division_parity():
         return a / b
 
     pairs = [(7, 3), (-7, 3), (7, -3), (-7, -3), (-6, 3), (0, 5), (-(2**63), -1)]
-    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+    with epona.install(hot_threshold=2, loop_threshold=2):
         for a, b in pairs * 3:
             assert divmod_sum(a, b) == (a // b) + (a % b)
             assert fdiv(a, b) == a / b
@@ -71,7 +71,7 @@ def test_math_domain_and_index_error_parity():
             s += i
         return s
 
-    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+    with epona.install(hot_threshold=2, loop_threshold=2):
         for _ in range(5):
             assert safe_sqrt(16.0) == 4.0
             assert pick([10, 20, 30], -1) == 30
@@ -93,7 +93,7 @@ def test_recursion_error_parity():
             return 0
         return 1 + countdown(n - 1)
 
-    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+    with epona.install(hot_threshold=2, loop_threshold=2):
         for _ in range(5):
             assert countdown(20) == 20
         with pytest.raises(RecursionError):
@@ -106,10 +106,10 @@ def test_no_reexecution_after_external_mutation():
         xs[0] = xs[0] + 1
         return xs[0] // d
 
-    rep = zigaccel.analyze(mutate_then_div, [1, 2], 1)
+    rep = epona.analyze(mutate_then_div, [1, 2], 1)
     assert rep["eligible"] is False
 
-    with zigaccel.install(hot_threshold=1, loop_threshold=1):
+    with epona.install(hot_threshold=1, loop_threshold=1):
         arr = [10, 20]
         assert mutate_then_div(arr, 2) == 5
         assert arr[0] == 11
@@ -127,7 +127,7 @@ def test_builtin_shadowing_invalidation():
         ns,
     )
     fn = ns["my_len_plus"]
-    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+    with epona.install(hot_threshold=2, loop_threshold=2):
         for _ in range(5):
             assert fn([1, 2, 3]) == 4
         # Shadow `len` in module globals -> guard MUST invalidate!
@@ -139,7 +139,7 @@ def test_bool_vs_int_strict_return_type_parity():
     def add_one(x):
         return x + 1
 
-    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+    with epona.install(hot_threshold=2, loop_threshold=2):
         for _ in range(5):
             r = add_one(5)
             assert r == 6 and type(r) is int
@@ -158,7 +158,7 @@ def test_multithreaded_gil_free_correctness():
         return 4.0 * s
 
     ref = heavy_pi(50000)
-    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+    with epona.install(hot_threshold=2, loop_threshold=2):
         # Warm & compile once before parallel dispatch
         assert heavy_pi(50000) == ref
         assert heavy_pi(50000) == ref
@@ -185,21 +185,21 @@ def test_builtin_sum_and_loop_have_distinct_float_semantics():
         return total * 2
 
     vals = [1e16, 1.0, -1e16]
-    with zigaccel.install(hot_threshold=1, loop_threshold=1):
+    with epona.install(hot_threshold=1, loop_threshold=1):
         assert builtin_sum(vals) == 1.0
         assert loop(vals) == 0.0
         assert adjusted([2., 3.]) == 32.0
-        assert zigaccel.hook.code_stats(loop.__code__)["hits"] > 0
-        assert zigaccel.hook.code_stats(adjusted.__code__)["hits"] > 0
+        assert epona.hook.code_stats(loop.__code__)["hits"] > 0
+        assert epona.hook.code_stats(adjusted.__code__)["hits"] > 0
         assert type(builtin_sum([])) is int
         assert type(loop([])) is float
 
     def pick(xs):
         return xs[-1]
 
-    with zigaccel.install(hot_threshold=1):
+    with epona.install(hot_threshold=1):
         assert pick([2.0]) == 2.0
-        assert zigaccel.hook.code_stats(pick.__code__)["hits"] > 0
+        assert epona.hook.code_stats(pick.__code__)["hits"] > 0
         big = 2**72 + 1
         got = pick([1.0] * 20 + [big])
         assert type(got) is int and got == big
@@ -212,11 +212,11 @@ def test_float_divmod_native_results():
     samples = [(1., 0.1), (0., -3.), (-0., 3.), (2., float("inf")),
                (float("inf"), 2.), (float("nan"), -1.)]
     expected = [pair(*ab) for ab in samples]
-    with zigaccel.install(hot_threshold=1):
+    with epona.install(hot_threshold=1):
         for ab, ref in zip(samples, expected):
             got = pair(*ab)
             assert [v.hex() for v in got] == [v.hex() for v in ref]
-        assert zigaccel.hook.code_stats(pair.__code__)["hits"] >= len(samples)
+        assert epona.hook.code_stats(pair.__code__)["hits"] >= len(samples)
 
 
 def test_inlined_leaf_code_replacement_and_rebinding():
@@ -224,9 +224,9 @@ def test_inlined_leaf_code_replacement_and_rebinding():
     exec("def cost(x): return x * 3 + 1\n"
          "def total(n):\n s = 0\n for i in range(n): s += cost(i)\n return s\n", ns)
     total = ns["total"]
-    with zigaccel.install(loop_threshold=1) as rt:
+    with epona.install(loop_threshold=1) as rt:
         assert total(100) == 14950
-        assert zigaccel.hook.code_stats(total.__code__)["hits"] == 1
+        assert epona.hook.code_stats(total.__code__)["hits"] == 1
         assert any("inline:scalar_leaf:1" in f["optimizations"]
                    for f in rt.stats()["tier3"]["functions"])
         ns["cost"].__code__ = (lambda x: x - 2).__code__
@@ -241,9 +241,9 @@ def test_math_attribute_guard_and_trace_events(monkeypatch):
     def root(x):
         return math.sqrt(x)
 
-    with zigaccel.install(hot_threshold=1):
+    with epona.install(hot_threshold=1):
         assert root(4.) == 2.
-        assert zigaccel.hook.code_stats(root.__code__)["hits"] == 1
+        assert epona.hook.code_stats(root.__code__)["hits"] == 1
         seen = []
         def trace(frame, event, arg):
             if frame.f_code is root.__code__:

@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-import zigaccel
-from zigaccel.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE, core, hook
+import epona
+from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE, core, hook
 
 pytestmark = pytest.mark.skipif(not (CORE_AVAILABLE and HOOK_AVAILABLE), reason="native extensions required")
 
@@ -25,7 +25,7 @@ def test_eval_hook_refcount_neutrality():
     rc_xs_before = sys.getrefcount(xs)
     rc_fn_before = sys.getrefcount(sum_loop)
 
-    with zigaccel.install(hot_threshold=4, loop_threshold=2):
+    with epona.install(hot_threshold=4, loop_threshold=2):
         for _ in range(20000):
             assert sum_loop(xs) == 36
         # Trigger fallback via arbitrary precision int
@@ -46,7 +46,7 @@ def test_polymorphic_inline_cache_int_and_float():
             acc = acc + x
         return acc
 
-    with zigaccel.install(hot_threshold=4, loop_threshold=2):
+    with epona.install(hot_threshold=4, loop_threshold=2):
         for _ in range(5):
             assert poly_scale(3, 10) == 33
             assert type(poly_scale(3, 10)) is int
@@ -72,7 +72,7 @@ def test_fine_grained_global_watcher_invalidation():
     )
     fn = ns["scale_it"]
 
-    with zigaccel.install(hot_threshold=4, loop_threshold=2):
+    with epona.install(hot_threshold=4, loop_threshold=2):
         for _ in range(5):
             assert fn(100) == sum(i * 2 for i in range(100))
         inv_before = hook.get_stats()["invalidations"]
@@ -100,7 +100,7 @@ def test_closure_cell_mutation_guard():
         return f, update
 
     f, update = make_linear(3, 7)
-    with zigaccel.install(hot_threshold=4, loop_threshold=2):
+    with epona.install(hot_threshold=4, loop_threshold=2):
         for _ in range(10):
             assert f(10) == 37
         update(10, -5)
@@ -126,7 +126,7 @@ def test_compact_cold_metadata_and_telemetry_levels():
         return x + 1
 
     # telemetry_level=0: fast path skips counter increments while still executing natively
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=0):
+    with epona.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=0):
         assert with_varargs(1, 2, 3) == 3
         assert list(gen_fn(3)) == [0, 1, 2]
         for _ in range(10):
@@ -137,7 +137,7 @@ def test_compact_cold_metadata_and_telemetry_levels():
         assert st0["total_native_ns"] == 0
 
     # telemetry_level=1 (default): counters enabled, zero timing
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=1):
+    with epona.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=1):
         for _ in range(10):
             assert add_one(41) == 42
         st1 = hook.code_stats(add_one.__code__)
@@ -145,7 +145,7 @@ def test_compact_cold_metadata_and_telemetry_levels():
         assert st1["total_native_ns"] == 0
 
     # telemetry_level=2 (sampled timing: 1 in 64)
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=2):
+    with epona.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=2):
         for _ in range(150):
             assert add_one(41) == 42
         st2 = hook.code_stats(add_one.__code__)
@@ -153,7 +153,7 @@ def test_compact_cold_metadata_and_telemetry_levels():
         assert st2["total_native_ns"] > 0
 
     # telemetry_level=3 (detailed timing: every native hit)
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=3):
+    with epona.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=3):
         for _ in range(20):
             assert add_one(41) == 42
         st3 = hook.code_stats(add_one.__code__)
@@ -174,7 +174,7 @@ def test_representation_aware_pic_alternating_list_and_tuple():
     t_ints = (10, 20, 30)
     t_floats = (0.5, 1.5, 2.5)
 
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+    with epona.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
         # Specialize list[int] first
         for _ in range(5):
             assert sum_seq(ints) == 15
@@ -217,7 +217,7 @@ def test_signature_rejection_never_poisons_code_and_pic_promotion():
     def double_val(x):
         return x + x
 
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+    with epona.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
         hook.reset_stats()
         # Hammer with unsupported dict, bigint, and mixed list first (well past hot_threshold!)
         for _ in range(10):
@@ -250,7 +250,7 @@ def test_signature_rejection_never_poisons_code_and_pic_promotion():
 
 def test_observe_value_type_zero_slice_allocation():
     import tracemalloc
-    from zigaccel.tier3.types import TypeKind, observe_value_type
+    from epona.tier3.types import TypeKind, observe_value_type
 
     big_list = list(range(10000))
     big_tuple = tuple(float(i) for i in range(10000))
@@ -284,7 +284,7 @@ def test_per_namespace_dict_epoch_zero_collateral_invalidation():
     fn_a = ns_a["scale"]
     fn_b = ns_b["scale"]
 
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+    with epona.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
         for _ in range(5):
             assert fn_a(50) == sum(i * 2 for i in range(50))
             assert fn_b(50) == sum(i * 3 for i in range(50))
@@ -318,7 +318,7 @@ def test_custom_builtins_and_dict_dealloc_cleanup():
     f_custom = ns_custom["sum_len"]
     f_std = ns_std["sum_len"]
 
-    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+    with epona.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
         xs = [10, 20, 30]
         for _ in range(6):
             assert f_custom(xs) == 13
@@ -347,7 +347,7 @@ def test_custom_builtins_and_dict_dealloc_cleanup():
 
 def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
     """Profitability model must skip tiny loop-free helpers at default hot_threshold=16 while admitting loops."""
-    from zigaccel.config import AccelConfig
+    from epona.config import AccelConfig
 
     def tiny_add(x):
         return x + 1
@@ -359,7 +359,7 @@ def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
         return s
 
     cfg = AccelConfig(cache_dir=tmp_path / "cache", enable_tier1=False, enable_tier2=False, hot_threshold=16, loop_threshold=2)
-    with zigaccel.AcceleratorRuntime(cfg) as rt:
+    with epona.AcceleratorRuntime(cfg) as rt:
         for _ in range(30):
             assert tiny_add(5) == 6
         for _ in range(5):
@@ -386,7 +386,7 @@ def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
         loop_threshold=2,
         max_compiled_per_process=0,
     )
-    with zigaccel.AcceleratorRuntime(cfg_zero) as rt2:
+    with epona.AcceleratorRuntime(cfg_zero) as rt2:
         for _ in range(5):
             assert another_loop(100) == sum(i * 7 + 1 for i in range(100))
         recs = [f for f in rt2.stats()["tier3"]["functions"] if f["qualname"].endswith("another_loop")]
@@ -394,13 +394,13 @@ def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
 
 
 def test_tier2_isolation_does_not_import_tier1():
-    """Installing Tier 2 alone must NOT import zigaccel.tier1.registry or builtin_kernels."""
+    """Installing Tier 2 alone must NOT import epona.tier1.registry or builtin_kernels."""
     import subprocess
     code = (
-        "import sys, zigaccel\n"
-        "with zigaccel.install(enable_tier1=False, enable_tier2=True, enable_tier3=False):\n"
-        "    assert 'zigaccel.tier1.registry' not in sys.modules\n"
-        "    assert 'zigaccel.tier1.builtin_kernels' not in sys.modules\n"
+        "import sys, epona\n"
+        "with epona.install(enable_tier1=False, enable_tier2=True, enable_tier3=False):\n"
+        "    assert 'epona.tier1.registry' not in sys.modules\n"
+        "    assert 'epona.tier1.builtin_kernels' not in sys.modules\n"
         "    assert 'dataclasses' not in sys.modules\n"
         "    assert 'pathlib' not in sys.modules\n"
         "print('ISOLATION_OK')\n"

@@ -1,7 +1,7 @@
 """Measure early-exit and full-scan sequence workloads against stock CPython.
 
 Separates compilation and data construction from steady-state execution, randomizes
-measurement order across stock vs zigaccel, verifies native execution hits, and
+measurement order across stock vs epona, verifies native execution hits, and
 reports raw samples + dispersion (min, median, IQR, p95).
 """
 
@@ -14,7 +14,7 @@ import tempfile
 import time
 from pathlib import Path
 
-import zigaccel
+import epona
 
 
 def first_negative(xs):
@@ -77,20 +77,20 @@ def main() -> None:
     active_samples: dict[str, list[float]] = {}
     native_hits: dict[str, int] = {}
     with tempfile.TemporaryDirectory() as directory:
-        with zigaccel.install(cache_dir=Path(directory), loop_threshold=1):
+        with epona.install(cache_dir=Path(directory), loop_threshold=1):
             # Warm & compile both functions once before steady-state timing
             assert first_negative([-1, 2]) == -1
             assert sum_loop_i64([1, 2, 3]) == 6
-            assert zigaccel.hook.code_stats(first_negative.__code__)["hits"] > 0
-            assert zigaccel.hook.code_stats(sum_loop_i64.__code__)["hits"] > 0
+            assert epona.hook.code_stats(first_negative.__code__)["hits"] > 0
+            assert epona.hook.code_stats(sum_loop_i64.__code__)["hits"] > 0
 
             random.Random(74).shuffle(order)
             for name in order:
                 fn, xs, expected, iters = cases[name]
-                h0 = zigaccel.hook.code_stats(fn.__code__)["hits"]
+                h0 = epona.hook.code_stats(fn.__code__)["hits"]
                 assert fn(xs) == expected
                 active_samples[name] = _bench_ns(fn, xs, iters)
-                h1 = zigaccel.hook.code_stats(fn.__code__)["hits"]
+                h1 = epona.hook.code_stats(fn.__code__)["hits"]
                 native_hits[name] = h1 - h0
                 assert native_hits[name] >= iters * 11, f"Missing native hits on {name}: {native_hits[name]}"
 

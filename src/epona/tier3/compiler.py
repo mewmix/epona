@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from zigaccel.config import AccelConfig
+from epona.config import AccelConfig
 
 
 @dataclass(frozen=True)
@@ -259,7 +259,7 @@ class ZigNativeCompiler:
         t0 = time.perf_counter()
         if self._compiled_count >= self.config.max_compiled_per_process:
             raise RuntimeError("Reached max_compiled_per_process budget")
-        with tempfile.TemporaryDirectory(prefix="zigaccel_build_") as tmp:
+        with tempfile.TemporaryDirectory(prefix="epona_build_") as tmp:
             tmp_path = Path(tmp)
             src_file = tmp_path / "kernel.zig"
             src_file.write_text(zig_source, encoding="utf-8")

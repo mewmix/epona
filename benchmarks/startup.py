@@ -8,10 +8,10 @@ import sys
 WORKER = """
 import resource, sys, time
 t0 = time.perf_counter_ns()
-import zigaccel
+import epona
 t1 = time.perf_counter_ns()
 mode = sys.argv[1]
-zigaccel.install(enable_tier1='1' in mode, enable_tier2='2' in mode,
+epona.install(enable_tier1='1' in mode, enable_tier2='2' in mode,
                  enable_tier3='3' in mode)
 t2 = time.perf_counter_ns()
 print((t1-t0)/1e6, (t2-t1)/1e6, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)

@@ -1,14 +1,14 @@
-# zigaccel — Generalized Transparent Zig Accelerator for CPython
+# epona — Generalized Transparent Zig Accelerator for CPython
 
-`zigaccel` is a generalized, transparent native acceleration runtime for CPython powered by Zig. Existing Python applications and third-party packages benefit from native Zig execution **without source modifications, decorators, manual type annotations, or replacing the CPython interpreter**.
+`epona` is a generalized, transparent native acceleration runtime for CPython powered by Zig. Existing Python applications and third-party packages benefit from native Zig execution **without source modifications, decorators, manual type annotations, or replacing the CPython interpreter**.
 
-Built on the architectural research and empirical findings of [`ape-zig-research`](https://github.com/mewmix/ape-zig-research), `zigaccel` generalizes runtime schema specialization, provenance tracking, lazy deferred materialization, and guarded fallback into a three-tier hybrid runtime featuring automatic profile-guided hot-path compilation via CPython's PEP 523 evaluation-frame hook.
+Built on the architectural research and empirical findings of [`ape-zig-research`](https://github.com/mewmix/ape-zig-research), `epona` generalizes runtime schema specialization, provenance tracking, lazy deferred materialization, and guarded fallback into a three-tier hybrid runtime featuring automatic profile-guided hot-path compilation via CPython's PEP 523 evaluation-frame hook.
 
 ## Key Features
 
 - **Three Complementary Execution Tiers**:
   - **Tier 1 (Native Kernel Substitution & Composition)**: Generalized registry with package/version compatibility guards (`packaging`), import-time interception (`sys.meta_path`), zero-copy Python buffer protocol (`Py_buffer`), GIL-free `std.Thread.Pool` batch kernels, and native kernel composition.
-  - **Tier 2 (Generalized Runtime Schema Specialization)**: Flat-arena recursive `SchemaNode[]` descriptor engine (`_zigaccel_core.abi3.so`) supporting `int` (with arbitrary-precision fallback), `float`, `bool`, `str` (with O(1) `VerifiedStr` provenance), `bytes`, `None`, `list`, `tuple`, `dict`, `Optional`, `Union`, `TypedDict`, `@dataclass`, Pydantic v2 models, transparent `jsonschema` acceleration, generalized **binary protocol layouts (`BinaryLayout` + `LazyRecord`)**, and fused zero-allocation `filter_sum` / `batch_sum_field` aggregations.
+  - **Tier 2 (Generalized Runtime Schema Specialization)**: Flat-arena recursive `SchemaNode[]` descriptor engine (`_epona_core.abi3.so`) supporting `int` (with arbitrary-precision fallback), `float`, `bool`, `str` (with O(1) `VerifiedStr` provenance), `bytes`, `None`, `list`, `tuple`, `dict`, `Optional`, `Union`, `TypedDict`, `@dataclass`, Pydantic v2 models, transparent `jsonschema` acceleration, generalized **binary protocol layouts (`BinaryLayout` + `LazyRecord`)**, and fused zero-allocation `filter_sum` / `batch_sum_field` aggregations.
   - **Tier 3 (Automatic Hot-Path Compilation)**: CPython 3.12 PEP 523 `_PyInterpreterState_SetEvalFrameFunc` hook with `PyUnstable_Code_GetExtra`, fine-grained `PyDict_Watch` / `PyType_Watch` / closure-cell guards, CPython bytecode → Typed SSA/CFG IR lifter (no source files needed), comprehension-to-scalar fusion (`sum([expr for x in xs if pred])` eliminating intermediate lists), verified structural precompiled kernel matching, representation-aware PICs, per-namespace dependency epochs, compact cold-code metadata, and cost-based compilation admission, header-free Zig 0.14 codegen, content-addressed LRU `.so` disk cache, and Polymorphic Inline Caching (PIC).
 - **Mandatory Semantic Correctness**: Explicit guards for exact types (`bool` vs `int`), `i64` overflow (clean deopt to Python arbitrary-precision `int`), Python floor division/modulo, divide-by-zero, negative & out-of-bounds indexing, recursion depth (`RecursionError`), global/builtin/closure mutations, and zero re-execution after externally observable side effects.
 
@@ -25,32 +25,32 @@ uv pip install --python .venv/bin/python -e .
 
 ```bash
 # Run an unmodified Python script with automatic hybrid acceleration
-uv run zigaccel run app.py
-uv run zigaccel --auto app.py
-uv run zigaccel run --stats app.py
+uv run epona run app.py
+uv run epona --auto app.py
+uv run epona run --stats app.py
 
 # Profile hot call sites and observed argument types
-uv run zigaccel profile app.py
+uv run epona profile app.py
 
 # Analyze which functions are eligible for Tier 3 specialization (and why others are not)
-uv run zigaccel analyze app.py
+uv run epona analyze app.py
 
-# Differential parity verification: stock CPython vs zigaccel
-uv run zigaccel verify app.py
+# Differential parity verification: stock CPython vs epona
+uv run epona verify app.py
 
 # Module execution
-uv run python -m zigaccel -m some_package
+uv run python -m epona -m some_package
 ```
 
 ### Programmatic Activation
 
 ```python
-import zigaccel
+import epona
 
-zigaccel.install()   # Idempotent; also works as a context manager: `with zigaccel.install():`
+epona.install()   # Idempotent; also works as a context manager: `with epona.install():`
 # ... unmodified application / third-party package code runs here ...
-print(zigaccel.stats())
-zigaccel.uninstall()
+print(epona.stats())
+epona.uninstall()
 ```
 
 ## Empirical performance
@@ -62,12 +62,12 @@ These are recorded checkpoint measurements on Linux x86_64, CPython 3.12.16 and 
 Structural IR matching recognizes integer builtin sums, typed sum loops, zip dot products, filtered integer reductions, enumerate early-exit searches, and byte counting. Eligible kernels execute with new Zig JIT compilation disabled:
 
 ```python
-with zigaccel.install(enable_zig_jit=False):
+with epona.install(enable_zig_jit=False):
     # Existing application code; native extensions must already be built.
     ...
 ```
 
-| Workload | Stock CPython | zigaccel | Speedup |
+| Workload | Stock CPython | epona | Speedup |
 | --- | ---: | ---: | ---: |
 | Byte count, 51.2 KB | 1.068 ms | ~1.4 µs | **771.7×** |
 | Search first element, 100k list | 129.54 ns | 120.22 ns | 1.08× |
@@ -96,7 +96,7 @@ The earlier warm attachment benchmark reused runtimes within a process. Installe
 
 Randomized seven-round medians; see the ledger for native hit counts and fallback details.
 
-| Workload | Stock (ms) | zigaccel (ms) | Speedup |
+| Workload | Stock (ms) | epona (ms) | Speedup |
 | --- | ---: | ---: | ---: |
 | Bytes FNV-1a, 51 KB | 10.891 | 0.079 | 137.54× |
 | Leibniz pi, 200k | 27.458 | 0.430 | 63.86× |

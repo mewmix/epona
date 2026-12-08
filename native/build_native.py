@@ -1,10 +1,10 @@
-"""Build native Zig + C extensions for zigaccel.
+"""Build native Zig + C extensions for epona.
 
 Builds:
-  1. `_zigaccel_core.abi3.so` — Portable CPython 3.10+ Limited API core runtime
+  1. `_epona_core.abi3.so` — Portable CPython 3.10+ Limited API core runtime
      (SIMD primitives, Tier 1 precompiled kernels, Tier 2 recursive schema engine,
      GIL-free thread pool, provenance types, lazy proxies, zero-copy buffer ops).
-  2. `_zigaccel_hook<EXT_SUFFIX>` — Optional CPython 3.12+ PEP 523 eval-frame hook,
+  2. `_epona_hook<EXT_SUFFIX>` — Optional CPython 3.12+ PEP 523 eval-frame hook,
      code-extra metadata, PyDict/PyType watchers, and native PIC dispatch.
 """
 
@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE_DIR = ROOT / "native"
-PKG_DIR = ROOT / "src" / "zigaccel"
+PKG_DIR = ROOT / "src" / "epona"
 
 
 def find_zig() -> str:
@@ -45,7 +45,7 @@ def find_zig() -> str:
 
 def build_all(*, build_hook: bool = True) -> list[Path]:
     if sys.version_info < (3, 10) or sys.implementation.name != "cpython":
-        raise RuntimeError("zigaccel native extensions require CPython 3.10+.")
+        raise RuntimeError("epona native extensions require CPython 3.10+.")
 
     zig = find_zig()
     build_dir = ROOT / "build" / "native"
@@ -69,7 +69,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
     built: list[Path] = []
 
     # 1. Compile Zig core object (abi3-compatible)
-    core_obj = build_dir / "zigaccel_core.o"
+    core_obj = build_dir / "epona_core.o"
     subprocess.run(
         [
             zig,
@@ -88,7 +88,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
         check=True,
     )
 
-    core_so_tmp = build_dir / "_zigaccel_core.abi3.so"
+    core_so_tmp = build_dir / "_epona_core.abi3.so"
     subprocess.run(
         [
             *linker,
@@ -104,7 +104,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
         env=env,
         check=True,
     )
-    core_dst = PKG_DIR / "_zigaccel_core.abi3.so"
+    core_dst = PKG_DIR / "_epona_core.abi3.so"
     shutil.copy2(core_so_tmp, core_dst)
     built.append(core_dst)
     print(f"Built {core_dst}")
@@ -112,7 +112,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
     # 2. Optional CPython 3.12 PEP 523 eval-frame hook + watchers extension
     if build_hook and (3, 12) <= sys.version_info[:2] < (3, 13):
         ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
-        hook_so_tmp = build_dir / f"_zigaccel_hook{ext_suffix}"
+        hook_so_tmp = build_dir / f"_epona_hook{ext_suffix}"
         subprocess.run(
             [
                 *linker,
@@ -128,7 +128,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
             env=env,
             check=True,
         )
-        hook_dst = PKG_DIR / f"_zigaccel_hook{ext_suffix}"
+        hook_dst = PKG_DIR / f"_epona_hook{ext_suffix}"
         shutil.copy2(hook_so_tmp, hook_dst)
         built.append(hook_dst)
         print(f"Built {hook_dst}")

@@ -7,8 +7,8 @@ import importlib
 import importlib.machinery
 import sys
 
-from zigaccel.native_loader import GUARD_FALLBACK
-from zigaccel.telemetry import Telemetry
+from epona.native_loader import GUARD_FALLBACK
+from epona.telemetry import Telemetry
 
 
 class KernelSpec:
@@ -256,8 +256,8 @@ class KernelRegistry:
             telemetry.tier1_fallbacks[kname] += 1
             return original(*args, **kwargs)
 
-        setattr(_guarded, "__zigaccel_original__", original)
-        setattr(_guarded, "__zigaccel_kernel__", kname)
+        setattr(_guarded, "__epona_original__", original)
+        setattr(_guarded, "__epona_kernel__", kname)
         return _guarded
 
     def activate_for_module(self, module_name: str, module: Any) -> int:
@@ -274,7 +274,7 @@ class KernelRegistry:
                 continue
             owner, attr = resolved
             original = getattr(owner, attr)
-            if getattr(original, "__zigaccel_kernel__", None) == spec.name:
+            if getattr(original, "__epona_kernel__", None) == spec.name:
                 continue
             wrapper = self._make_wrapper(spec, original)
             try:

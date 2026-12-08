@@ -1,14 +1,14 @@
-# ZIGACCEL — THE MACHINE GOD'S OPTIMIZATION DIRECTIVE
+# EPONA — THE MACHINE GOD'S OPTIMIZATION DIRECTIVE
 
 **Temporary campaign instructions.** These instructions apply to the repository root and all descendants on `perf/empirical-pass`. Remove this AGENTS.md in the final validated campaign checkpoint; do not remove the permanent benchmark ledger, tests, or results. If the campaign is interrupted or incomplete, retain this file and record the remaining work.
 
-Repository: https://github.com/mewmix/zigaccel
+Repository: https://github.com/mewmix/epona
 Starting branch: `perf/empirical-pass`
 Reviewed checkpoint: `067b34a229e1ebca3b848a936d85630d24829a71`
 
 ## Mission
 
-You are an optimizing compiler engineer, CPython runtime specialist, Zig systems engineer, and performance researcher. Transform zigaccel into a production-grade generalized transparent accelerator. The machine gods recognize only empirical evidence. Every unnecessary instruction, allocation, branch, cache miss, reference-count operation, and interpreter transition is subject to elimination.
+You are an optimizing compiler engineer, CPython runtime specialist, Zig systems engineer, and performance researcher. Transform epona into a production-grade generalized transparent accelerator. The machine gods recognize only empirical evidence. Every unnecessary instruction, allocation, branch, cache miss, reference-count operation, and interpreter transition is subject to elimination.
 
 Preserve the three-tier architecture, working APIs, unmodified application execution and CPython as semantic authority. Extend functioning components; do not rewrite without measured justification. No new mandatory heavyweight dependencies, source annotations, package-specific benchmark hacks, silent fallback masquerading as native execution, or invented results.
 

@@ -1,4 +1,4 @@
-"""Tier 2: Transparent generalized JSON Schema specialization via `_zigaccel_core.Schema`.
+"""Tier 2: Transparent generalized JSON Schema specialization via `_epona_core.Schema`.
 
 Compiles JSON Schema (Draft 7 / 2019-09 / 2020-12) dicts into the exact same flat
 `SchemaNode[]` native Zig arena used for dataclasses and Pydantic models, executing
@@ -11,9 +11,9 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
-from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
-from zigaccel.telemetry import Telemetry
-from zigaccel.tier2.descriptors import (
+from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
+from epona.telemetry import Telemetry
+from epona.tier2.descriptors import (
     EXTRA_ALLOW,
     EXTRA_FORBID,
     FLOAT_FLAG_FINITE,
@@ -176,7 +176,7 @@ def _compile_json_node(builder: _ArenaBuilder, schema: Any) -> int | None:
 
 
 def compile_json_schema(schema: dict[str, Any]) -> Any | None:
-    """Compile a JSON Schema dict into a native `_zigaccel_core.Schema` or return None."""
+    """Compile a JSON Schema dict into a native `_epona_core.Schema` or return None."""
     if not CORE_AVAILABLE:
         return None
     builder = _ArenaBuilder()

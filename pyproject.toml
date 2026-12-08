@@ -3,13 +3,13 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "zigaccel"
+name = "epona"
 version = "0.1.0"
 description = "Generalized transparent native acceleration runtime for CPython powered by Zig"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "zigaccel contributors" }]
+authors = [{ name = "epona contributors" }]
 dependencies = [
     "packaging>=23.0",
 ]
@@ -28,13 +28,13 @@ dev = [
 ]
 
 [project.scripts]
-zigaccel = "zigaccel.cli:main"
+epona = "epona.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-zigaccel = ["*.so", "*.pyd", "*.dylib"]
+epona = ["*.so", "*.pyd", "*.dylib"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

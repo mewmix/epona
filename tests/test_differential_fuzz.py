@@ -10,9 +10,9 @@ import jsonschema
 import pytest
 from hypothesis import given, settings, strategies as st
 
-import zigaccel
-from zigaccel.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
-from zigaccel.verifier import verify_callable_parity
+import epona
+from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
+from epona.verifier import verify_callable_parity
 
 pytestmark = pytest.mark.skipif(not (CORE_AVAILABLE and HOOK_AVAILABLE), reason="native extensions required")
 
@@ -27,7 +27,7 @@ def test_hypothesis_arithmetic_parity(a, b):
         return (x + y) * 2 - (x - y)
 
     stock = f(a, b)
-    with zigaccel.install(hot_threshold=1, loop_threshold=1):
+    with epona.install(hot_threshold=1, loop_threshold=1):
         got = f(a, b)
     assert type(got) is type(stock)
     assert got == stock
@@ -73,14 +73,14 @@ def test_differential_fuzz_tier3_suite():
     m1 = verify_callable_parity(
         poly_loop,
         poly_cases,
-        accel_context=zigaccel.AcceleratorRuntime(zigaccel.AccelConfig(hot_threshold=2, loop_threshold=2)),
+        accel_context=epona.AcceleratorRuntime(epona.AccelConfig(hot_threshold=2, loop_threshold=2)),
     )
     assert m1 == [], f"Parity mismatches in poly_loop: {m1[:3]}"
 
     m2 = verify_callable_parity(
         int_pipeline,
         int_cases,
-        accel_context=zigaccel.AcceleratorRuntime(zigaccel.AccelConfig(hot_threshold=2, loop_threshold=2)),
+        accel_context=epona.AcceleratorRuntime(epona.AccelConfig(hot_threshold=2, loop_threshold=2)),
     )
     assert m2 == [], f"Parity mismatches in int_pipeline: {m2[:3]}"
 
@@ -115,7 +115,7 @@ def test_differential_fuzz_tier1_binascii_and_tier2_jsonschema():
         except Exception as e:
             stock_out.append((False, type(e)))
 
-    with zigaccel.install(enable_tier1=True, enable_tier2=False, enable_tier3=False):
+    with epona.install(enable_tier1=True, enable_tier2=False, enable_tier3=False):
         for inp, expected in zip(hex_inputs, stock_out):
             try:
                 got = (True, binascii.unhexlify(inp))
@@ -162,6 +162,6 @@ def test_differential_fuzz_tier1_binascii_and_tier2_jsonschema():
             )
 
     stock_valid = [validator.is_valid(d) for d in docs]
-    with zigaccel.install(enable_tier1=False, enable_tier2=True, enable_tier3=False):
+    with epona.install(enable_tier1=False, enable_tier2=True, enable_tier3=False):
         accel_valid = [validator.is_valid(d) for d in docs]
     assert accel_valid == stock_valid
