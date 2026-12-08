@@ -4,42 +4,69 @@ from __future__ import annotations
 
 import functools
 import importlib
-import importlib.abc
 import importlib.machinery
-import importlib.metadata
 import sys
-from dataclasses import dataclass, field
-from typing import Any, Callable
 
 from zigaccel.native_loader import GUARD_FALLBACK
 from zigaccel.telemetry import Telemetry
 
 
-@dataclass(frozen=True)
 class KernelSpec:
     """Describes a guarded native kernel replacement for a Python callable."""
 
-    name: str
-    module_name: str
-    attr_path: str  # e.g. "mean" or "BaseModel.model_validate"
-    native_fn: Callable[..., Any]
-    package_name: str | None = None  # None => Python stdlib / interpreter-only
-    version_spec: str | None = None  # e.g. ">=2.0,<3.0"
-    py_version_spec: str | None = None  # e.g. ">=3.11"
-    guard_fn: Callable[..., bool] | None = None
-    arity: int | None = None
-    input_kind: str = "any"
-    output_kind: str = "any"
-    tags: tuple[str, ...] = ()
+    __slots__ = (
+        "name",
+        "module_name",
+        "attr_path",
+        "native_fn",
+        "package_name",
+        "version_spec",
+        "py_version_spec",
+        "guard_fn",
+        "arity",
+        "input_kind",
+        "output_kind",
+        "tags",
+    )
+
+    def __init__(
+        self,
+        name: str,
+        module_name: str,
+        attr_path: str,
+        native_fn: Callable[..., Any],
+        package_name: str | None = None,
+        version_spec: str | None = None,
+        py_version_spec: str | None = None,
+        guard_fn: Callable[..., bool] | None = None,
+        arity: int | None = None,
+        input_kind: str = "any",
+        output_kind: str = "any",
+        tags: tuple[str, ...] = (),
+    ) -> None:
+        self.name = name
+        self.module_name = module_name
+        self.attr_path = attr_path
+        self.native_fn = native_fn
+        self.package_name = package_name
+        self.version_spec = version_spec
+        self.py_version_spec = py_version_spec
+        self.guard_fn = guard_fn
+        self.arity = arity
+        self.input_kind = input_kind
+        self.output_kind = output_kind
+        self.tags = tags
 
 
-@dataclass
 class _PatchedTarget:
-    spec: KernelSpec
-    owner: Any
-    attr: str
-    original: Any
-    wrapper: Any
+    __slots__ = ("spec", "owner", "attr", "original", "wrapper")
+
+    def __init__(self, spec: KernelSpec, owner: Any, attr: str, original: Any, wrapper: Any) -> None:
+        self.spec = spec
+        self.owner = owner
+        self.attr = attr
+        self.original = original
+        self.wrapper = wrapper
 
 
 class ComposedKernel:
@@ -71,7 +98,7 @@ class ComposedKernel:
         return self._fallback(*args, **kwargs)
 
 
-class _ImportInterceptor(importlib.abc.MetaPathFinder):
+class _ImportInterceptor:
     """Post-import hook that automatically activates Tier 1 kernels when target modules load."""
 
     def __init__(self, registry: KernelRegistry) -> None:
@@ -101,7 +128,7 @@ class _ImportInterceptor(importlib.abc.MetaPathFinder):
             self._in_progress.discard(fullname)
 
 
-class _WrappingLoader(importlib.abc.Loader):
+class _WrappingLoader:
     def __init__(self, inner: Any, registry: KernelRegistry, fullname: str) -> None:
         self._inner = inner
         self._registry = registry
@@ -128,9 +155,10 @@ def _check_version_compatible(spec: KernelSpec) -> bool:
         if py_ver not in SpecifierSet(spec.py_version_spec):
             return False
     if spec.package_name and spec.version_spec:
+        from importlib import metadata
         try:
-            installed = Version(importlib.metadata.version(spec.package_name))
-        except importlib.metadata.PackageNotFoundError:
+            installed = Version(metadata.version(spec.package_name))
+        except metadata.PackageNotFoundError:
             return False
         if installed not in SpecifierSet(spec.version_spec):
             return False
@@ -164,7 +192,9 @@ class KernelRegistry:
         self._installed = False
 
     def register_module_hook(self, module_name: str, callback: Callable[[Any], Any]) -> None:
-        self._module_callbacks.setdefault(module_name, []).append(callback)
+        callbacks = self._module_callbacks.setdefault(module_name, [])
+        if callback not in callbacks:
+            callbacks.append(callback)
         if self._installed and module_name in sys.modules:
             callback(sys.modules[module_name])
 

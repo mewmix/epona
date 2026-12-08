@@ -107,3 +107,307 @@ def test_closure_cell_mutation_guard():
         assert f(10) == 95
         for _ in range(10):
             assert f(4) == 35
+
+
+def test_compact_cold_metadata_and_telemetry_levels():
+    sizes = hook.meta_sizes()
+    assert sizes["code_meta_bytes"] <= 32
+    assert sizes["spec_state_bytes"] < 512
+
+    # Statically ineligible code shapes (varargs, generator) should not crash or allocate SpecState
+    def with_varargs(*args):
+        return len(args)
+
+    def gen_fn(n):
+        for i in range(n):
+            yield i
+
+    def add_one(x):
+        return x + 1
+
+    # telemetry_level=0: fast path skips counter increments while still executing natively
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=0):
+        assert with_varargs(1, 2, 3) == 3
+        assert list(gen_fn(3)) == [0, 1, 2]
+        for _ in range(10):
+            assert add_one(41) == 42
+        st0 = hook.code_stats(add_one.__code__)
+        assert st0["state"] == 1
+        assert st0["hits"] == 0
+        assert st0["total_native_ns"] == 0
+
+    # telemetry_level=1 (default): counters enabled, zero timing
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=1):
+        for _ in range(10):
+            assert add_one(41) == 42
+        st1 = hook.code_stats(add_one.__code__)
+        assert st1["hits"] >= 5
+        assert st1["total_native_ns"] == 0
+
+    # telemetry_level=2 (sampled timing: 1 in 64)
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=2):
+        for _ in range(150):
+            assert add_one(41) == 42
+        st2 = hook.code_stats(add_one.__code__)
+        assert st2["hits"] >= 140
+        assert st2["total_native_ns"] > 0
+
+    # telemetry_level=3 (detailed timing: every native hit)
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=3):
+        for _ in range(20):
+            assert add_one(41) == 42
+        st3 = hook.code_stats(add_one.__code__)
+        assert st3["hits"] >= 15
+        assert st3["total_native_ns"] > 0
+
+
+def test_representation_aware_pic_alternating_list_and_tuple():
+    """LIST_I64 and LIST_F64 (and TUPLE_I64/TUPLE_F64) must coexist in PIC without suppressing compilation."""
+    def sum_seq(xs):
+        acc = 0
+        for x in xs:
+            acc = acc + x
+        return acc
+
+    ints = [1, 2, 3, 4, 5]
+    floats = [1.5, 2.5, 3.5, 4.5]
+    t_ints = (10, 20, 30)
+    t_floats = (0.5, 1.5, 2.5)
+
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+        # Specialize list[int] first
+        for _ in range(5):
+            assert sum_seq(ints) == 15
+            assert type(sum_seq(ints)) is int
+        # Now call with list[float]: outer type `list` matches, but elem_kind differs!
+        # Must NOT suppress specialization -> must add 2nd PIC entry!
+        for _ in range(5):
+            assert sum_seq(floats) == 12.0
+            assert type(sum_seq(floats)) is float
+        st_mid = hook.code_stats(sum_seq.__code__)
+        assert st_mid["pic_count"] == 2
+        gf_mid = st_mid["guard_fails"]
+
+        # Alternating calls must hit natively with ZERO additional guard_fails!
+        for _ in range(20):
+            assert sum_seq(ints) == 15
+            assert sum_seq(floats) == 12.0
+        st_alt = hook.code_stats(sum_seq.__code__)
+        assert st_alt["guard_fails"] == gf_mid
+        assert st_alt["hits"] >= st_mid["hits"] + 40
+
+        # Empty list must fall back safely with exact int 0
+        res_empty = sum_seq([])
+        assert res_empty == 0 and type(res_empty) is int
+
+        # Tuple int & float also specialize up to MAX_PIC_ENTRIES=4
+        for _ in range(5):
+            assert sum_seq(t_ints) == 60
+            assert sum_seq(t_floats) == 4.5
+        st_all = hook.code_stats(sum_seq.__code__)
+        assert st_all["pic_count"] == 4
+
+        # Heterogeneous input triggers clean value deopt -> Python TypeError
+        with pytest.raises(TypeError):
+            sum_seq([1, "bad"])
+
+
+def test_signature_rejection_never_poisons_code_and_pic_promotion():
+    """Unsupported initial signatures (empty, dict, bigint, mixed) must NOT blacklist the code object."""
+    def double_val(x):
+        return x + x
+
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+        hook.reset_stats()
+        # Hammer with unsupported dict, bigint, and mixed list first (well past hot_threshold!)
+        for _ in range(10):
+            assert double_val([1, "a"]) == [1, "a", 1, "a"]
+        for _ in range(10):
+            assert double_val(10**30) == 2 * (10**30)
+        for _ in range(10):
+            assert double_val([]) == []
+        st_rej = hook.code_stats(double_val.__code__)
+        assert st_rej["state"] != 2  # MUST NOT be STATE_BLACKLISTED!
+        assert st_rej["rejected_sigs"] >= 2
+
+        # Now call with supported int -> MUST specialize and hit natively!
+        for _ in range(10):
+            assert double_val(21) == 42
+        st_int = hook.code_stats(double_val.__code__)
+        assert st_int["state"] == 1
+        assert st_int["pic_count"] == 1
+        assert st_int["hits"] >= 8
+
+        # Now call heavily with float -> must add 2nd PIC entry AND promote to mono!
+        for _ in range(50):
+            assert double_val(2.5) == 5.0
+        st_f = hook.code_stats(double_val.__code__)
+        assert st_f["pic_count"] == 2
+        assert st_f["hits"] >= 55
+        gstats = hook.get_stats()
+        assert gstats["pic_promotions"] >= 1
+
+
+def test_observe_value_type_zero_slice_allocation():
+    import tracemalloc
+    from zigaccel.tier3.types import TypeKind, observe_value_type
+
+    big_list = list(range(10000))
+    big_tuple = tuple(float(i) for i in range(10000))
+    assert observe_value_type(big_list) == TypeKind.LIST_I64
+    assert observe_value_type(big_tuple) == TypeKind.TUPLE_F64
+
+    tracemalloc.start()
+    s0 = tracemalloc.take_snapshot()
+    for _ in range(200):
+        assert observe_value_type(big_list) == TypeKind.LIST_I64
+        assert observe_value_type(big_tuple) == TypeKind.TUPLE_F64
+    cur, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    # Zero slice allocations -> peak Python allocation during 400 observations is tiny (< 4 KiB)
+    assert peak < 4096
+
+
+def test_per_namespace_dict_epoch_zero_collateral_invalidation():
+    """Mutating watched key FACTOR in module A must cause ZERO guard fails in module B."""
+    ns_a = {"FACTOR": 2}
+    ns_b = {"FACTOR": 3}
+    src = (
+        "def scale(n):\n"
+        "    s = 0\n"
+        "    for i in range(n):\n"
+        "        s += i * FACTOR\n"
+        "    return s\n"
+    )
+    exec(src, ns_a)
+    exec(src, ns_b)
+    fn_a = ns_a["scale"]
+    fn_b = ns_b["scale"]
+
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+        for _ in range(5):
+            assert fn_a(50) == sum(i * 2 for i in range(50))
+            assert fn_b(50) == sum(i * 3 for i in range(50))
+        gf_b_before = hook.code_stats(fn_b.__code__)["guard_fails"]
+        hits_b_before = hook.code_stats(fn_b.__code__)["hits"]
+
+        # Mutate FACTOR in module A 5 times — module B MUST have ZERO collateral guard fails!
+        for factor in (5, 7, 11, 13, 17):
+            ns_a["FACTOR"] = factor
+            assert fn_a(50) == sum(i * factor for i in range(50))
+            assert fn_b(50) == sum(i * 3 for i in range(50))
+
+        st_b = hook.code_stats(fn_b.__code__)
+        assert st_b["guard_fails"] == gf_b_before
+        assert st_b["hits"] >= hits_b_before + 5
+
+
+def test_custom_builtins_and_dict_dealloc_cleanup():
+    """Custom builtins dict isolation and automatic PyDict_EVENT_DEALLOCATED table cleanup."""
+    import builtins as _b
+
+    custom_b = dict(_b.__dict__)
+    ns_custom = {"__builtins__": custom_b}
+    ns_std = {"__builtins__": _b.__dict__}
+    src = (
+        "def sum_len(xs):\n"
+        "    return len(xs) + xs[0]\n"
+    )
+    exec(src, ns_custom)
+    exec(src, ns_std)
+    f_custom = ns_custom["sum_len"]
+    f_std = ns_std["sum_len"]
+
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+        xs = [10, 20, 30]
+        for _ in range(6):
+            assert f_custom(xs) == 13
+            assert f_std(xs) == 13
+        gf_std_before = hook.code_stats(f_std.__code__)["guard_fails"]
+
+        # Mutate custom builtins dict -> invalidates f_custom, NOT f_std!
+        custom_b["len"] = lambda seq: 100
+        assert f_custom(xs) == 110
+        assert f_std(xs) == 13
+        assert hook.code_stats(f_std.__code__)["guard_fails"] == gf_std_before
+
+        # Ephemeral watched dict creation & deallocation cleanup
+        watched_before = hook.get_stats()["watched_dicts_count"]
+        ephemeral_ns = {"K": 7}
+        exec("def ephem(x):\n    return x * K\n", ephemeral_ns)
+        efn = ephemeral_ns["ephem"]
+        for _ in range(6):
+            assert efn(3) == 21
+        assert hook.get_stats()["watched_dicts_count"] >= watched_before + 1
+        hook.reset_code(efn.__code__)
+        del efn, ephemeral_ns
+        gc.collect()
+        assert hook.get_stats()["watched_dicts_count"] <= watched_before
+
+
+def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
+    """Profitability model must skip tiny loop-free helpers at default hot_threshold=16 while admitting loops."""
+    from zigaccel.config import AccelConfig
+
+    def tiny_add(x):
+        return x + 1
+
+    def real_loop(n):
+        s = 0
+        for i in range(n):
+            s += i * 3
+        return s
+
+    cfg = AccelConfig(cache_dir=tmp_path / "cache", enable_tier1=False, enable_tier2=False, hot_threshold=16, loop_threshold=2)
+    with zigaccel.AcceleratorRuntime(cfg) as rt:
+        for _ in range(30):
+            assert tiny_add(5) == 6
+        for _ in range(5):
+            assert real_loop(500) == sum(i * 3 for i in range(500))
+        st = rt.stats()["tier3"]
+        tiny_recs = [f for f in st["functions"] if f["qualname"].endswith("tiny_add")]
+        loop_recs = [f for f in st["functions"] if f["qualname"].endswith("real_loop")]
+        assert tiny_recs and "[unprofitable]" in tiny_recs[0]["reason"]
+        assert loop_recs and loop_recs[0]["tier"] == "tier3-zig"
+        assert hook.code_stats(real_loop.__code__)["hits"] >= 3
+
+    # Budget enforcement: max_compiled_per_process=0 rejects cold JIT cleanly
+    def another_loop(n):
+        s = 0
+        for i in range(n):
+            s += i * 7 + 1
+        return s
+
+    cfg_zero = AccelConfig(
+        cache_dir=tmp_path / "cache_zero",
+        enable_tier1=False,
+        enable_tier2=False,
+        hot_threshold=16,
+        loop_threshold=2,
+        max_compiled_per_process=0,
+    )
+    with zigaccel.AcceleratorRuntime(cfg_zero) as rt2:
+        for _ in range(5):
+            assert another_loop(100) == sum(i * 7 + 1 for i in range(100))
+        recs = [f for f in rt2.stats()["tier3"]["functions"] if f["qualname"].endswith("another_loop")]
+        assert recs and "[budget_exhausted]" in recs[0]["reason"]
+
+
+def test_tier2_isolation_does_not_import_tier1():
+    """Installing Tier 2 alone must NOT import zigaccel.tier1.registry or builtin_kernels."""
+    import subprocess
+    code = (
+        "import sys, zigaccel\n"
+        "with zigaccel.install(enable_tier1=False, enable_tier2=True, enable_tier3=False):\n"
+        "    assert 'zigaccel.tier1.registry' not in sys.modules\n"
+        "    assert 'zigaccel.tier1.builtin_kernels' not in sys.modules\n"
+        "    assert 'dataclasses' not in sys.modules\n"
+        "    assert 'pathlib' not in sys.modules\n"
+        "print('ISOLATION_OK')\n"
+    )
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert "ISOLATION_OK" in res.stdout
+
+
+
+

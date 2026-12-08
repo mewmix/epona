@@ -33,6 +33,7 @@ pub extern fn za_tuple_set_steal(tup: Object, idx: py.Py_ssize_t, item: Object) 
 pub extern fn za_dict_get_borrowed(dict: Object, key: Object) Object;
 pub extern fn za_long_from_limbs(module: Object, limbs: [*]const u64, count: usize) Object;
 pub extern fn za_get_readonly_buffer(obj: Object, out_ptr: *[*]const u8, out_len: *usize, out_view: *py.Py_buffer) c_int;
+pub extern fn za_get_f64_contiguous_buffer(obj: Object, out_ptr: *[*]const u8, out_len: *usize, out_view: *py.Py_buffer) c_int;
 pub extern fn za_release_buffer(view: *py.Py_buffer) void;
 
 pub fn valueError(msg: [:0]const u8) Object {
@@ -207,8 +208,8 @@ export fn za_try_xor_bytes(module: Object, data_obj: Object, key_obj: Object) Ob
     if (result == null) return null;
     const out_ptr = py.PyBytes_AsString(result);
 
-    // Release GIL for large buffers!
-    if (dlen >= 16384) {
+    // Release GIL only when both buffers are provably immutable exact bytes!
+    if (dlen >= 16384 and za_is_bytes_exact(data_obj) != 0 and za_is_bytes_exact(key_obj) != 0) {
         const save = py.PyEval_SaveThread();
         simd.xorRepeating(dptr[0..dlen], kptr[0..klen], out_ptr[0..dlen]);
         py.PyEval_RestoreThread(save);
@@ -229,7 +230,7 @@ export fn za_try_byte_freq(module: Object, data_obj: Object) Object {
     defer za_release_buffer(&dview);
 
     var counts: [256]u64 = undefined;
-    if (dlen >= 16384) {
+    if (dlen >= 16384 and za_is_bytes_exact(data_obj) != 0) {
         const save = py.PyEval_SaveThread();
         simd.byteFrequency(dptr[0..dlen], &counts);
         py.PyEval_RestoreThread(save);
@@ -273,15 +274,7 @@ export fn za_try_sum_list(module: Object, list_obj: Object) Object {
         }
         return za_return_fallback(module);
     }
-    if (za_is_float_exact(first) != 0) {
-        var acc: f64 = 0.0;
-        for (0..n) |i| {
-            const item = za_list_get_borrowed(list_obj, @intCast(i));
-            const v = extractNumberF64(item) orelse return za_return_fallback(module);
-            acc += v;
-        }
-        return py.PyFloat_FromDouble(acc);
-    }
+    // CPython versions differ in float builtin sum semantics.
     return za_return_fallback(module);
 }
 
@@ -373,11 +366,10 @@ export fn za_try_fused_filter_affine_sum_i64(
     bias: i64,
     mod_val: i64,
 ) Object {
-    if (za_is_list_exact(list_obj) == 0) return za_return_fallback(module);
-    const n: usize = @intCast(py.PyList_Size(list_obj));
+    const info = getSeqLenAndKind(list_obj) orelse return za_return_fallback(module);
     var acc: i128 = 0;
-    for (0..n) |i| {
-        const v = extractExactI64(za_list_get_borrowed(list_obj, @intCast(i))) orelse return za_return_fallback(module);
+    for (0..info.len) |i| {
+        const v = extractExactI64(getSeqItem(list_obj, info.is_list, i)) orelse return za_return_fallback(module);
         const keep = switch (cmp_op) {
             0 => true,
             1 => v > threshold,
@@ -488,12 +480,12 @@ export fn za_try_mean_var_f64(module: Object, list_obj: Object, ddof: c_int) Obj
     return tup;
 }
 
-/// Zero-copy buffer f64 dot product (works on array('d'), memoryview, numpy f64 arrays).
+/// Zero-copy buffer f64 dot product (strictly validated 1D C-contiguous native f64 buffers).
 export fn za_try_buffer_dot_f64(module: Object, a_obj: Object, b_obj: Object) Object {
     var aptr: [*]const u8 = undefined;
     var alen: usize = 0;
     var aview: py.Py_buffer = undefined;
-    if (za_get_readonly_buffer(a_obj, &aptr, &alen, &aview) != 0) {
+    if (za_get_f64_contiguous_buffer(a_obj, &aptr, &alen, &aview) != 0) {
         py.PyErr_Clear();
         return za_return_fallback(module);
     }
@@ -502,7 +494,7 @@ export fn za_try_buffer_dot_f64(module: Object, a_obj: Object, b_obj: Object) Ob
     var bptr: [*]const u8 = undefined;
     var blen: usize = 0;
     var bview: py.Py_buffer = undefined;
-    if (za_get_readonly_buffer(b_obj, &bptr, &blen, &bview) != 0) {
+    if (za_get_f64_contiguous_buffer(b_obj, &bptr, &blen, &bview) != 0) {
         py.PyErr_Clear();
         return za_return_fallback(module);
     }
@@ -514,14 +506,8 @@ export fn za_try_buffer_dot_f64(module: Object, a_obj: Object, b_obj: Object) Ob
     const n = alen / 8;
     const xs: [*]const f64 = @ptrCast(@alignCast(aptr));
     const ys: [*]const f64 = @ptrCast(@alignCast(bptr));
-    var acc: f64 = 0.0;
-    if (n >= 4096) {
-        const save = py.PyEval_SaveThread();
-        acc = simd.dotF64Exact(xs[0..n], ys[0..n]);
-        py.PyEval_RestoreThread(save);
-    } else {
-        acc = simd.dotF64Exact(xs[0..n], ys[0..n]);
-    }
+    // Keep GIL held: read-only buffer views (array('d'), memoryview, numpy) may alias mutable backing storage.
+    const acc: f64 = simd.dotF64Exact(xs[0..n], ys[0..n]);
     return py.PyFloat_FromDouble(acc);
 }
 
@@ -551,6 +537,13 @@ export fn za_try_parallel_unhex_batch(module: Object, list_obj: Object, num_thre
     defer alloc.free(ins);
     const outs = alloc.alloc(OutBuf, n) catch return py.PyErr_NoMemory();
     defer alloc.free(outs);
+    // Retain strong references to every immutable str owner until worker completion and GIL re-acquire!
+    const owners = alloc.alloc(Object, n) catch return py.PyErr_NoMemory();
+    var owned_count: usize = 0;
+    defer {
+        for (owners[0..owned_count]) |o| py.Py_DecRef(o);
+        alloc.free(owners);
+    }
 
     const out_list = py.PyList_New(@intCast(n));
     if (out_list == null) return null;
@@ -561,6 +554,8 @@ export fn za_try_parallel_unhex_batch(module: Object, list_obj: Object, num_thre
             py.Py_DecRef(out_list);
             return za_return_fallback(module);
         }
+        owners[owned_count] = za_inc_ref(item);
+        owned_count += 1;
         var sz: py.Py_ssize_t = 0;
         const ptr = py.PyUnicode_AsUTF8AndSize(item, &sz);
         if (ptr == null) {
@@ -633,6 +628,230 @@ export fn za_validate_ascii_str(module: Object, arg: Object, emit_verified: c_in
         return za_new_verified_str(module, ptr, sz);
     }
     return za_inc_ref(arg);
+}
+
+// ============================================================================
+// Tier 3 Structural Precompiled Kernel Family (list/tuple/bytes, zero compile)
+// ============================================================================
+
+inline fn getSeqLenAndKind(obj: Object) ?struct { len: usize, is_list: bool } {
+    if (za_is_list_exact(obj) != 0) {
+        return .{ .len = @intCast(py.PyList_Size(obj)), .is_list = true };
+    }
+    if (za_is_tuple_exact(obj) != 0) {
+        return .{ .len = @intCast(py.PyTuple_Size(obj)), .is_list = false };
+    }
+    return null;
+}
+
+inline fn getSeqItem(obj: Object, is_list: bool, idx: usize) Object {
+    return if (is_list) za_list_get_borrowed(obj, @intCast(idx)) else za_tuple_get_borrowed(obj, @intCast(idx));
+}
+
+export fn za_try_sum_i64_seq(module: Object, seq_obj: Object, init_val: i64) Object {
+    const info = getSeqLenAndKind(seq_obj) orelse return za_return_fallback(module);
+    var acc: i128 = @as(i128, init_val);
+    for (0..info.len) |i| {
+        const v = extractExactI64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+        acc += @as(i128, v);
+    }
+    if (acc >= std.math.minInt(i64) and acc <= std.math.maxInt(i64)) {
+        return py.PyLong_FromLongLong(@intCast(acc));
+    }
+    return za_return_fallback(module);
+}
+
+export fn za_try_sum_f64_loop(module: Object, seq_obj: Object, init_val: f64) Object {
+    const info = getSeqLenAndKind(seq_obj) orelse return za_return_fallback(module);
+    var acc: f64 = init_val;
+    for (0..info.len) |i| {
+        const v = extractExactF64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+        acc += v;
+    }
+    return py.PyFloat_FromDouble(acc);
+}
+
+export fn za_try_dot_i64_loop(module: Object, xs_obj: Object, ys_obj: Object, init_val: i64) Object {
+    const ix = getSeqLenAndKind(xs_obj) orelse return za_return_fallback(module);
+    const iy = getSeqLenAndKind(ys_obj) orelse return za_return_fallback(module);
+    const n = @min(ix.len, iy.len);
+    var acc: i128 = @as(i128, init_val);
+    for (0..n) |i| {
+        const xv = extractExactI64(getSeqItem(xs_obj, ix.is_list, i)) orelse return za_return_fallback(module);
+        const yv = extractExactI64(getSeqItem(ys_obj, iy.is_list, i)) orelse return za_return_fallback(module);
+        const prod = @as(i128, xv) * @as(i128, yv);
+        const next = @addWithOverflow(acc, prod);
+        if (next[1] != 0) return za_return_fallback(module);
+        acc = next[0];
+    }
+    if (acc >= std.math.minInt(i64) and acc <= std.math.maxInt(i64)) {
+        return py.PyLong_FromLongLong(@intCast(acc));
+    }
+    return za_return_fallback(module);
+}
+
+export fn za_try_dot_f64_loop(module: Object, xs_obj: Object, ys_obj: Object, init_val: f64) Object {
+    const ix = getSeqLenAndKind(xs_obj) orelse return za_return_fallback(module);
+    const iy = getSeqLenAndKind(ys_obj) orelse return za_return_fallback(module);
+    const n = @min(ix.len, iy.len);
+    var acc: f64 = init_val;
+    for (0..n) |i| {
+        const xv = extractExactF64(getSeqItem(xs_obj, ix.is_list, i)) orelse return za_return_fallback(module);
+        const yv = extractExactF64(getSeqItem(ys_obj, iy.is_list, i)) orelse return za_return_fallback(module);
+        acc += xv * yv;
+    }
+    return py.PyFloat_FromDouble(acc);
+}
+
+inline fn cmpI64(v: i64, cmp_op: c_int, thresh: i64) ?bool {
+    return switch (cmp_op) {
+        0 => true,
+        1 => v > thresh,
+        2 => v >= thresh,
+        3 => v < thresh,
+        4 => v <= thresh,
+        5 => v == thresh,
+        6 => v != thresh,
+        else => null,
+    };
+}
+
+inline fn cmpF64(v: f64, cmp_op: c_int, thresh: f64) ?bool {
+    return switch (cmp_op) {
+        0 => true,
+        1 => v > thresh,
+        2 => v >= thresh,
+        3 => v < thresh,
+        4 => v <= thresh,
+        5 => v == thresh,
+        6 => v != thresh,
+        else => null,
+    };
+}
+
+/// Streaming early-exit search: never touches elements past the first match!
+export fn za_try_first_index_cmp_i64(
+    module: Object,
+    seq_obj: Object,
+    cmp_op: c_int,
+    thresh: i64,
+    start_val: i64,
+    default_val: i64,
+) Object {
+    const info = getSeqLenAndKind(seq_obj) orelse return za_return_fallback(module);
+    var idx_out: i64 = start_val;
+    for (0..info.len) |i| {
+        const v = extractExactI64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+        const hit = cmpI64(v, cmp_op, thresh) orelse return za_return_fallback(module);
+        if (hit) {
+            return py.PyLong_FromLongLong(idx_out);
+        }
+        const next = @addWithOverflow(idx_out, @as(i64, 1));
+        if (next[1] != 0) return za_return_fallback(module);
+        idx_out = next[0];
+    }
+    return py.PyLong_FromLongLong(default_val);
+}
+
+export fn za_try_count_cmp_i64(
+    module: Object,
+    seq_obj: Object,
+    cmp_op: c_int,
+    thresh: i64,
+    init_val: i64,
+    step_val: i64,
+) Object {
+    const info = getSeqLenAndKind(seq_obj) orelse return za_return_fallback(module);
+    var acc: i128 = @as(i128, init_val);
+    const step128: i128 = @as(i128, step_val);
+    for (0..info.len) |i| {
+        const v = extractExactI64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+        const hit = cmpI64(v, cmp_op, thresh) orelse return za_return_fallback(module);
+        if (hit) acc += step128;
+    }
+    if (acc >= std.math.minInt(i64) and acc <= std.math.maxInt(i64)) {
+        return py.PyLong_FromLongLong(@intCast(acc));
+    }
+    return za_return_fallback(module);
+}
+
+export fn za_try_count_cmp_f64(
+    module: Object,
+    seq_obj: Object,
+    cmp_op: c_int,
+    thresh: f64,
+    init_val: i64,
+    step_val: i64,
+) Object {
+    const info = getSeqLenAndKind(seq_obj) orelse return za_return_fallback(module);
+    var acc: i128 = @as(i128, init_val);
+    const step128: i128 = @as(i128, step_val);
+    for (0..info.len) |i| {
+        const v = extractExactF64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+        const hit = cmpF64(v, cmp_op, thresh) orelse return za_return_fallback(module);
+        if (hit) acc += step128;
+    }
+    if (acc >= std.math.minInt(i64) and acc <= std.math.maxInt(i64)) {
+        return py.PyLong_FromLongLong(@intCast(acc));
+    }
+    return za_return_fallback(module);
+}
+
+export fn za_try_minmax_i64_seq(module: Object, seq_obj: Object, is_max: c_int) Object {
+    const info = getSeqLenAndKind(seq_obj) orelse return za_return_fallback(module);
+    if (info.len == 0) return za_return_fallback(module);
+    var best = extractExactI64(getSeqItem(seq_obj, info.is_list, 0)) orelse return za_return_fallback(module);
+    if (is_max != 0) {
+        for (1..info.len) |i| {
+            const v = extractExactI64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+            if (v > best) best = v;
+        }
+    } else {
+        for (1..info.len) |i| {
+            const v = extractExactI64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+            if (v < best) best = v;
+        }
+    }
+    return py.PyLong_FromLongLong(best);
+}
+
+export fn za_try_minmax_f64_seq(module: Object, seq_obj: Object, is_max: c_int) Object {
+    const info = getSeqLenAndKind(seq_obj) orelse return za_return_fallback(module);
+    if (info.len == 0) return za_return_fallback(module);
+    var best = extractExactF64(getSeqItem(seq_obj, info.is_list, 0)) orelse return za_return_fallback(module);
+    if (is_max != 0) {
+        for (1..info.len) |i| {
+            const v = extractExactF64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+            if (v > best) best = v;
+        }
+    } else {
+        for (1..info.len) |i| {
+            const v = extractExactF64(getSeqItem(seq_obj, info.is_list, i)) orelse return za_return_fallback(module);
+            if (v < best) best = v;
+        }
+    }
+    return py.PyFloat_FromDouble(best);
+}
+
+export fn za_try_count_byte_exact(module: Object, data_obj: Object, needle_obj: Object, init_val: i64) Object {
+    const needle = extractExactI64(needle_obj) orelse return za_return_fallback(module);
+    var ptr: [*]const u8 = undefined;
+    var len: usize = 0;
+    var view: py.Py_buffer = undefined;
+    if (za_get_readonly_buffer(data_obj, &ptr, &len, &view) != 0) {
+        py.PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    defer za_release_buffer(&view);
+    if (needle < 0 or needle > 255) {
+        return py.PyLong_FromLongLong(init_val);
+    }
+    const cnt: u64 = simd.countByte(ptr[0..len], @intCast(needle));
+    const acc: i128 = @as(i128, init_val) + @as(i128, @intCast(cnt));
+    if (acc >= std.math.minInt(i64) and acc <= std.math.maxInt(i64)) {
+        return py.PyLong_FromLongLong(@intCast(acc));
+    }
+    return za_return_fallback(module);
 }
 
 export fn za_deinit_pools() void {

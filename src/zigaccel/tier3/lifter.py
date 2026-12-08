@@ -29,6 +29,75 @@ from zigaccel.tier3.types import TypeKind, promote_numeric
 class LiftError(Exception):
     """Raised when a code object cannot be safely specialized into Typed IR."""
 
+    def __init__(self, message: str, *, stable: bool = True, category: str = "observed_type") -> None:
+        super().__init__(message)
+        self.stable = stable
+        self.category = category
+
+
+_SUPPORTED_OPCODES: frozenset[int] = frozenset(
+    dis.opmap[name]
+    for name in (
+        "RESUME", "NOP", "CACHE", "PRECALL", "COPY_FREE_VARS", "EXTENDED_ARG",
+        "LOAD_DEREF", "END_FOR", "PUSH_NULL", "POP_TOP", "COPY", "SWAP",
+        "LOAD_CONST", "LOAD_FAST", "LOAD_FAST_CHECK", "LOAD_FAST_AND_CLEAR",
+        "STORE_FAST", "LOAD_GLOBAL", "LOAD_ATTR", "BUILD_LIST", "LIST_APPEND",
+        "BUILD_TUPLE", "UNPACK_SEQUENCE", "BINARY_OP",
+        "UNARY_NEGATIVE", "UNARY_POSITIVE", "UNARY_INVERT", "UNARY_NOT",
+        "COMPARE_OP", "BINARY_SUBSCR", "STORE_SUBSCR", "CALL",
+        "GET_ITER", "FOR_ITER",
+        "JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT",
+        "POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE",
+        "RETURN_VALUE", "RETURN_CONST",
+    )
+    if name in dis.opmap
+)
+_INLINE_CACHES: tuple[int, ...] = tuple(
+    dis._inline_cache_entries[i] if i < len(dis._inline_cache_entries) else 0
+    for i in range(256)
+)
+
+
+_OP_LIST_APPEND = dis.opmap.get("LIST_APPEND", -1)
+
+
+def check_code_static_eligibility(code: types.CodeType) -> str | None:
+    """O(N_bytecode) static check for permanent code-level rejections (independent of arg types).
+
+    Returns a diagnostic rejection reason string if permanently ineligible, or None if potentially liftable.
+    """
+    if code.co_flags & (0x04 | 0x08 | 0x20 | 0x80 | 0x100 | 0x200):
+        return "unsupported code flags (varargs/kwargs/generator/coroutine)"
+    if code.co_kwonlyargcount != 0 or code.co_argcount > 8:
+        return "unsupported argument signature (kwonly or >8 args)"
+    if code.co_cellvars:
+        return "creating inner closure cells not supported"
+    bc = code.co_code
+    n = len(bc)
+    caches = _INLINE_CACHES
+    if code.co_exceptiontable:
+        # PEP 709 inlined comprehensions emit an unreachable exception cleanup block;
+        # allow if LIST_APPEND is present and defer full reachability check to lift_code_to_ir.
+        i = 0
+        has_list_append = False
+        while i < n:
+            op = bc[i]
+            if op == _OP_LIST_APPEND:
+                has_list_append = True
+                break
+            i += 2 + (caches[op] << 1)
+        if not has_list_append:
+            return "exception handling (try/except/with) not supported"
+        return None
+    i = 0
+    supported = _SUPPORTED_OPCODES
+    while i < n:
+        op = bc[i]
+        if op not in supported:
+            return f"unsupported bytecode opcode: {dis.opname[op]}"
+        i += 2 + (caches[op] << 1)
+    return None
+
 
 @dataclass(frozen=True)
 class _Null:
@@ -265,6 +334,44 @@ def _find_reachable_blocks(
     return off_to_bid, blocks_raw
 
 
+def _inline_leaf(ir, block, fn, arguments):
+    """Splice a bounded straight-line scalar leaf into its caller's SSA values."""
+    code = fn.__code__
+    if (ir.inlined_calls >= 4 or len(code.co_code) > 96 or code.co_names
+            or code.co_freevars or code.co_cellvars or code.co_kwonlyargcount
+            or code.co_exceptiontable or len(arguments) != code.co_argcount
+            or any(not isinstance(a, _Reg) or not a.ty.is_numeric or a.is_char for a in arguments)):
+        raise LiftError("callee exceeds scalar leaf inlining budget")
+    leaf = lift_code_to_ir(code, tuple(a.ty for a in arguments), funcobj=fn)
+    body = leaf.blocks[leaf.entry_block]
+    if (len(leaf.blocks) != 1 or not body.term or body.term.op != "return"
+            or body.term.ret_reg is None or not leaf.return_type.is_numeric):
+        raise LiftError("callee requires non-scalar or branching lowering")
+    values = {}
+    slots = {i: arg.reg for i, arg in enumerate(arguments)}
+    arithmetic = {"i64_add", "i64_sub", "i64_mul", "i64_neg", "f64_add",
+                  "f64_sub", "f64_mul", "f64_div", "f64_neg", "cast_i64_to_f64"}
+    for ins in body.insts:
+        if ins.op == "store_slot":
+            slots[ins.args[0]] = values[ins.args[1]]
+        elif ins.op == "load_slot" and ins.args[0] in slots:
+            values[ins.dst] = slots[ins.args[0]]
+        elif ins.op in arithmetic or ins.op in ("const_i64", "const_f64"):
+            args = ins.args if ins.op.startswith("const_") else tuple(values[r] for r in ins.args)
+            dest = ir.new_reg(ins.ty)
+            block.insts.append(IRInst(ins.op, dst=dest, args=args, ty=ins.ty))
+            values[ins.dst] = dest
+        else:
+            raise LiftError("unsupported scalar leaf operation")
+    ir.dependencies.extend(leaf.dependencies)
+    ir.dependencies.append((fn, None, code))
+    ir.lift_assumptions.extend(leaf.lift_assumptions)
+    ir.lift_assumptions.append(("fn_code", fn, None, code))
+    ir.lift_assumptions.append(("fn_globals", fn, None, fn.__globals__))
+    ir.inlined_calls += 1
+    return _Reg(values[body.term.ret_reg], leaf.return_type)
+
+
 def lift_code_to_ir(
     code: types.CodeType,
     arg_types: tuple[TypeKind, ...],
@@ -274,6 +381,8 @@ def lift_code_to_ir(
 ) -> IRFunction:
     if code.co_flags & (0x20 | 0x80 | 0x100 | 0x200 | 0x04 | 0x08):
         raise LiftError("generators, coroutines, *args, and **kwargs are not supported")
+    if code.co_kwonlyargcount or code.co_exceptiontable and "LIST_APPEND" not in {i.opname for i in dis.get_instructions(code)}:
+        raise LiftError("keyword-only arguments and exception handlers require CPython")
     if code.co_cellvars:
         raise LiftError("nested closure creation (co_cellvars) is not supported in Tier 3 yet")
     if len(arg_types) != code.co_argcount:
@@ -301,7 +410,7 @@ def lift_code_to_ir(
             try:
                 closure_values[fname] = cell.cell_contents
             except ValueError:
-                raise LiftError(f"empty closure cell '{fname}'")
+                raise LiftError(f"empty closure cell '{fname}'", stable=False)
     off_to_idx = {ins.offset: i for i, ins in enumerate(raw_insts)}
     off_to_bid, raw_blocks = _find_reachable_blocks(raw_insts)
 
@@ -340,6 +449,9 @@ def lift_code_to_ir(
         ir.reg_types.clear()
         ir.next_reg = 0
         ir.watched_globals.clear()
+        ir.dependencies.clear()
+        ir.lift_assumptions.clear()
+        ir.inlined_calls = 0
         ir.uses_builtins = False
         ir.has_loop = False
         ir.is_recursive = False
@@ -441,10 +553,15 @@ def lift_code_to_ir(
                 if op == "LOAD_DEREF":
                     cname = str(ins.argval)
                     if cname not in closure_values:
-                        raise LiftError(f"unknown closure cell '{cname}'")
+                        raise LiftError(f"unknown closure cell '{cname}'", stable=False)
                     cval = closure_values[cname]
-                    if isinstance(cval, types.FunctionType) and cval.__code__ is code:
+                    cell_obj = funcobj.__closure__[code.co_freevars.index(cname)]
+                    ir.lift_assumptions.append(("cell", cell_obj, None, cval))
+                    if cval is funcobj and type(cval) is types.FunctionType:
                         stack.append(_SelfFnRef())
+                    elif type(cval) is types.FunctionType:
+                        ir.dependencies.append((cell_obj, None, cval))
+                        stack.append(cval)
                     elif cval is math:
                         stack.append(_ModuleRef(cname, math))
                     elif isinstance(cval, types.BuiltinFunctionType) and cval.__module__ == "math" and cval.__name__ in _SUPPORTED_MATH_FUNCS:
@@ -465,7 +582,7 @@ def lift_code_to_ir(
                         blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(cval,)))
                         stack.append(_Reg(r, TypeKind.BOOL))
                     else:
-                        raise LiftError(f"unsupported closure value '{cname}' of type {type(cval).__name__}")
+                        raise LiftError(f"unsupported closure value '{cname}' of type {type(cval).__name__}", stable=False)
                     continue
 
                 if op == "END_FOR":
@@ -572,8 +689,12 @@ def lift_code_to_ir(
                     if gname in f_globals:
                         ir.watched_globals.add(gname)
                         gval = f_globals[gname]
-                        if isinstance(gval, types.FunctionType) and gval.__code__ is code:
+                        ir.lift_assumptions.append(("dict_val", f_globals, gname, gval))
+                        if gval is funcobj and type(gval) is types.FunctionType:
                             stack.append(_SelfFnRef())
+                        elif type(gval) is types.FunctionType:
+                            ir.dependencies.append((f_globals, gname, gval))
+                            stack.append(gval)
                         elif gval is math:
                             stack.append(_ModuleRef(gname, math))
                         elif isinstance(gval, types.BuiltinFunctionType) and gval.__module__ == "math" and gval.__name__ in _SUPPORTED_MATH_FUNCS:
@@ -594,16 +715,19 @@ def lift_code_to_ir(
                             blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(gval,)))
                             stack.append(_Reg(r, TypeKind.BOOL))
                         else:
-                            raise LiftError(f"unsupported global '{gname}' of type {type(gval).__name__}")
+                            raise LiftError(f"unsupported global '{gname}' of type {type(gval).__name__}", stable=False)
                     elif gname in f_builtins and gname in _SUPPORTED_BUILTINS:
                         ir.watched_globals.add(gname)
                         ir.uses_builtins = True
-                        if f_builtins[gname] is getattr(builtins, gname, None):
+                        bval = f_builtins[gname]
+                        if bval is getattr(builtins, gname, None):
+                            ir.lift_assumptions.append(("dict_absent", f_globals, gname, None))
+                            ir.lift_assumptions.append(("dict_val", f_builtins, gname, bval))
                             stack.append(_BuiltinRef(gname))
                         else:
-                            raise LiftError(f"builtin '{gname}' has been shadowed")
+                            raise LiftError(f"builtin '{gname}' has been shadowed", stable=False)
                     else:
-                        raise LiftError(f"unknown or unsupported global '{gname}'")
+                        raise LiftError(f"unknown or unsupported global '{gname}'", stable=False)
                     continue
 
                 if op == "LOAD_ATTR":
@@ -611,13 +735,24 @@ def lift_code_to_ir(
                     attr_name = str(ins.argval)
                     obj = stack.pop()
                     if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in _SUPPORTED_MATH_FUNCS:
+                        current = getattr(math, attr_name, None)
+                        if (type(current) is not types.BuiltinFunctionType
+                                or current.__module__ != "math" or current.__name__ != attr_name):
+                            raise LiftError("math function has been replaced", stable=False)
+                        ir.dependencies.append((vars(math), attr_name, current))
+                        ir.lift_assumptions.append(("dict_val", vars(math), attr_name, current))
                         if push_self_or_null:
                             stack.append(_Null())
                         stack.append(_MathFnRef(attr_name))
                         continue
                     if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in ("pi", "e", "tau"):
+                        value = getattr(math, attr_name, None)
+                        if type(value) is not float:
+                            raise LiftError("math constant has changed type", stable=False)
+                        ir.dependencies.append((vars(math), attr_name, value))
+                        ir.lift_assumptions.append(("dict_val", vars(math), attr_name, value))
                         r = ir.new_reg(TypeKind.F64)
-                        blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(float(getattr(math, attr_name)),)))
+                        blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(value,)))
                         stack.append(_Reg(r, TypeKind.F64))
                         continue
                     if isinstance(obj, _FreshListRef) and attr_name == "append":
@@ -794,16 +929,21 @@ def lift_code_to_ir(
                         r = ir.new_reg(TypeKind.BOOL)
                         blk.insts.append(IRInst(f"bool_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
                         stack.append(_Reg(r, TypeKind.BOOL))
-                    else:
-                        res_ty = promote_numeric(lhs.ty, rhs.ty)
-                        if res_ty is None:
-                            raise LiftError(f"unsupported compare '{cmp_sym}' on {lhs.ty.value}, {rhs.ty.value}")
-                        la = emit_cast_if_needed(blk, lhs, res_ty)
-                        rb = emit_cast_if_needed(blk, rhs, res_ty)
+                    elif lhs.ty == TypeKind.I64 and rhs.ty == TypeKind.F64:
                         r = ir.new_reg(TypeKind.BOOL)
-                        prefix = "i64" if res_ty == TypeKind.I64 else "f64"
-                        blk.insts.append(IRInst(f"{prefix}_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(la.reg, rb.reg)))
+                        blk.insts.append(IRInst(f"i64_f64_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
                         stack.append(_Reg(r, TypeKind.BOOL))
+                    elif lhs.ty == TypeKind.F64 and rhs.ty == TypeKind.I64:
+                        r = ir.new_reg(TypeKind.BOOL)
+                        blk.insts.append(IRInst(f"f64_i64_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    elif lhs.ty == rhs.ty and lhs.ty.is_numeric:
+                        r = ir.new_reg(TypeKind.BOOL)
+                        prefix = "i64" if lhs.ty == TypeKind.I64 else "f64"
+                        blk.insts.append(IRInst(f"{prefix}_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    else:
+                        raise LiftError(f"unsupported compare '{cmp_sym}' on {lhs.ty.value}, {rhs.ty.value}")
                     continue
 
                 if op == "BINARY_SUBSCR":
@@ -876,6 +1016,10 @@ def lift_code_to_ir(
                     top1 = stack.pop()
                     top2 = stack.pop()
                     callee = top1 if isinstance(top2, _Null) else top2
+
+                    if type(callee) is types.FunctionType:
+                        stack.append(_inline_leaf(ir, blk, callee, call_args))
+                        continue
 
                     if isinstance(callee, _SelfFnRef):
                         if nargs != len(ir.params):
@@ -956,15 +1100,12 @@ def lift_code_to_ir(
                                 raise LiftError(f"{bname}() requires numeric arguments")
                             cur: _Reg = call_args[0]
                             for nxt in call_args[1:]:
-                                rt = promote_numeric(cur.ty, nxt.ty)
-                                if rt is None:
-                                    raise LiftError(f"{bname}() incompatible types")
-                                la = emit_cast_if_needed(blk, cur, rt)
-                                rb = emit_cast_if_needed(blk, nxt, rt)
-                                r = ir.new_reg(rt)
-                                prefix = "i64" if rt == TypeKind.I64 else "f64"
-                                blk.insts.append(IRInst(f"{prefix}_{bname}", dst=r, ty=rt, args=(la.reg, rb.reg)))
-                                cur = _Reg(r, rt)
+                                if cur.ty != nxt.ty:
+                                    raise LiftError(f"{bname}() mixed int/float preserves concrete winner type in CPython")
+                                r = ir.new_reg(cur.ty)
+                                prefix = "i64" if cur.ty == TypeKind.I64 else "f64"
+                                blk.insts.append(IRInst(f"{prefix}_{bname}", dst=r, ty=cur.ty, args=(cur.reg, nxt.reg)))
+                                cur = _Reg(r, cur.ty)
                             stack.append(cur)
                         elif bname == "float" and nargs == 1:
                             a0 = call_args[0]
@@ -991,9 +1132,7 @@ def lift_code_to_ir(
                                     blk.insts.append(IRInst("fresh_list_sum_i64", dst=r, ty=TypeKind.I64, args=(a0.slot_id,)))
                                     stack.append(_Reg(r, TypeKind.I64))
                                 elif lslot.ty == TypeKind.LIST_F64:
-                                    r = ir.new_reg(TypeKind.F64)
-                                    blk.insts.append(IRInst("fresh_list_sum_f64", dst=r, ty=TypeKind.F64, args=(a0.slot_id,)))
-                                    stack.append(_Reg(r, TypeKind.F64))
+                                    raise LiftError("float builtin sum requires interpreter summation and empty-result semantics")
                                 else:
                                     raise LiftError("sum() on untyped fresh list")
                             elif isinstance(a0, _Reg) and a0.ty in (TypeKind.LIST_I64, TypeKind.TUPLE_I64):
@@ -1001,9 +1140,7 @@ def lift_code_to_ir(
                                 blk.insts.append(IRInst("seq_sum_i64", dst=r, ty=TypeKind.I64, args=(a0.reg,)))
                                 stack.append(_Reg(r, TypeKind.I64))
                             elif isinstance(a0, _Reg) and a0.ty in (TypeKind.LIST_F64, TypeKind.TUPLE_F64):
-                                r = ir.new_reg(TypeKind.F64)
-                                blk.insts.append(IRInst("seq_sum_f64", dst=r, ty=TypeKind.F64, args=(a0.reg,)))
-                                stack.append(_Reg(r, TypeKind.F64))
+                                raise LiftError("float builtin sum requires interpreter summation and empty-result semantics")
                             else:
                                 raise LiftError(f"sum() unsupported argument {a0!r}")
                         elif bname == "zip" and nargs == 2:

@@ -3,45 +3,76 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
-from typing import Any
 
 
-@dataclass
 class CompilationRecord:
-    qualname: str
-    filename: str
-    lineno: int
-    tier: str  # "tier3-kernel" | "tier3-zig" | "rejected"
-    arg_types: tuple[str, ...]
-    compile_ms: float = 0.0
-    cache_hit: bool = False
-    optimizations: tuple[str, ...] = ()
-    reason: str = ""
-    so_path: str = ""
+    __slots__ = (
+        "qualname",
+        "filename",
+        "lineno",
+        "tier",
+        "arg_types",
+        "compile_ms",
+        "cache_hit",
+        "optimizations",
+        "reason",
+        "so_path",
+    )
+
+    def __init__(
+        self,
+        qualname: str,
+        filename: str,
+        lineno: int,
+        tier: str,  # "tier3-kernel" | "tier3-zig" | "rejected"
+        arg_types: tuple[str, ...],
+        compile_ms: float = 0.0,
+        cache_hit: bool = False,
+        optimizations: tuple[str, ...] = (),
+        reason: str = "",
+        so_path: str = "",
+    ) -> None:
+        self.qualname = qualname
+        self.filename = filename
+        self.lineno = lineno
+        self.tier = tier
+        self.arg_types = arg_types
+        self.compile_ms = compile_ms
+        self.cache_hit = cache_hit
+        self.optimizations = optimizations
+        self.reason = reason
+        self.so_path = so_path
 
 
-@dataclass
 class Telemetry:
-    # Tier 1 kernel counters
-    tier1_hits: Counter[str] = field(default_factory=Counter)
-    tier1_fallbacks: Counter[str] = field(default_factory=Counter)
+    __slots__ = (
+        "tier1_hits",
+        "tier1_fallbacks",
+        "tier2_hits",
+        "tier2_fallbacks",
+        "tier2_schemas_compiled",
+        "tier3_compilations",
+        "tier3_cache_hits",
+        "tier3_cache_misses",
+        "tier3_kernel_matches",
+        "tier3_rejected",
+        "tier3_total_compile_ms",
+        "profiled_functions",
+    )
 
-    # Tier 2 schema counters
-    tier2_hits: Counter[str] = field(default_factory=Counter)
-    tier2_fallbacks: Counter[str] = field(default_factory=Counter)
-    tier2_schemas_compiled: int = 0
-
-    # Tier 3 compilation & cache counters
-    tier3_compilations: list[CompilationRecord] = field(default_factory=list)
-    tier3_cache_hits: int = 0
-    tier3_cache_misses: int = 0
-    tier3_kernel_matches: int = 0
-    tier3_rejected: int = 0
-    tier3_total_compile_ms: float = 0.0
-
-    # Profile observations (for `zigaccel profile` / `analyze`)
-    profiled_functions: dict[str, dict[str, Any]] = field(default_factory=dict)
+    def __init__(self) -> None:
+        self.tier1_hits: Counter[str] = Counter()
+        self.tier1_fallbacks: Counter[str] = Counter()
+        self.tier2_hits: Counter[str] = Counter()
+        self.tier2_fallbacks: Counter[str] = Counter()
+        self.tier2_schemas_compiled: int = 0
+        self.tier3_compilations: list[CompilationRecord] = []
+        self.tier3_cache_hits: int = 0
+        self.tier3_cache_misses: int = 0
+        self.tier3_kernel_matches: int = 0
+        self.tier3_rejected: int = 0
+        self.tier3_total_compile_ms: float = 0.0
+        self.profiled_functions: dict[str, dict[str, Any]] = {}
 
     def reset(self) -> None:
         self.tier1_hits.clear()

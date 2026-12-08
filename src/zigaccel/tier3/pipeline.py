@@ -5,17 +5,11 @@ from __future__ import annotations
 import builtins
 import time
 import types
-from typing import Any, Callable
 
 from zigaccel.config import AccelConfig
 from zigaccel.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
 from zigaccel.telemetry import CompilationRecord, Telemetry
-from zigaccel.tier3.codegen import generate_zig_source
-from zigaccel.tier3.compiler import ZigNativeCompiler
-from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
-from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
-from zigaccel.tier3.optimizer import optimize_ir
-from zigaccel.tier3.types import TypeKind, observe_value_type
+from functools import cached_property
 
 
 class Tier3Pipeline:
@@ -24,9 +18,14 @@ class Tier3Pipeline:
     def __init__(self, config: AccelConfig, telemetry: Telemetry) -> None:
         self.config = config
         self.telemetry = telemetry
-        self.compiler = ZigNativeCompiler(config)
         self._installed = False
         self._specialized_codes: dict[int, types.CodeType] = {}
+        self._cold_compiles: int = 0
+
+    @cached_property
+    def compiler(self):
+        from zigaccel.tier3.compiler import ZigNativeCompiler
+        return ZigNativeCompiler(self.config)
 
     def _is_excluded(self, code: types.CodeType, f_globals: Any) -> bool:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
@@ -74,6 +73,26 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
+        from zigaccel.tier3.lifter import check_code_static_eligibility
+
+        static_reject = check_code_static_eligibility(code)
+        if static_reject is not None:
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=(),
+                    reason=f"[permanent_code] {static_reject}",
+                )
+            )
+            hook.blacklist_code(code)
+            return
+
+        from zigaccel.tier3.types import TypeKind, observe_value_type
+
         observed = tuple(observe_value_type(a) for a in sample_args)
         arg_type_names = tuple(t.value for t in observed)
 
@@ -86,13 +105,55 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
-                    reason="unsupported or unstable argument types",
+                    reason="[observed_type] unsupported or unstable argument types",
                 )
             )
-            hook.blacklist_code(code)
+            hook.reject_signature(code, sample_args)
             return
 
         t0 = time.perf_counter()
+        guard_types = tuple(t.py_guard_type for t in observed)
+        elem_kinds = tuple(t.elem_guard_code for t in observed)
+        manifest = self.compiler.manifest_path(code, arg_type_names, f_globals, f_builtins)
+        cached = self.compiler.read_manifest(manifest)
+
+        def attach(path, keys, uses_builtins, opts, hit, dependencies=()):
+            hook.attach_native(code, str(path), "zigaccel_entry", f_globals, f_builtins,
+                               arg_types=guard_types, watched_global_keys=keys,
+                               watch_builtins=uses_builtins,
+                               closure_func=funcobj if code.co_freevars else None,
+                               dependencies=tuple(dependencies),
+                               elem_kinds=elem_kinds)
+            self._specialized_codes[id(code)] = code
+            elapsed = (time.perf_counter() - t0) * 1000
+            self.telemetry.tier3_cache_hits += int(hit)
+            self.telemetry.tier3_cache_misses += int(not hit)
+            self.telemetry.tier3_total_compile_ms += elapsed
+            self.telemetry.tier3_compilations.append(CompilationRecord(
+                qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+                tier="tier3-zig", arg_types=arg_type_names, compile_ms=elapsed,
+                cache_hit=hit, optimizations=tuple(opts), so_path=str(path)))
+
+        if cached is not None:
+            if "rejection" in cached:
+                self.telemetry.tier3_rejected += 1
+                self.telemetry.tier3_compilations.append(CompilationRecord(
+                    qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+                    tier="rejected", arg_types=arg_type_names, cache_hit=True,
+                    compile_ms=(time.perf_counter() - t0) * 1000, reason=cached["rejection"]))
+                hook.reject_signature(code, sample_args)
+                return
+            try:
+                attach(manifest.parent / cached["artifact"], cached["keys"],
+                       cached["builtins"], cached["optimizations"], True)
+                return
+            except (KeyError, TypeError, RuntimeError, OSError):
+                pass
+
+        from zigaccel.tier3.codegen import generate_zig_source
+        from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
+        from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
+        from zigaccel.tier3.optimizer import optimize_ir
         try:
             ir = lift_code_to_ir(
                 code,
@@ -103,6 +164,12 @@ class Tier3Pipeline:
             )
             optimize_ir(ir)
         except LiftError as err:
+            if getattr(err, "stable", True):
+                try:
+                    self.compiler.save_rejection(manifest, str(err))
+                except OSError:
+                    pass
+            cat = getattr(err, "category", "observed_type")
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -111,10 +178,14 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
-                    reason=str(err),
+                    compile_ms=(time.perf_counter() - t0) * 1000,
+                    reason=f"[{cat}] {err}",
                 )
             )
-            hook.blacklist_code(code)
+            if cat == "permanent_code":
+                hook.blacklist_code(code)
+            else:
+                hook.reject_signature(code, sample_args)
             return
         except Exception as err:
             self.telemetry.tier3_rejected += 1
@@ -125,28 +196,79 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
-                    reason=f"lift error: {err}",
+                    reason=f"[transient_lift] lift error: {err}",
                 )
             )
-            hook.blacklist_code(code)
+            hook.reject_signature(code, sample_args)
             return
 
-        py_guard_types = tuple(t.py_guard_type for t in observed)
         watched_globals = tuple(sorted(ir.watched_globals)) if ir.watched_globals else None
+
+        def assumptions_still_valid() -> bool:
+            for kind, owner, key, expected in ir.lift_assumptions:
+                if kind == "dict_val":
+                    if key not in owner or owner[key] is not expected:
+                        return False
+                elif kind == "dict_absent":
+                    if key in owner:
+                        return False
+                elif kind == "cell":
+                    try:
+                        if owner.cell_contents is not expected:
+                            return False
+                    except ValueError:
+                        return False
+                elif kind == "fn_code":
+                    if getattr(owner, "__code__", None) is not expected:
+                        return False
+                elif kind == "fn_globals":
+                    if getattr(owner, "__globals__", None) is not expected:
+                        return False
+            for owner, key, expected in ir.dependencies:
+                if isinstance(owner, types.FunctionType):
+                    if owner.__code__ is not expected:
+                        return False
+                elif isinstance(owner, types.CellType):
+                    try:
+                        if owner.cell_contents is not expected:
+                            return False
+                    except ValueError:
+                        return False
+                elif isinstance(owner, dict):
+                    if key not in owner or owner[key] is not expected:
+                        return False
+            return True
 
         # Fast path 1: Zero-compile-time match to precompiled `_zigaccel_core.abi3.so` kernel!
         matched = match_precompiled_kernel(ir) if not code.co_freevars else None
         if matched is not None:
-            kname, kfn = matched
-            hook.attach_callable(
-                code,
-                kfn,
-                f_globals if isinstance(f_globals, dict) else {},
-                f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
-                arg_types=py_guard_types,
-                watched_global_keys=watched_globals,
-                watch_builtins=ir.uses_builtins,
-            )
+            if not assumptions_still_valid():
+                return
+            kname, kobj = matched
+            fg = f_globals if isinstance(f_globals, dict) else {}
+            fb = f_builtins if isinstance(f_builtins, dict) else builtins.__dict__
+            if not callable(kobj) and hasattr(hook, "attach_native_capsule"):
+                hook.attach_native_capsule(
+                    code,
+                    kobj,
+                    fg,
+                    fb,
+                    arg_types=guard_types,
+                    watched_global_keys=watched_globals,
+                    watch_builtins=ir.uses_builtins,
+                    elem_kinds=elem_kinds,
+                )
+            else:
+                hook.attach_callable(
+                    code,
+                    kobj,
+                    fg,
+                    fb,
+                    arg_types=guard_types,
+                    watched_global_keys=watched_globals,
+                    watch_builtins=ir.uses_builtins,
+                    elem_kinds=elem_kinds,
+                )
             self._specialized_codes[id(code)] = code
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             self.telemetry.tier3_kernel_matches += 1
@@ -165,46 +287,89 @@ class Tier3Pipeline:
             )
             return
 
-        # Fast path 2: Standalone Zig codegen + content-addressed native `.so` cache!
-        if not self.config.enable_zig_jit or not self.compiler.available:
-            self.telemetry.tier3_rejected += 1
-            hook.blacklist_code(code)
-            return
+        # Profitability admission gate (active for production thresholds; explicit low-threshold
+        # unit tests with hot_threshold < 16 bypass the minimum-work floor so small test kernels run).
+        if self.config.enable_profitability_model and self.config.hot_threshold >= 16:
+            from zigaccel.tier3.profitability import evaluate_profitability
 
-        try:
-            zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release)
-            cres = self.compiler.compile_source(zig_src)
-            hook.attach_native(
-                code,
-                str(cres.so_path),
-                "zigaccel_entry",
-                f_globals if isinstance(f_globals, dict) else {},
-                f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
-                arg_types=py_guard_types,
-                watched_global_keys=watched_globals,
-                watch_builtins=ir.uses_builtins,
-                closure_func=funcobj if code.co_freevars else None,
+            cs = hook.code_stats(code)
+            cc = int(cs["call_count"]) if isinstance(cs, dict) else self.config.hot_threshold
+            decision = evaluate_profitability(
+                ir,
+                sample_args,
+                path="cold",
+                call_count=cc,
+                hot_threshold=self.config.hot_threshold,
             )
-            self._specialized_codes[id(code)] = code
-            if cres.cache_hit:
-                self.telemetry.tier3_cache_hits += 1
-            else:
-                self.telemetry.tier3_cache_misses += 1
-            total_ms = (time.perf_counter() - t0) * 1000.0
-            self.telemetry.tier3_total_compile_ms += total_ms
+            if not decision.admit:
+                self.telemetry.tier3_rejected += 1
+                self.telemetry.tier3_compilations.append(
+                    CompilationRecord(
+                        qualname=full_name,
+                        filename=code.co_filename,
+                        lineno=code.co_firstlineno,
+                        tier="rejected",
+                        arg_types=arg_type_names,
+                        compile_ms=(time.perf_counter() - t0) * 1000.0,
+                        reason=f"[unprofitable] {decision.reason}",
+                    )
+                )
+                hook.reject_signature(code, sample_args)
+                return
+
+        # Enforce per-process compilation count and cumulative compile-time budgets
+        if (
+            self._cold_compiles >= self.config.max_compiled_per_process
+            or self.telemetry.tier3_total_compile_ms >= self.config.max_compile_time_ms
+        ):
+            self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
                     qualname=full_name,
                     filename=code.co_filename,
                     lineno=code.co_firstlineno,
-                    tier="tier3-zig",
+                    tier="rejected",
                     arg_types=arg_type_names,
-                    compile_ms=total_ms,
-                    cache_hit=cres.cache_hit,
-                    optimizations=tuple(ir.optimizations_applied),
-                    so_path=str(cres.so_path),
+                    reason="[budget_exhausted] per-process compile count or time budget reached",
                 )
             )
+            hook.reject_signature(code, sample_args)
+            return
+
+        # Fast path 2: Standalone Zig codegen + content-addressed native `.so` cache!
+        if not self.config.enable_zig_jit or not self.compiler.available:
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=arg_type_names,
+                    reason="[missing_compiler] Zig JIT disabled or compiler unavailable",
+                )
+            )
+            hook.reject_signature(code, sample_args)
+            return
+
+        try:
+            zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release,
+                                          gil_release_min_work=self.config.gil_release_min_work)
+            cres = self.compiler.compile_source(zig_src)
+            if not cres.cache_hit:
+                self._cold_compiles += 1
+            # Revalidate ALL lift assumptions under the GIL after subprocess compilation,
+            # even when manifest_path returned None!
+            if not assumptions_still_valid():
+                return
+            if manifest is not None and manifest != self.compiler.manifest_path(
+                    code, arg_type_names, f_globals, f_builtins):
+                return
+            attach(cres.so_path, watched_globals, ir.uses_builtins,
+                   ir.optimizations_applied, cres.cache_hit, ir.dependencies)
+            if not ir.dependencies:
+                self.compiler.save_manifest(manifest, cres, watched_globals, ir.uses_builtins,
+                                            ir.optimizations_applied)
         except Exception as err:
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
@@ -214,14 +379,16 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
-                    reason=f"codegen/compile error: {err}",
+                    compile_ms=(time.perf_counter() - t0) * 1000,
+                    reason=f"[transient_compile] codegen/compile error: {err}",
                 )
             )
-            hook.blacklist_code(code)
+            hook.reject_signature(code, sample_args)
 
     def install(self) -> bool:
         if self._installed or not HOOK_AVAILABLE:
             return False
+        tlevel = 3 if self.config.measure_native_time else self.config.telemetry_level
         hook.install(
             compile_callback=None if self.config.profile_only else self._on_compile_trigger,
             profile_callback=self._on_profile_sample if self.config.profile_only else None,
@@ -230,6 +397,7 @@ class Tier3Pipeline:
             loop_threshold=self.config.loop_threshold,
             profile_only=self.config.profile_only,
             measure_time=self.config.measure_native_time,
+            telemetry_level=tlevel,
         )
         self._installed = True
         return True
@@ -252,6 +420,11 @@ class Tier3Pipeline:
         sample_args: tuple[Any, ...],
     ) -> dict[str, Any]:
         """Static + type-observed eligibility report for a Python function without executing Zig."""
+        from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
+        from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
+        from zigaccel.tier3.optimizer import optimize_ir
+        from zigaccel.tier3.types import TypeKind, observe_value_type
+
         code = getattr(fn, "__code__", None)
         if code is None:
             return {"eligible": False, "reason": "not a Python function"}

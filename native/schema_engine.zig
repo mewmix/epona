@@ -122,6 +122,12 @@ fn validateNode(arena: *const SchemaArena, node_idx: u32, obj: Object, depth: u3
             const needs_hex = (node.flags & STR_FLAG_HEX) != 0;
             const emit_verified = (node.flags & STR_FLAG_EMIT_VERIFIED) != 0;
 
+            if (needs_bounds and !needs_ascii and !needs_hex and !emit_verified) {
+                const length = py.PyUnicode_GetLength(obj);
+                if (length < node.min_i or (node.max_i >= 0 and length > node.max_i))
+                    return k.za_return_fallback(arena.module);
+                return k.za_inc_ref(obj);
+            }
             if (!needs_bounds and !needs_ascii and !needs_hex) {
                 if (emit_verified and !is_verified) {
                     var sz: py.Py_ssize_t = 0;
@@ -335,6 +341,11 @@ fn checkNode(arena: *const SchemaArena, node_idx: u32, obj: Object, depth: u32) 
             return true;
         },
         .float_ => {
+            // Float conversion of larger ints can round onto a schema bound.
+            if ((node.flags & (FLOAT_FLAG_HAS_MIN | FLOAT_FLAG_HAS_MAX)) != 0 and k.za_is_long_exact(obj) != 0) {
+                const iv = k.extractExactI64(obj) orelse return false;
+                if (iv < -(1 << 53) or iv > (1 << 53)) return false;
+            }
             const v = k.extractNumberF64(obj) orelse return false;
             if ((node.flags & FLOAT_FLAG_FINITE) != 0 and !std.math.isFinite(v)) return false;
             if ((node.flags & FLOAT_FLAG_HAS_MIN) != 0 and v < node.min_f) return false;
@@ -347,7 +358,11 @@ fn checkNode(arena: *const SchemaArena, node_idx: u32, obj: Object, depth: u32) 
             const needs_bounds = (node.min_i > 0 or node.max_i >= 0);
             const needs_ascii = (node.flags & STR_FLAG_ASCII) != 0;
             const needs_hex = (node.flags & STR_FLAG_HEX) != 0;
-            if (!needs_bounds and !needs_ascii and !needs_hex) return true;
+            if (!needs_ascii and !needs_hex) {
+                if (!needs_bounds) return true;
+                const length = py.PyUnicode_GetLength(obj);
+                return length >= node.min_i and (node.max_i < 0 or length <= node.max_i);
+            }
             var sz: py.Py_ssize_t = 0;
             const ptr = py.PyUnicode_AsUTF8AndSize(obj, &sz);
             if (ptr == null) {
@@ -653,49 +668,50 @@ pub fn scanBinOffsets(
     lengths: []u32,
     exact_len: bool,
 ) bool {
+    if (data.len > std.math.maxInt(u32)) return false;
     var pos: usize = 0;
     for (fields, 0..) |f, idx| {
         const start = pos;
         const kind: BinKind = @enumFromInt(f.kind);
         switch (kind) {
             .u8_, .i8_, .bool_u8 => {
-                if (pos + 1 > data.len) return false;
+                if (1 > data.len - pos) return false;
                 if (kind == .bool_u8 and data[pos] > 1) return false;
                 pos += 1;
             },
             .u16_be, .u16_le, .i16_be, .i16_le => {
-                if (pos + 2 > data.len) return false;
+                if (2 > data.len - pos) return false;
                 pos += 2;
             },
             .u32_be, .u32_le, .i32_be, .i32_le, .f32_be, .f32_le => {
-                if (pos + 4 > data.len) return false;
+                if (4 > data.len - pos) return false;
                 pos += 4;
             },
             .u64_be, .u64_le, .i64_be, .i64_le, .f64_be, .f64_le => {
-                if (pos + 8 > data.len) return false;
+                if (8 > data.len - pos) return false;
                 pos += 8;
             },
             .u256_be => {
-                if (pos + 32 > data.len) return false;
+                if (32 > data.len - pos) return false;
                 pos += 32;
             },
             .fixed_bytes => {
                 const n: usize = @intCast(f.param);
-                if (pos + n > data.len) return false;
+                if (n > data.len - pos) return false;
                 pos += n;
             },
             .len_u16_bytes, .len_u16_str => {
-                if (pos + 2 > data.len) return false;
+                if (2 > data.len - pos) return false;
                 const n: usize = std.mem.readInt(u16, data[pos..][0..2], .big);
                 pos += 2;
-                if (pos + n > data.len) return false;
+                if (n > data.len - pos) return false;
                 pos += n;
             },
             .len_u32_bytes => {
-                if (pos + 4 > data.len) return false;
+                if (4 > data.len - pos) return false;
                 const n: usize = std.mem.readInt(u32, data[pos..][0..4], .big);
                 pos += 4;
-                if (pos + n > data.len) return false;
+                if (n > data.len - pos) return false;
                 pos += n;
             },
             .varint_u64 => {

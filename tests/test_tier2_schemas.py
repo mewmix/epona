@@ -216,3 +216,17 @@ def test_transparent_jsonschema_acceleration_and_error_parity():
         st = zigaccel.stats()["tier2"]
         assert st["hits"] >= 2
         assert st["fallbacks"] >= 10
+
+
+def test_jsonschema_mutation_and_intersecting_bounds():
+    rule = {"type": "integer", "minimum": 10, "exclusiveMinimum": 2,
+            "maximum": 20, "exclusiveMaximum": 25}
+    validator = jsonschema.Draft202012Validator({"type": "array", "items": rule})
+    with zigaccel.install(enable_tier3=False) as rt:
+        assert validator.is_valid([12])
+        assert rt.stats()["tier2"]["hits"] == 1
+        assert not validator.is_valid([9])
+        assert not validator.is_valid([21])
+        rule["minimum"] = 15
+        assert not validator.is_valid([12])
+        assert validator.is_valid([18])

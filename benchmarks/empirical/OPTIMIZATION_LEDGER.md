@@ -1,0 +1,286 @@
+# zigaccel Optimization Ledger (`perf/empirical-pass`)
+
+All measurements in this ledger are strictly empirical, reproducible, and verified against CPython 3.12 semantics.
+Unavailable hardware counters or environment constraints are documented explicitly rather than fabricated.
+
+## Measurement Environment (Campaign Host)
+
+- **Branch**: `perf/empirical-pass`
+- **Starting HEAD**: `1105e047cd340fecf946e3a92371ff99d6b074c9` (descendant of reviewed checkpoint `067b34a229e1ebca3b848a936d85630d24829a71`)
+- **OS / Kernel**: `Linux-6.18.65-x86_64-with-glibc2.39` (Ubuntu 24.04 container on KVM)
+- **CPU / ISA**: `Intel(R) Xeon(R) CPU @ 2.30GHz`, 2 vCPUs (`affinity=[0, 1]`), L1d 32 KiB, L1i 32 KiB, L2 256 KiB, L3 45 MiB; flags include `sse4_1`, `sse4_2`, `avx`, `avx2`, `fma`, `bmi1`, `bmi2`, `popcnt`
+- **Interpreter**: CPython `3.12.16` (built with GCC `13.3.0`)
+- **Compilers / Build Flags**:
+  - `ziglang==0.14.1` (`-O ReleaseFast -fPIC`; Tier 3 JIT `-mcpu=baseline`)
+  - `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0` (`-O3 -fPIC -shared`)
+  - ASan/UBSan (`gcc -fsanitize=address,undefined`): **available**
+  - `objdump`: **available** (`/usr/bin/objdump`)
+  - `libc.mallinfo2()` & `resource.getrusage(RUSAGE_SELF).ru_maxrss`: **available**
+- **Key Dependency Versions**: `pytest==9.2.0`, `hypothesis==6.170.33`, `pydantic==2.14.4`, `pydantic-core==2.50.5`, `jsonschema==4.26.0`, `haversine==2.9.0`, `utm==0.9.0`, `numpy==2.5.5`, `numba==0.68.1`, `cython==3.3.2`, `packaging==26.4`
+- **Unavailable Counters / Constraints**:
+  - `perf` (`perf stat` / `perf record`) is not installed in the container; hardware PMU counters (cycles, IPC, branch misses, L1/LLC misses) are unavailable. Static instruction counts and machine code inspection are measured via `objdump -d`.
+  - `/usr/bin/time` is not installed; RSS and CPU time are measured via `resource.getrusage(RUSAGE_SELF)` and `time.process_time()`.
+  - `pyperformance` is not installed in `.venv` (and isolated PyPI worker bootstrap is unavailable).
+  - Host has 2 vCPUs under KVM virtualization (dedicated 4–8 core multicore scaling cannot be demonstrated on this host; concurrency/correctness tests still run with 2–4 threads).
+
+---
+
+## Pass 0 — Baseline Reproduction & Measurement Integrity
+
+- **Baseline Commit**: `1105e047cd340fecf946e3a92371ff99d6b074c9` (measurement updates committed in Pass 0 checkpoint)
+- **Hypothesis / Goal**: Reproduce all baseline tests and benchmarks at `1105e04`, eliminate documented measurement flaws (`benchmarks/empirical/README.md`), and establish a trustworthy before-state for every subsystem.
+- **Affected Subsystem**: `benchmarks/run_benchmarks.py`, `benchmarks/sequence.py`, `benchmarks/empirical_harness.py`, `benchmarks/empirical/OPTIMIZATION_LEDGER.md`
+- **Changes Made**:
+  1. Fixed inequivalent Pydantic comparisons in `benchmarks/run_benchmarks.py`: replaced `model_validate().model_dump()` vs dict-only validation with apples-to-apples `tier2_pydantic_batch_model_equiv_5k` (`TypeAdapter(list[EventModel])` vs `construct_objects=True`) and `tier2_pydantic_batch_dict_equiv_5k` (`TypeAdapter(list[EventDictTD])` vs `construct_objects=False`).
+  2. Asserted `native_hits > 0` on every workload expected to be natively accelerated; separated `collection_fused_comp_int_50k` (genuinely fused & native) from `rejected_float_builtin_sum_comp_50k` (intentionally rejected float builtin `sum`, tracked honestly with `hits=0`).
+  3. Added accurate Python + native memory telemetry (`tracemalloc` peak & positive live-block delta labeled accurately + `mallinfo2()` native heap delta + `ru_maxrss`), time-weighted native coverage (`measure_native_time=True` instrumentation pass), dispersion (`min`/`median`/`IQR`/`p95`), and randomized measurement order.
+  4. Expanded `benchmarks/sequence.py` to measure `early_exit_first`, `early_exit_middle`, `early_exit_last`, `early_exit_absent`, and `dense_full_scan_sum` against stock CPython with native-hit assertions.
+  5. Added `benchmarks/empirical_harness.py` measuring unsupported-frame overhead (`stock` vs `installed_disabled` vs `installed_active`), cold `CodeExtra` native heap footprint (`mallinfo2` over 500 cold functions), `za_eval_frame` static instruction count (`objdump`), and full compilation lifecycle separation (cold toolchain, warm toolchain/cold spec, warm attach in NEW compiler-free subprocess).
+- **Correctness Verification**:
+  - `.venv/bin/python -m pytest -v`: **37 passed** (0 failed)
+  - `.venv/bin/python -m ziglang test native/core_simd.zig`: **1/1 passed**
+
+### Pass 0 Raw Baseline Measurements
+
+#### 1. Startup (`benchmarks/startup.py`, 9 randomized fresh processes/mode)
+| Mode | Median Total (ms) | Peak RSS (KiB) |
+| --- | ---: | ---: |
+| `off` (`enable_tier1=2=3=False`) | 44.334 | 11,136 |
+| `1` (Tier 1 only) | 59.043 | 11,904 |
+| `2` (Tier 2 only) | 60.033 | 11,904 |
+| `3` (Tier 3 only) | 57.981 | 11,904 |
+| `123` (All tiers) | 65.759 | 12,032 |
+
+#### 2. Hook Overhead, Cold Metadata Footprint & Compilation Lifecycle (`benchmarks/empirical_harness.py`)
+| Metric | Baseline Value |
+| --- | ---: |
+| `za_eval_frame` static x86-64 instructions (`objdump -d`) | **890 insns** |
+| Cold metadata native heap (`500` cold code objects, `mallinfo2`) | **288,000 B (576.0 B / cold code object)** |
+| Unsupported `dict_op` (stock / installed-disabled / installed-active) | `222.50 ns` / `286.12 ns` (+63.62 ns) / `313.02 ns` (**+90.52 ns, 1.407×**) |
+| Unsupported `str_fmt` (stock / installed-disabled / installed-active) | `314.23 ns` / `377.14 ns` (+62.91 ns) / `411.03 ns` (**+96.80 ns, 1.308×**) |
+| Trivial monomorphic native dispatch (`noop_scalar`, stock -> zigaccel) | `107.1 ns` -> `169.0 ns` (**+61.9 ns/call**) |
+| Cold toolchain + cold specialization (`tri`) | **6,596.68 ms** |
+| Warm toolchain + cold specialization (`tri`, median of 3) | **212.75 ms** (IQR 1.58 ms) |
+| Warm artifact attach in NEW compiler-free process (`tri`, median of 7) | **2.431 ms** (IQR 0.206 ms) |
+| In-process warm attach (`benchmarks/warm_load.py`, median of 11) | **0.307 ms** (306.5 µs) |
+| Inlined helper loop (`benchmarks/regions.py`, `n=100k`) | stock `20.52 ms` -> active `0.212 ms` (**96.70×**), cold `6,851.7 ms` |
+
+#### 3. Sequence Traversal & Early-Exit vs Stock CPython (`benchmarks/sequence.py`, `N=100,000`)
+| Scenario | Stock Median | Active Median | Speedup | Native Hits |
+| --- | ---: | ---: | ---: | ---: |
+| `early_exit_first` (idx 0) | 128.94 ns | 112.70 ns | **1.14×** | 2,201 |
+| `early_exit_middle` (idx 50k) | 966.84 µs | 276.45 µs | **3.50×** | 111 |
+| `early_exit_last` (idx 99,999) | 1,980.81 µs | 568.86 µs | **3.48×** | 111 |
+| `early_exit_absent` (full scan) | 1,954.65 µs | 558.82 µs | **3.50×** | 111 |
+| `dense_full_scan_sum` (`sum_loop_i64`) | 4,624.99 µs | 732.29 µs | **6.32×** | 111 |
+
+#### 4. Full Suite (`benchmarks/run_benchmarks.py`, medians of 7 rounds, randomized order)
+| Workload | Stock (ms) | Zigaccel (ms) | Speedup | Native Hits / FB |
+| --- | ---: | ---: | ---: | ---: |
+| `bytes_fnv1a_51kb` | 10.891 | 0.079 | **137.54×** | 7 / 0 |
+| `clbg_leibniz_pi_200k` | 27.458 | 0.430 | **63.86×** | 7 / 0 |
+| `ascii_digit_sum_38kb` | 4.711 | 0.077 | **61.50×** | 7 / 0 |
+| `clbg_spectral_step_250` | 19.314 | 0.509 | **37.95×** | 7 / 0 |
+| `pkg_jsonschema_validate_1k` | 87.766 | 2.463 | **35.64×** | 7,000 / 0 |
+| `sieve_primes_100k` | 13.102 | 0.574 | **22.82×** | 7 / 0 |
+| `pyperf_fib_recursive_30` | 208.891 | 14.623 | **14.29×** | 7 / 0 |
+| `collection_fused_comp_int_50k` | 2.106 | 0.457 | **4.61×** | 7 / 0 |
+| `collection_dot_zip_50k` | 2.885 | 0.739 | **3.90×** | 7 / 0 |
+| `stdlib_colorsys_rgb_to_hsv_50k` | 75.107 | 27.065 | **2.78×** | 350,000 / 0 |
+| `pkg_haversine_20k` | 27.261 | 25.274 | **1.08×** | 279,986 / 0 |
+| `pkg_utm_from_latlon_5k` | 237.163 | 253.988 | **0.93×** | 35,000 / 0 |
+| `rejected_float_builtin_sum_comp_50k` | 3.016 | 2.690 | 1.12× *(rejected)* | 0 / 0 |
+| `tier2_binary_fused_sum_5k` | 1.101 | 0.216 | **5.10×** | — |
+| `tier2_binary_decode_dict_5k` | 6.538 | 4.536 | **1.44×** | — |
+| `tier1_simd_parallel_unhex_5k` | 1.030 | 0.788 | **1.31×** | — |
+| `tier2_record_filter_sum_5k` | 0.487 | 0.402 | **1.21×** | — |
+| `tier2_pydantic_batch_dict_equiv_5k` | 5.423 | 4.870 | **1.11×** | — |
+| `tier2_pydantic_batch_model_equiv_5k` | 18.042 | 18.902 | **0.95×** | — |
+
+- **Geometric Mean Speedup (12 transparent unmodified workloads)**: **12.30×**
+- **Geometric Mean Speedup (all 19 workloads)**: **5.60×**
+- **Instrumented Native Coverage**: call-count `99.99%`, **time-weighted `57.53%`**
+- **Memory (`fused_comprehension_int` 50k)**: stock `py_traced_peak = 219,680 B` -> accel `1,101 B` (**199.5× reduction**)
+- **Status**: **Accepted** (baseline measurement integrity established).
+- **Next Action**: Pass 1 — P0 semantic and memory safety fixes (Section 2.1–2.5), reproducing every defect with failing native-executed tests before fixing.
+
+---
+
+## Pass 1.1 — P0 2.1: Exact Mixed `int`/`float` Comparisons & Mixed `min`/`max`
+
+- **Parent Commit**: `e2b302722735961001f5a3043cadb0125c812e87`
+- **Hypothesis / Defect**: `COMPARE_OP` in `tier3/lifter.py` promoted mixed `I64`/`F64` comparisons via `cast_i64_to_f64`, causing precision loss above `2**53` (reproduced natively: `eq_if(9007199254740993, 9007199254740992.0)` returned `True` with `hits=1`; mixed `min(9007199254740992, 9007199254740992.0)` returned `float` instead of `int`). Also fixed a Zig codegen bug on `bool` tuple returns (`orelse` on non-optional `*PyObject`).
+- **Affected Subsystem**: `src/zigaccel/tier3/lifter.py`, `src/zigaccel/tier3/codegen.py`, `src/zigaccel/tier3/optimizer.py`, `src/zigaccel/tier3/compiler.py`, `tests/test_p0_safety.py`
+- **Fix**:
+  - Added exact `i64_f64_*` and `f64_i64_*` IR comparison ops lowered to exact `pyCmpI64F64(a: i64, b: f64) ?std.math.Order` in Zig (handles `NaN`, `±inf`, `-0.0`, `±2**53 ± 1`, `i64` extremes without lossy `f64` conversion or deopt).
+  - Restricted builtin `min`/`max` lifting to homogeneous numeric types so concrete winner type and exact mixed comparison semantics stay in CPython.
+  - Fixed `bool` tuple return materialization in `codegen.py` and bumped manifest tag to `manifest-2`.
+- **Correctness Verification**:
+  - `tests/test_p0_safety.py`: tested all 6 operators × both operand orders × 288 boundary pairs (`2**53 ± 1`, `i64` min/max, `NaN`, `±inf`, `±0.0`, fractions) with verified native hits (`>= 288` hits per function) + mixed `min`/`max` concrete type parity.
+  - Full suite: **39 passed** (0 failed).
+- **Status**: **Accepted** (P0 semantic correctness fix).
+- **Next Action**: Pass 1.2 — P0 2.2 (borrowed pointers across GIL release & buffer contract) and P0 2.3 (descriptor bounds/overflow/cycle validation).
+
+---
+
+## Pass 1.2 — P0 2.2 & 2.3: GIL/Buffer Ownership Safety & Descriptor Bounds/Cycle Validation
+
+- **Parent Commit**: `ff32cab75fc8078ade28fa77411f7869f4e146c1`
+- **Hypotheses / Defects Reproduced**:
+  - **2.2a (`za_try_buffer_dot_f64`)**: `PyBUF_SIMPLE` accepted `array('q')` (int64), `array('f')` (float32), raw `bytes`, strided slices, 2D arrays, and big-endian floats (reproduced: returned `0.0` on `array('q', [1,2,3,4])`), and released GIL over mutable buffer backing storage.
+  - **2.2b (`za_try_parallel_unhex_batch`, `za_try_xor_bytes`, `za_try_byte_freq`)**: `za_try_parallel_unhex_batch` borrowed `PyUnicodeObject` UTF-8 pointers from a mutable input `list` without retaining strong references across `PyEval_SaveThread()`; `za_try_xor_bytes`/`za_try_byte_freq` released GIL on mutable `bytearray`/buffer views.
+  - **2.3 (`py_compile_schema`, `py_compile_binary_schema`, `scanBinOffsets`)**: Accepted empty/OOB `root_idx`, OOB/`u32`-overflowing child & field slices, OOB `children[]` / `fields[].node_idx`, `u32`/`u16` narrowing truncations, invalid flags, cyclic graphs, and >32 depth descriptors before unchecked `ReleaseFast` Zig traversal.
+- **Affected Subsystem**: `native/module_core.c`, `native/kernels.zig`, `native/schema_engine.zig`, `tests/test_p0_safety.py`
+- **Fixes**:
+  - Added strict `za_get_f64_contiguous_buffer` (`PyBUF_FORMAT | PyBUF_STRIDES | PyBUF_C_CONTIGUOUS`, `ndim==1`, `itemsize==8`, native double format, contiguous stride) and kept GIL held in `za_try_buffer_dot_f64`.
+  - Retained strong references (`owners[]`) to every exact `str` owner in `za_try_parallel_unhex_batch` until after `pool.waitAndWork` and `PyEval_RestoreThread`.
+  - Gated GIL release in `za_try_xor_bytes` and `za_try_byte_freq` strictly on provably immutable exact `bytes` (`za_is_bytes_exact`).
+  - Added full bounds, overflow, flag, exact-`str`, narrowing, O(V+E) DAG cycle, and `MAX_SCHEMA_DEPTH` validation to `py_compile_schema` and `py_compile_binary_schema`, plus overflow-safe remaining-length checks and `u32` range guard in `scanBinOffsets`.
+- **Correctness Verification**:
+  - Reproducing tests in `tests/test_p0_safety.py` (buffer contract, concurrent `list.clear()` stress subprocess, 18 malformed schema + 3 binary descriptor fuzz cases): **5/5 passed**.
+  - **ASan + UBSan + Zig `ReleaseSafe`** (`gcc -fsanitize=address,undefined` + `zig build-obj -O ReleaseSafe`): **`ASAN_UBSAN_RELEASESAFE_OK`** (zero sanitizer or safety-check errors under concurrent clear stress and malformed descriptors).
+  - `zig test native/core_simd.zig`: **1/1 passed**; full `pytest`: **42 passed**.
+- **Status**: **Accepted** (P0 memory safety fix).
+- **Next Action**: Pass 1.3 — P0 2.4 (cache & dependency soundness + `PyDict_EVENT_CLONE`) and P0 2.5 (frame lifecycle, direct API limits, `NULL` locals, reentrant destructors, third-party PEP 523 hooks, subinterpreter/free-threaded guards, runtime generations).
+
+---
+
+## Pass 1.3 — P0 2.4 & 2.5: Cache/Dependency Soundness & PEP 523 Frame Lifecycle Hardening
+
+- **Parent Commit**: `090b52b3c91b7bd412a70fb03066819de7664031`
+- **Hypotheses / Defects Reproduced**:
+  - **2.4a (stale compile attach when `manifest_path is None`)**: Reproduced silently returning `90` instead of `405` when a scalar global (`MULT`) mutated during `compile_source()` with `enable_disk_cache=False` (where `manifest_path` returned `None` and post-compile revalidation was skipped).
+  - **2.4b (`PyDict_EVENT_CLONE` ignored & manifest schema/negative-cache hardening)**: `dict_watch_callback` ignored `PyDict_EVENT_CLONED`; `save_rejection` cached transient/environmental rejections; `read_manifest` did not verify schema version, ABI, target, config, or field types.
+  - **2.5a (direct attach >8 args OOB)**: Reproduced `hook.attach_callable(ten_args.__code__, ...)` succeeding without raising `ValueError`, setting `ent->nargs = 10` over an 8-element `guard_types[8]` array.
+  - **2.5b (frame lifecycle, `NULL` locals, reentrant destructors, third-party PEP 523 hooks, subinterpreters, runtime generations)**: `clear_and_pop_frame` decref'd `localsplus[]` before popping `tstate->datastack_top`; `za_eval_frame` lacked `locals[a] == NULL` checks, in-flight snapshot of `PicEntry` fields, runtime generation resets, subinterpreter rejection, and third-party eval-hook collision checks.
+- **Affected Subsystem**: `src/zigaccel/tier3/ir.py`, `src/zigaccel/tier3/lifter.py`, `src/zigaccel/tier3/pipeline.py`, `src/zigaccel/tier3/compiler.py`, `native/eval_hook.c`, `tests/test_p0_safety.py`
+- **Fixes**:
+  - Captured complete `lift_assumptions` (`dict_val`, `dict_absent`, `cell`, `fn_code`, `fn_globals`) during lifting and revalidated unconditionally under the GIL right before attach even when `manifest_path` is `None`.
+  - Added `stable` flag to `LiftError` so only stable structural/opcode rejections are negative-cached; refused manifest persistence when `ir.dependencies` is non-empty; added strict `schema_version=2`, ABI, target, config, and type checks in `read_manifest` (preserving compiler-free warm hits).
+  - Handled `PyDict_EVENT_CLONED` in `dict_watch_callback`.
+  - Rewrote `clear_and_pop_frame` to extract owned refs and pop `tstate->datastack_top` BEFORE any `Py_DECREF` runs (safe against reentrant `__del__` destructors).
+  - Added `validate_attach_target` (<=8 args, no kwonly/varargs/generators, `arg_types` length/type checks), `NULL` locals checks, in-flight `PicEntry` snapshotting, `g_runtime_generation` reset across `install`/`uninstall`, main-interpreter-only guard, `#ifdef Py_GIL_DISABLED` guard, and non-clobbering third-party PEP 523 hook check.
+- **Correctness Verification**:
+  - `tests/test_p0_safety.py`: **9/9 passed** (including compile-race revalidation, `dict.update`/clone invalidation, corrupt manifest recovery, >8-arg attach rejection, runtime generation reset, reentrant `__del__` on frame pop, and PEP 669 `sys.monitoring`).
+  - Full `pytest`: **46/46 passed** (0 failed).
+- **Status**: **Accepted** (all P0 2.1–2.5 safety defects resolved and verified).
+- **Next Action**: Pass 2 — PEP 523 cold metadata split (`CodeMeta` 24 B + zero-alloc ineligible sentinel + lazy `SpecState`), in-place `<opcode.h>` loop scan, monomorphic fast-path dispatch & cold-path outlining (`__attribute__((noinline, cold))`), and configurable telemetry levels (`AGENTS.md` Section 3).
+
+---
+
+## Pass 2 — PEP 523 Cold Metadata Split, In-Place Loop Scan & Monomorphic Fast Path
+
+- **Parent Commit**: `a9908ac72f7c240141126b95529b87bf6f5ceb52`
+- **Hypothesis**: Splitting `CodeExtra` (~568 B allocated eagerly for every observed Python code object) into a 24-byte `CodeMeta` + zero-allocation static `g_ineligible_sentinel` + lazily allocated 256-byte `SpecState` (inlining 1 `PicEntry`, allocating `poly[]` only when `pic_count > 1`), eliminating per-frame `__tls_get_addr@plt` via `g_active_callbacks == 0`, replacing hardcoded-opcode bytes allocation with cached in-place `_PyCode_CODE(code)` scanning, outlining cold paths, and supporting configurable telemetry levels (`0=off`, `1=counters`, `2=sampled 1/64`, `3=detailed`) will dramatically shrink cold memory footprint, reduce `za_eval_frame` instruction count by >30%, and cut active dispatch & unsupported-frame overhead.
+- **Affected Subsystem**: `native/eval_hook.c`, `src/zigaccel/config.py`, `src/zigaccel/tier3/pipeline.py`, `tests/test_eval_hook.py`
+- **Raw Before / After Measurements**:
+  | Metric | Baseline (Pass 0) | Pass 2 | Delta |
+  | --- | ---: | ---: | ---: |
+  | `za_eval_frame` static x86-64 insns (`objdump -d`) | 890 insns | **114 insns** | **-87.2%** |
+  | Cold metadata native heap (`500` cold codes, `mallinfo2`) | 288,000 B (576.0 B/code) | **16,736 B (33.5 B/code)** | **-94.2% (17.2× smaller)** |
+  | Struct sizes (`hook.meta_sizes()`) | ~568 B eager | `CodeMeta` **24 B**, `SpecState` **256 B**, `PicEntry` **104 B** | Zero-alloc ineligible sentinel (`0 B`) |
+  | Unsupported `dict_op` active overhead vs stock | +90.52 ns (1.407×) | **+78.12 ns (1.346×)** | Active-over-disabled: +26.9 ns -> **+7.9–11.6 ns** |
+  | Unsupported `str_fmt` active overhead vs stock | +96.80 ns (1.308×) | **+74.60 ns (1.235×)** | Active-over-disabled: +33.9 ns -> **+5.2 ns (min)** |
+  | Trivial monomorphic `noop_scalar` (`telemetry=1` vs stock) | +61.9 ns/call | **+46.6 ns/call** (`210.3 ns` vs `163.7 ns`) | **-24.7% dispatch overhead** |
+  | Telemetry timing overhead (`noop_scalar`, `lvl 0/1/2/3`) | — | `218.0 / 210.3 / 245.2 / 280.2 ns` | Sampled (`lvl=2`) cuts timing cost ~50% vs `lvl=3` |
+- **Note on Remaining Unsupported Overhead**: CPython 3.12 disables inlined Python-to-Python frame calls whenever a PEP 523 eval hook is installed (`installed_disabled` alone adds ~66 ns on `dict_op` and ~63–92 ns on `str_fmt`). Our active hook adds only ~5–12 ns on top of CPython's PEP 523 frame transition.
+- **Correctness Verification**:
+  - Added `test_compact_cold_metadata_and_telemetry_levels` in `tests/test_eval_hook.py`.
+  - Full `.venv/bin/python -m pytest -q`: **47/47 passed** (0 failed).
+- **Regressions**: None observed.
+- **Status**: **Accepted**.
+- **Next Action**: Pass 3 — Representation-aware PIC (`elem_kinds[8]` O(1) element-kind guard in `PicEntry`), structured `ZaGuardStatus` return codes, per-signature bounded rejection table (never blacklisting entire code object on single-signature failure), and zero-slice `observe_value_type` (`AGENTS.md` Section 4).
+
+---
+
+## Pass 3 — Representation-Aware PIC, Structured Rejection Taxonomy & Zero-Slice Observation
+
+- **Parent Commit**: `dae324c7f7c4bbacab53ef2baa9e75ee4d817a2c`
+- **Hypothesis**: Adding an O(1) container element-representation guard (`elem_kinds[8]` peeking index 0 on non-empty exact `list`/`tuple`) in `PicEntry`, distinguishing `ZaGuardStatus` outcomes (`OK`, `TYPE_MISMATCH`, `REPR_MISMATCH`, `VALUE_DEOPT`, `DEP_INVALID`, `FRAME_INELIGIBLE`, `EXCEPTION`), promoting hot polymorphic entries into the inline `mono` slot with LFU eviction, separating permanent code-level rejections (`check_code_static_eligibility`) from per-signature rejections (`hook.reject_signature` with 8-slot C hash cache), and eliminating slice allocations in `observe_value_type` will allow `list[i64]`/`list[f64]` and `tuple[i64]`/`tuple[f64]` to coexist at full native speed without blacklisting functions on transient/unsupported signatures.
+- **Affected Subsystem**: `native/eval_hook.c`, `src/zigaccel/tier3/types.py`, `src/zigaccel/tier3/lifter.py`, `src/zigaccel/tier3/pipeline.py`, `tests/test_eval_hook.py`
+- **Raw Before / After Measurements**:
+  | Metric | Before (Pass 2) | Pass 3 | Delta |
+  | --- | ---: | ---: | ---: |
+  | Alternating `list[int]`/`list[float]` (`sum_seq`, 500 pairs × 2k) | `pic_count=1`, 500 `guard_fails` (float suppressed) | **`pic_count=2`, `1,000` hits, `0` guard fails**, `78.76 ms -> 16.90 ms` (**4.66×**) | Full native specialization of both representations |
+  | Unsupported initial signature (`[]`, `[1,"a"]`, `10**30`) then `int` | Permanently blacklisted (`0` hits) | **Specializes `int` & `float` (`pic_count=2`, `pic_promotions>=1`)** | Zero cross-signature poisoning |
+  | `observe_value_type` on 10k-element list/tuple (400 calls) | Allocates `val[:16]` slice per call | **Zero slice allocations** (`tracemalloc` peak < 4 KiB) | Eliminated allocation churn |
+  | `za_eval_frame` static insns / `CodeMeta` size | 114 insns / 24 B | **114 insns / 24 B** (`SpecState` 336 B, `PicEntry` 120 B) | Zero regression on cold/unsupported gate |
+- **Correctness Verification**:
+  - Added 3 new tests in `tests/test_eval_hook.py`: `test_representation_aware_pic_alternating_list_and_tuple`, `test_signature_rejection_never_poisons_code_and_pic_promotion`, `test_observe_value_type_zero_slice_allocation`.
+  - Full `.venv/bin/python -m pytest -q`: **50/50 passed** (0 failed).
+- **Regressions**: None (`za_eval_frame` unchanged at 114 insns; `CodeMeta` unchanged at 24 B).
+- **Status**: **Accepted**.
+- **Next Action**: Pass 4 — Precise per-namespace dependency invalidation (`AGENTS.md` Section 5): replace coarse global `g_globals_version`/`g_watched_global_keys` with per-dict `(dict_ptr, epoch, watched_keys)` tracking cleaned up safely on `PyDict_EVENT_DEALLOCATED` so mutating module A's global causes 0 invalidations in module B.
+
+---
+
+## Pass 4 — Precise Per-Namespace `DictEpoch` Invalidation & Compiled `DepCheck` Vectors
+
+- **Parent Commit**: `0b9032a0e4eea9c3d83d4e96b7df83e311c713d5`
+- **Hypothesis**: Replacing the single global `g_globals_version`/`g_watched_global_keys` set and per-dispatch Python tuple/`PyDict_GetItem` traversal with refcounted per-dict `DictEpoch` entries in an open-addressed pointer hash table (`g_dict_table`, cleaned up on `PyDict_EVENT_DEALLOCATED` with zero arbitrary Python execution) and compiled C `DepCheck` arrays (`DEP_DICT_EPOCH`, `DEP_FUNC_CODE`, `DEP_CELL_VAL`) will eliminate cross-module collateral invalidations, support independent custom `__builtins__` dicts, eliminate ABA/dangling-pointer UB, and remove per-dispatch dict lookups.
+- **Affected Subsystem**: `native/eval_hook.c`, `tests/test_eval_hook.py`
+- **Raw Before / After Measurements**:
+  | Metric | Before (Pass 3) | Pass 4 | Delta |
+  | --- | ---: | ---: | ---: |
+  | Cross-module identical key (`FACTOR` mutated 5× in `ns_a`) | 5 collateral invalidations in `ns_b` | **0 guard fails / 0 invalidations in `ns_b`** | **100% collateral invalidations eliminated** |
+  | Custom `__builtins__` mutation (`custom_b["len"]`) | Single global `g_watched_builtins_dict` (broken for multiple dicts) | **Isolated per-dict `builtins_epoch`** (0 guard fails on std builtins) | Full multi-builtins isolation |
+  | Ephemeral dict cleanup (`PyDict_EVENT_DEALLOCATED`) | Leaked key names in global set; pointer hazard | **`watched_dicts_count` returns to baseline**, `dict_ptr=NULL` + `epoch++` | Zero leak, zero ABA/UAF |
+  | Inlined dependency dispatch (`caller` -> 2× `leaf`, 200k calls) | Per-dispatch tuple walk + `PyDict_GetItem` | **Compiled `DepCheck` epoch/code ptr compare**: `310.3 ns -> 293.1 ns` (`1.06×`) | Zero dict hashing on dispatch |
+  | Memory footprint (`hook.meta_sizes()`) | `CodeMeta` 24 B | **`CodeMeta` 24 B**, `SpecState` 360 B, `PicEntry` 128 B, `DictEpoch` 280 B/watched dict | Bounded per-namespace cost |
+- **Correctness Verification**:
+  - Added `test_per_namespace_dict_epoch_zero_collateral_invalidation` and `test_custom_builtins_and_dict_dealloc_cleanup` in `tests/test_eval_hook.py`.
+  - Full `.venv/bin/python -m pytest -q`: **52/52 passed** (0 failed).
+- **Regressions**: None.
+- **Status**: **Accepted**.
+- **Next Action**: Pass 5 — Profitability model & cold startup trim (`AGENTS.md` Section 6 & startup target): eliminate `dataclasses`/`pathlib` cold import overhead in `config.py`/`telemetry.py` and add cost-utility admission gating (distinct thresholds for precompiled kernels, warm manifests, and cold JIT; skip unprofitable tiny loop-free helpers and cap per-process compile budget) to fix `pkg_utm_from_latlon_5k` (`0.93×`) and short-lived script regressions.
+
+---
+
+## Pass 5 — Cold Startup Elimination, Tier 2 Isolation & Cost-Utility Profitability Model
+
+- **Parent Commit**: `b8b9e91b72a24919ea8784869e74fe9b7234c92b`
+- **Hypothesis**:
+  1. `python -X importtime` revealed `dataclasses` (~33.9 ms -> `inspect`/`ast`/`dis`/`tokenize`), `typing` (~16.7 ms -> `re`), and `pathlib` (~11.1 ms -> `urllib.parse`/`ipaddress`) accounted for >85% of cold startup latency across all modes, and `enable_tier2=True` unnecessarily imported `tier1.registry` + `builtin_kernels`. Removing eager `dataclasses`/`typing`/`pathlib` imports on the startup path and isolating Tier 2's lazy `jsonschema` meta_path hook will cut startup time >75% and reduce RSS across all modes.
+  2. Adding an empirically calibrated cost-utility profitability model (`tier3/profitability.py`) and enforcing `max_compiled_per_process` and `max_compile_time_ms` budgets will eliminate pathological cold-compile waste on short-lived no-benefit scripts while admitting precompiled kernels, loops, recursion, and math-heavy regions.
+- **Affected Subsystem**: `src/zigaccel/__init__.py`, `src/zigaccel/config.py`, `src/zigaccel/telemetry.py`, `src/zigaccel/native_loader.py`, `src/zigaccel/tier1/registry.py`, `src/zigaccel/tier1/builtin_kernels.py`, `src/zigaccel/tier3/__init__.py`, `src/zigaccel/tier3/profitability.py`, `src/zigaccel/tier3/pipeline.py`, `tests/test_eval_hook.py`
+- **Raw Before / After Measurements**:
+  - **Cold Startup (`benchmarks/startup.py`, 9 randomized fresh processes/mode)**:
+    | Mode | Baseline (ms) | Pass 5 (ms) | Reduction / Speedup | Peak RSS (KiB) |
+    | --- | ---: | ---: | ---: | ---: |
+    | `off` (`enable_tier1=2=3=False`) | 44.334 | **7.702** | **-82.6% (5.76× faster)** | 11,136 -> **10,368 (-768 KiB)** |
+    | `1` (Tier 1 only) | 59.043 | **10.798** | **-81.7% (5.47× faster)** | 11,904 -> **10,368 (-1,536 KiB)** |
+    | `2` (Tier 2 only) | 60.033 | **7.579** | **-87.4% (7.92× faster)** | 11,904 -> **10,368 (-1,536 KiB)** |
+    | `3` (Tier 3 only) | 57.981 | **10.105** | **-82.6% (5.74× faster)** | 11,904 -> **10,368 (-1,536 KiB)** |
+    | `123` (All tiers) | 65.759 | **11.235** | **-82.9% (5.85× faster)** | 12,032 -> **10,368 (-1,664 KiB)** |
+  - **Short-Lived No-Benefit Workload (`15` tiny loop-free helpers × `30` calls, fresh cache)**:
+    | Config | Wall Time (ms) | Compiled / Rejected | Speedup vs Un-gated |
+    | --- | ---: | ---: | ---: |
+    | Stock CPython | 0.072 | — | — |
+    | `enable_profitability_model=False` | 9,258.3 | 15 compiled / 0 rejected | 1.0× |
+    | `enable_profitability_model=True` | **6.45** | **0 compiled / 15 `[unprofitable]`** | **1,435.2× faster** |
+- **Correctness Verification**:
+  - Added `test_profitability_model_skips_tiny_helpers_and_enforces_budget` and `test_tier2_isolation_does_not_import_tier1` in `tests/test_eval_hook.py`.
+  - Full `.venv/bin/python -m pytest -q`: **54/54 passed** (0 failed).
+- **Regressions**: None.
+- **Status**: **Accepted**.
+- **Next Action**: Pass 6 — Structural precompiled kernel registry (`AGENTS.md` Section 8): expand `_zigaccel_core` + `tier3/kernel_matcher.py` with exact verified IR structural matchers for reusable zero-compile kernel families (`sum_loop_i64`, `min`/`max` over `list[i64]`/`list[f64]`, `dot(list[i64], list[i64])`, `dot(list[f64], list[f64])`, `count_byte`/byte histogram, `bytes_fnv1a`/byte reductions, predicate count & early-exit linear scan) and benchmark zero-compile coverage.
+
+
+
+
+
+
+
+
+## Pass 6 — Structural precompiled kernel registry & direct C-ABI capsule dispatch (AGENTS.md §8)
+
+- Parent: `e08660c971b9cc3c132ec0e3e252a0bfabeec178`
+- Hypothesis: common hot-loop shapes can be matched structurally (complete CFG) and dispatched to precompiled abi3 Zig kernels with zero JIT compile latency.
+- Files: `native/kernels.zig`, `native/module_core.c`, `native/eval_hook.c`, `src/zigaccel/tier3/kernel_matcher.py`, `src/zigaccel/tier3/pipeline.py`, `tests/test_tier3_compiler.py`.
+- Kernel families (6): `sum(xs)`, sum loop i64/f64, `zip` dot i64/f64, filtered affine sum / predicate count, early-exit `enumerate` search, SIMD `count_byte`. Direct `ZigNativeFn` capsules via `core.get_direct_kernel` + `hook.attach_native_capsule`.
+- Measurements (CPython 3.12.16, 2 vCPU):
+  - `count_byte` 51.2 KB, `enable_zig_jit=False`: 1.068 ms -> 0.0014 ms (771.7×), `zig_compiled=0`.
+  - `dispatch_4elem` callable vs capsule: 323.6 ns -> 323.5 ns (parity for 1-arg; capsule avoids arg parsing for multi-arg kernels).
+  - `benchmarks/sequence.py` N=100k, zero compile: early_exit_first 129.54 ns -> 120.22 ns (1.08×); middle 999.34 µs -> 280.58 µs (3.56×); last 1,962.91 µs -> 610.92 µs (3.21×); absent 2,018.70 µs -> 561.17 µs (3.60×); dense_full_scan_sum 4,807.86 µs -> 1,148.99 µs (4.18×).
+  - Honest tradeoff: JIT path for dense_full_scan_sum reaches 732 µs (6.32×) but costs ~210 ms compile; abi3 kernel pays `PyList_GetItem`/`PyLong_AsLongLongAndOverflow` per element. Candidate for Pass 9 fast unboxing.
+- Verification: `pytest -q` 55/55 passed; native build zero warnings.
