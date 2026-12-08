@@ -88,7 +88,7 @@ uv run epona verify app.py
 
 The `verify` command executes the workload twice (stock CPython and Epona); use it only with workloads safe to repeat. It compares stdout and exit status, not all observable behavior.
 
-Direct script and module execution are already implemented. Inline code (`-c`) and transparent installed console-entry-point execution are planned frontend improvements, not current capabilities. 
+Direct script and module execution are already implemented. Inline code (`-c`) and transparent installed console-entry-point execution are planned frontend improvements, not current capabilities.
 
 ## Architecture
 
@@ -182,7 +182,7 @@ Full Tier 1, Tier 2, and Tier 3 support covers ordinary GIL-enabled **CPython 3.
 ## Documentation & verification
 
 - [Optimization ledger](benchmarks/empirical/OPTIMIZATION_LEDGER.md) and [empirical measurements](benchmarks/empirical/)
-- [Architecture](docs/ARCHITECTURE.md), [compatibility](docs/COMPATIBILITY.md), [limitations](docs/LIMITATIONS.md): plus the [completed portability campaign](docs/PORTABILITY_PLAN.md). The ledger preserves historical measurements.
+- [Architecture](docs/ARCHITECTURE.md), [compatibility](docs/COMPATIBILITY.md), [limitations](docs/LIMITATIONS.md), and the [completed portability campaign](docs/PORTABILITY_PLAN.md). The ledger preserves historical measurements.
 
 After building the native extensions:
 
