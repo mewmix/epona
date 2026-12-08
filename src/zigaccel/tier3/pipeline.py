@@ -177,7 +177,8 @@ class Tier3Pipeline:
             return
 
         try:
-            zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release)
+            zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release,
+                                          gil_release_min_work=self.config.gil_release_min_work)
             cres = self.compiler.compile_source(zig_src)
             hook.attach_native(
                 code,

@@ -1,6 +1,6 @@
 """Reproducible benchmark suite for zigaccel.
 
-Measures end-to-end wall time, CPU time, throughput, peak memory & allocation counts
+Measures end-to-end wall time, CPU time, throughput, peak traced bytes & positive live-block deltas
 (tracemalloc), startup overhead, cold vs warm compile latency, guard overhead,
 native execution coverage, fallback frequency, cache hit rate, break-even invocation
 counts, regressions, geometric mean speedup, and empirical comparisons against
@@ -391,7 +391,7 @@ def run_all() -> dict[str, Any]:
         ("collection_dot_zip_50k", "collections", lambda: dot_zip(xs_50k, ys_50k), None),
         ("stdlib_colorsys_rgb_to_hsv_50k", "thirdparty_unmodified", lambda: [colorsys.rgb_to_hsv(i / 50000, 0.4, 0.8) for i in range(50_000)], None),
         ("pkg_jsonschema_validate_1k", "thirdparty_unmodified", lambda: [js_validator.validate(r) for r in records_5k[:1000]], None),
-        ("pkg_haversine_20k", "thirdparty_unmodified", lambda: [haversine.haversine(coords_20k[i], coords_20k[i + 1]) for i in range(len(coords_20k) - 1)], lambda a, b: all(abs(x - y) < 1e-12 for x, y in zip(a, b))),
+        ("pkg_haversine_20k", "thirdparty_unmodified", lambda: [haversine.haversine(coords_20k[i], coords_20k[i + 1]) for i in range(len(coords_20k) - 1)], lambda a, b: len(a) == len(b) and all(abs(x - y) < 1e-12 for x, y in zip(a, b))),
         ("pkg_utm_from_latlon_5k", "thirdparty_unmodified", lambda: [utm.from_latlon(lat, lon) for lat, lon in coords_5k], None),
     ]
     for name, _, fn, _ in stock_workloads:
@@ -476,15 +476,14 @@ def run_all() -> dict[str, Any]:
         "tier2_pydantic_batch_dict_5k",
         "pydantic_schema",
         False,
-        lambda: [EventModel.model_validate(r) for r in records_5k],
+        lambda: [EventModel.model_validate(r).model_dump() for r in records_5k],
         lambda: zigaccel.compile_schema(EventModel, construct_objects=False)._native.try_validate_batch(records_5k),
-        parity_check=lambda a, b: len(a) == len(b) and a[0].id == b[0]["id"],
     )
     record(
-        "tier2_pydantic_fused_filter_sum_5k",
+        "tier2_record_filter_sum_5k",
         "pydantic_schema",
         False,
-        lambda: sum(m.score for m in (EventModel.model_validate(r) for r in records_5k) if m.id > 2500),
+        lambda: sum(r["score"] for r in records_5k if r["id"] > 2500),
         lambda: CompiledSchema.filter_sum(records_5k, "id", ">", 2500.0, "score"),
         parity_check=lambda a, b: abs(a - b) < 1e-9,
     )
@@ -549,12 +548,12 @@ def run_all() -> dict[str, Any]:
         "memory_fused_comprehension_50k": {
             "stock_peak_bytes": peak_s,
             "accel_peak_bytes": peak_a,
-            "stock_alloc_count": allocs_s,
-            "accel_alloc_count": allocs_a,
+            "stock_positive_live_block_delta": allocs_s,
+            "accel_positive_live_block_delta": allocs_a,
         },
         "gil_free_scaling": {
-            "8x_leibniz_200k_1thread_ms": round(mt_1t_ms, 2),
-            "8x_leibniz_200k_2threads_ms": round(mt_2t_ms, 2),
+            "4x_leibniz_2m_1thread_ms": round(mt_1t_ms, 2),
+            "4x_leibniz_2m_2threads_ms": round(mt_2t_ms, 2),
             "scaling_2t": round(mt_1t_ms / mt_2t_ms, 2),
         },
         "cache_and_breakeven": {
@@ -574,7 +573,7 @@ def run_all() -> dict[str, Any]:
     print(f"Geometric mean speedup (all workloads, n={len(all_speedups)}): {geomean_all:.2f}x")
     print(f"Startup overhead: {summary['startup']}")
     print(f"Guard overhead (trivial scalar fn): {summary['guard_overhead']}")
-    print(f"Memory (fused comp 50k): stock peak={peak_s:,} B ({allocs_s} allocs) -> zigaccel peak={peak_a:,} B ({allocs_a} allocs)")
+    print(f"Memory (fused comp 50k): stock peak={peak_s:,} B ({allocs_s} positive live-block delta) -> zigaccel peak={peak_a:,} B ({allocs_a} positive live-block delta)")
     print(f"GIL-free 2-thread scaling: {mt_1t_ms:.2f} ms -> {mt_2t_ms:.2f} ms ({mt_1t_ms/mt_2t_ms:.2f}x)")
     print(f"Accelerator comparison: {summary['accelerator_comparison']}")
     print(f"Saved full results to {out_path}")

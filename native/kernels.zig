@@ -273,15 +273,7 @@ export fn za_try_sum_list(module: Object, list_obj: Object) Object {
         }
         return za_return_fallback(module);
     }
-    if (za_is_float_exact(first) != 0) {
-        var acc: f64 = 0.0;
-        for (0..n) |i| {
-            const item = za_list_get_borrowed(list_obj, @intCast(i));
-            const v = extractNumberF64(item) orelse return za_return_fallback(module);
-            acc += v;
-        }
-        return py.PyFloat_FromDouble(acc);
-    }
+    // CPython versions differ in float builtin sum semantics.
     return za_return_fallback(module);
 }
 

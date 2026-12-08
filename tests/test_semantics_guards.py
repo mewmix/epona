@@ -166,3 +166,54 @@ def test_multithreaded_gil_free_correctness():
             futs = [ex.submit(heavy_pi, 50000) for _ in range(16)]
             results = [f.result() for f in futs]
         assert all(r == ref for r in results)
+
+
+def test_builtin_sum_and_loop_have_distinct_float_semantics():
+    def builtin_sum(xs):
+        return sum(xs)
+
+    def loop(xs):
+        total = 0.0
+        for x in xs:
+            total += x
+        return total
+
+    def adjusted(xs):
+        total = 11.0
+        for x in xs:
+            total += x
+        return total * 2
+
+    vals = [1e16, 1.0, -1e16]
+    with zigaccel.install(hot_threshold=1, loop_threshold=1):
+        assert builtin_sum(vals) == 1.0
+        assert loop(vals) == 0.0
+        assert adjusted([2., 3.]) == 32.0
+        assert zigaccel.hook.code_stats(loop.__code__)["hits"] > 0
+        assert zigaccel.hook.code_stats(adjusted.__code__)["hits"] > 0
+        assert type(builtin_sum([])) is int
+        assert type(loop([])) is float
+
+    def pick(xs):
+        return xs[-1]
+
+    with zigaccel.install(hot_threshold=1):
+        assert pick([2.0]) == 2.0
+        assert zigaccel.hook.code_stats(pick.__code__)["hits"] > 0
+        big = 2**72 + 1
+        got = pick([1.0] * 20 + [big])
+        assert type(got) is int and got == big
+
+
+def test_float_divmod_native_results():
+    def pair(a, b):
+        return a // b, a % b
+
+    samples = [(1., 0.1), (0., -3.), (-0., 3.), (2., float("inf")),
+               (float("inf"), 2.), (float("nan"), -1.)]
+    expected = [pair(*ab) for ab in samples]
+    with zigaccel.install(hot_threshold=1):
+        for ab, ref in zip(samples, expected):
+            got = pair(*ab)
+            assert [v.hex() for v in got] == [v.hex() for v in ref]
+        assert zigaccel.hook.code_stats(pair.__code__)["hits"] >= len(samples)

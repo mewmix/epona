@@ -8,6 +8,7 @@ on any unsupported keyword or invalid input (preserving exact ValidationError me
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
@@ -101,7 +102,8 @@ def _compile_json_node(builder: _ArenaBuilder, schema: Any) -> int | None:
             if not isinstance(schema["exclusiveMinimum"], int) or isinstance(schema["exclusiveMinimum"], bool):
                 return None
             flags |= INT_FLAG_HAS_MIN
-            min_i = schema["exclusiveMinimum"] + 1
+            bound = schema["exclusiveMinimum"] + 1
+            min_i = max(min_i, bound) if "minimum" in schema else bound
         if "maximum" in schema:
             if not isinstance(schema["maximum"], int) or isinstance(schema["maximum"], bool):
                 return None
@@ -111,7 +113,10 @@ def _compile_json_node(builder: _ArenaBuilder, schema: Any) -> int | None:
             if not isinstance(schema["exclusiveMaximum"], int) or isinstance(schema["exclusiveMaximum"], bool):
                 return None
             flags |= INT_FLAG_HAS_MAX
-            max_i = schema["exclusiveMaximum"] - 1
+            bound = schema["exclusiveMaximum"] - 1
+            max_i = min(max_i, bound) if "maximum" in schema else bound
+        if not (-(1 << 63) <= min_i < 1 << 63 and -(1 << 63) <= max_i < 1 << 63):
+            return None
         return builder.add_node(NODE_INT, flags=flags, min_i=min_i, max_i=max_i)
     if js_type == "number":
         flags = FLOAT_FLAG_FINITE
@@ -119,12 +124,16 @@ def _compile_json_node(builder: _ArenaBuilder, schema: Any) -> int | None:
         max_f = 0.0
         if "exclusiveMinimum" in schema or "exclusiveMaximum" in schema:
             return None
-        if "minimum" in schema:
-            flags |= FLOAT_FLAG_HAS_MIN
-            min_f = float(schema["minimum"])
-        if "maximum" in schema:
-            flags |= FLOAT_FLAG_HAS_MAX
-            max_f = float(schema["maximum"])
+        for key, flag in (("minimum", FLOAT_FLAG_HAS_MIN), ("maximum", FLOAT_FLAG_HAS_MAX)):
+            if key in schema:
+                value = schema[key]
+                if type(value) not in (int, float) or abs(value) > 2**53:
+                    return None
+                flags |= flag
+                if key == "minimum":
+                    min_f = float(value)
+                else:
+                    max_f = float(value)
         return builder.add_node(NODE_FLOAT, flags=flags, min_f=min_f, max_f=max_f)
     if js_type == "string":
         min_len = int(schema.get("minLength", 0))
@@ -183,15 +192,25 @@ class JsonSchemaAccelerator:
     def __init__(self, telemetry: Telemetry | None = None) -> None:
         self._telemetry = telemetry or Telemetry()
         self._orig_methods: list[tuple[type, str, Any]] = []
-        self._compiled_by_validator: dict[int, tuple[Any, Any]] = {}
+        self._compiled_by_validator: dict[int, tuple[Any, Any, Any]] = {}
         self._installed = False
 
     def _get_checker(self, validator: Any) -> Any:
         vid = id(validator)
         cached = self._compiled_by_validator.get(vid)
         schema_obj = getattr(validator, "schema", None)
-        if cached is not None and cached[0] is schema_obj:
-            return cached[1]
+        if cached is not None and cached[0] is validator:
+            return cached[2] if cached[2] is not None and cached[1] == schema_obj else None
+        # jsonschema stores the original keyword handlers and values at construction.
+        # A top-level replacement before first use can already disagree with schema.
+        entries = getattr(validator, "_validators", None)
+        if entries is None or not isinstance(schema_obj, dict):
+            return None
+        active = {key: value for _, key, value in entries}
+        if any(schema_obj.get(key) is not value for key, value in active.items()):
+            return None
+        if any(key in validator.VALIDATORS and key not in active for key in schema_obj):
+            return None
         compiled = compile_json_schema(schema_obj) if isinstance(schema_obj, dict) else None
         checker = compiled.try_check if compiled is not None else None
         if compiled is not None:
@@ -199,7 +218,7 @@ class JsonSchemaAccelerator:
         # Bound cache size
         if len(self._compiled_by_validator) > 256:
             self._compiled_by_validator.clear()
-        self._compiled_by_validator[vid] = (schema_obj, checker)
+        self._compiled_by_validator[vid] = (validator, deepcopy(schema_obj), checker) if checker else (validator, None, None)
         return checker
 
     def _activate_module(self, jsonschema: Any) -> bool:

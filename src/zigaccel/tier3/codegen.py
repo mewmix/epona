@@ -77,15 +77,6 @@ inline fn unboxI64(o: *PyObject) ?i64 {
 
 inline fn unboxF64(o: *PyObject) ?f64 {
     if (isExact(o, &PyFloat_Type)) return PyFloat_AsDouble(o);
-    if (isExact(o, &PyLong_Type)) {
-        if (unboxI64(o)) |iv| return @floatFromInt(iv);
-        const d = PyLong_AsDouble(o);
-        if (d == -1.0 and PyErr_Occurred() != null) {
-            PyErr_Clear();
-            return null;
-        }
-        return d;
-    }
     return null;
 }
 
@@ -110,12 +101,18 @@ inline fn pyMod(a: i64, b: i64) ?i64 {
 
 inline fn pyF64FloorDiv(a: f64, b: f64) ?f64 {
     if (b == 0.0) return null;
-    return @floor(a / b);
+    const mod = @rem(a, b);
+    var div = (a - mod) / b;
+    if (mod != 0.0 and ((b < 0.0) != (mod < 0.0))) div -= 1.0;
+    if (div == 0.0) return std.math.copysign(@as(f64, 0.0), a / b);
+    const floored = @floor(div);
+    return if (div - floored > 0.5) floored + 1.0 else floored;
 }
 
 inline fn pyF64Mod(a: f64, b: f64) ?f64 {
     if (b == 0.0) return null;
     const r = @rem(a, b);
+    if (r == 0.0) return std.math.copysign(@as(f64, 0.0), b);
     if (r != 0.0 and ((r < 0.0) != (b < 0.0))) return r + b;
     return r;
 }
@@ -446,7 +443,7 @@ def _emit_body_switch(ir: IRFunction, lines: list[str], *, indent: str, is_recur
     lines.append(f"{indent}}}")
 
 
-def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True) -> str:
+def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_release_min_work: int = 2048) -> str:
     """Emit standalone Zig 0.14 source code for a specialized IRFunction."""
     lines: list[str] = [_PREAMBLE]
     lines.append(f"// Specialized Tier 3 Zig kernel for {ir.qualname}")
@@ -544,7 +541,13 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True) -> s
             raise ValueError(f"codegen unsupported param type {p.ty}")
         lines.append(f"    _ = &s_{sid};")
 
-    do_gil = enable_gil_release and ir.can_release_gil
+    work = [f"s_{p.slot_id}.len" for p in ir.params if p.ty.is_sequence]
+    if not work:
+        work = [f"s_{p.slot_id}" for p in ir.params if p.ty == TypeKind.I64]
+    do_gil = enable_gil_release and ir.can_release_gil and bool(work)
+    if do_gil:
+        threshold = max(0, gil_release_min_work)
+        release_if = " or ".join(f"{size} >= {threshold}" for size in work)
     lines.append("    var deopt_flag: bool = false;")
     lines.append("    var deopt: *bool = &deopt_flag;")
     lines.append("    _ = &deopt;")
@@ -552,10 +555,10 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True) -> s
     if ir.is_recursive:
         cargs = ", ".join([*(f"s_{p.slot_id}" for p in ir.params), "0", "deopt"])
         if do_gil:
-            lines.append("    const gil_state = PyEval_SaveThread();")
+            lines.append(f"    const gil_state = if ({release_if}) PyEval_SaveThread() else null;")
         lines.append(f"    const ret_val = za_inner({cargs});")
         if do_gil:
-            lines.append("    PyEval_RestoreThread(gil_state);")
+            lines.append("    if (gil_state) |state| PyEval_RestoreThread(state);")
     else:
         for sid, slot in sorted(ir.slots.items()):
             if slot.is_param:
@@ -581,10 +584,10 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True) -> s
             lines.append(f"    var ret_val: {_zig_ty(ir.return_type)} = {_zig_default(ir.return_type)}; _ = &ret_val;")
 
         if do_gil:
-            lines.append("    const gil_state = PyEval_SaveThread();")
+            lines.append(f"    const gil_state = if ({release_if}) PyEval_SaveThread() else null;")
         _emit_body_switch(ir, lines, indent="    ", is_recursive_inner=False)
         if do_gil:
-            lines.append("    PyEval_RestoreThread(gil_state);")
+            lines.append("    if (gil_state) |state| PyEval_RestoreThread(state);")
 
     lines.append("    if (deopt_flag) { guard_failed.* = 1; return null; }")
 

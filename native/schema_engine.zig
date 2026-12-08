@@ -122,6 +122,12 @@ fn validateNode(arena: *const SchemaArena, node_idx: u32, obj: Object, depth: u3
             const needs_hex = (node.flags & STR_FLAG_HEX) != 0;
             const emit_verified = (node.flags & STR_FLAG_EMIT_VERIFIED) != 0;
 
+            if (needs_bounds and !needs_ascii and !needs_hex and !emit_verified) {
+                const length = py.PyUnicode_GetLength(obj);
+                if (length < node.min_i or (node.max_i >= 0 and length > node.max_i))
+                    return k.za_return_fallback(arena.module);
+                return k.za_inc_ref(obj);
+            }
             if (!needs_bounds and !needs_ascii and !needs_hex) {
                 if (emit_verified and !is_verified) {
                     var sz: py.Py_ssize_t = 0;
@@ -335,6 +341,11 @@ fn checkNode(arena: *const SchemaArena, node_idx: u32, obj: Object, depth: u32) 
             return true;
         },
         .float_ => {
+            // Float conversion of larger ints can round onto a schema bound.
+            if ((node.flags & (FLOAT_FLAG_HAS_MIN | FLOAT_FLAG_HAS_MAX)) != 0 and k.za_is_long_exact(obj) != 0) {
+                const iv = k.extractExactI64(obj) orelse return false;
+                if (iv < -(1 << 53) or iv > (1 << 53)) return false;
+            }
             const v = k.extractNumberF64(obj) orelse return false;
             if ((node.flags & FLOAT_FLAG_FINITE) != 0 and !std.math.isFinite(v)) return false;
             if ((node.flags & FLOAT_FLAG_HAS_MIN) != 0 and v < node.min_f) return false;
@@ -347,7 +358,11 @@ fn checkNode(arena: *const SchemaArena, node_idx: u32, obj: Object, depth: u32) 
             const needs_bounds = (node.min_i > 0 or node.max_i >= 0);
             const needs_ascii = (node.flags & STR_FLAG_ASCII) != 0;
             const needs_hex = (node.flags & STR_FLAG_HEX) != 0;
-            if (!needs_bounds and !needs_ascii and !needs_hex) return true;
+            if (!needs_ascii and !needs_hex) {
+                if (!needs_bounds) return true;
+                const length = py.PyUnicode_GetLength(obj);
+                return length >= node.min_i and (node.max_i < 0 or length <= node.max_i);
+            }
             var sz: py.Py_ssize_t = 0;
             const ptr = py.PyUnicode_AsUTF8AndSize(obj, &sz);
             if (ptr == null) {

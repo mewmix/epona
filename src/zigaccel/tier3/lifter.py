@@ -991,9 +991,7 @@ def lift_code_to_ir(
                                     blk.insts.append(IRInst("fresh_list_sum_i64", dst=r, ty=TypeKind.I64, args=(a0.slot_id,)))
                                     stack.append(_Reg(r, TypeKind.I64))
                                 elif lslot.ty == TypeKind.LIST_F64:
-                                    r = ir.new_reg(TypeKind.F64)
-                                    blk.insts.append(IRInst("fresh_list_sum_f64", dst=r, ty=TypeKind.F64, args=(a0.slot_id,)))
-                                    stack.append(_Reg(r, TypeKind.F64))
+                                    raise LiftError("float builtin sum requires interpreter summation and empty-result semantics")
                                 else:
                                     raise LiftError("sum() on untyped fresh list")
                             elif isinstance(a0, _Reg) and a0.ty in (TypeKind.LIST_I64, TypeKind.TUPLE_I64):
@@ -1001,9 +999,7 @@ def lift_code_to_ir(
                                 blk.insts.append(IRInst("seq_sum_i64", dst=r, ty=TypeKind.I64, args=(a0.reg,)))
                                 stack.append(_Reg(r, TypeKind.I64))
                             elif isinstance(a0, _Reg) and a0.ty in (TypeKind.LIST_F64, TypeKind.TUPLE_F64):
-                                r = ir.new_reg(TypeKind.F64)
-                                blk.insts.append(IRInst("seq_sum_f64", dst=r, ty=TypeKind.F64, args=(a0.reg,)))
-                                stack.append(_Reg(r, TypeKind.F64))
+                                raise LiftError("float builtin sum requires interpreter summation and empty-result semantics")
                             else:
                                 raise LiftError(f"sum() unsupported argument {a0!r}")
                         elif bname == "zip" and nargs == 2:

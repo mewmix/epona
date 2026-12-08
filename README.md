@@ -55,7 +55,7 @@ zigaccel.uninstall()
 
 ## Measured Benchmark Results
 
-Measured on Linux x86_64 (2 vCPU), CPython 3.12.16 (with PEP 659 adaptive specialization), Zig 0.14.1 (`benchmarks/run_benchmarks.py`, medians of 5 rounds, 100% output parity verified):
+Historical results from the original revision, before the stricter specialization guards. See [the checkpoint measurements](benchmarks/empirical/) for current results. Measured on Linux x86_64 (2 vCPU), CPython 3.12.16 (with PEP 659 adaptive specialization), Zig 0.14.1 (`benchmarks/run_benchmarks.py`, medians of 5 rounds, 100% output parity verified):
 
 | Workload | Category | Transparent? | Stock CPython 3.12 | `zigaccel` (warm) | Speedup |
 | --- | --- | :---: | ---: | ---: | ---: |
@@ -71,7 +71,6 @@ Measured on Linux x86_64 (2 vCPU), CPython 3.12.16 (with PEP 659 adaptive specia
 | `collection_dot_zip_50k` | Precompiled kernel match (`zip`) | Yes | 2.675 ms | 1.137 ms | **2.35×** |
 | `pkg_haversine_20k` | Unmodified 3rd-party (`haversine`) | Yes | 26.398 ms | 23.677 ms | **1.11×** |
 | `pkg_utm_from_latlon_5k` (w/ NumPy) | Unmodified 3rd-party (`utm`) | Yes | 223.199 ms | 233.777 ms | **0.95×** *(honest regression)* |
-| `tier2_pydantic_fused_filter_sum_5k` | Fused schema filter+sum | Tier 2 API | 16.090 ms | 0.329 ms | **48.95×** |
 | `tier2_pydantic_batch_dict_5k` | Batch dict validation vs `pydantic_core` | Tier 2 API | 25.592 ms | 4.790 ms | **5.34×** |
 | `tier2_binary_fused_sum_5k` | Binary stream fused sum vs `struct` | Tier 2 API | 1.082 ms | 0.207 ms | **5.22×** |
 | `tier1_simd_parallel_unhex_5k` | Parallel SIMD unhex vs `binascii` | Tier 1 API | 0.947 ms | 0.494 ms | **1.92×** |
@@ -79,7 +78,6 @@ Measured on Linux x86_64 (2 vCPU), CPython 3.12.16 (with PEP 659 adaptive specia
 
 - **Geometric Mean Speedup (12 transparent unmodified workloads)**: **12.27×**
 - **Geometric Mean Speedup (all 17 workloads)**: **9.51×**
-- **Peak Memory on Fused Comprehension (`collection_fused_comp_50k`)**: `807,440 B` (106 allocs) → **`1,069 B`** (13 allocs) (**755× peak Python memory reduction**)
 - **Guard Overhead (trivial 1-line scalar function)**: `109.8 ns` → `155.6 ns` (**+45.8 ns/call**)
 - **Warm Cache Hit Rate / Load Latency**: **100%** (`17.62 ms` total for 10 functions, ~1.76 ms/function); break-even for `leibniz_pi(200k)` is **5 calls cold / 1 call warm**.
 - **Native Coverage & Hit Rate**: **98.69%** of eval calls executed natively (`480,327` native hits, `110` fallbacks, `99.98%` hit rate).

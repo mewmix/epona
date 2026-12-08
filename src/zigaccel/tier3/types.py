@@ -111,7 +111,7 @@ def observe_value_type(val: Any, *, max_sample: int = 16) -> TypeKind:
         sample = val[:max_sample] if n > max_sample else val
         if all(type(x) is int and _I64_MIN <= x <= _I64_MAX for x in sample):
             return TypeKind.LIST_I64
-        if all(type(x) in (float, int) and type(x) is not bool for x in sample):
+        if all(type(x) is float for x in sample):
             return TypeKind.LIST_F64
         return TypeKind.UNKNOWN
     if tp is tuple:
@@ -121,7 +121,7 @@ def observe_value_type(val: Any, *, max_sample: int = 16) -> TypeKind:
         sample = val[:max_sample] if n > max_sample else val
         if all(type(x) is int and _I64_MIN <= x <= _I64_MAX for x in sample):
             return TypeKind.TUPLE_I64
-        if all(type(x) in (float, int) and type(x) is not bool for x in sample):
+        if all(type(x) is float for x in sample):
             return TypeKind.TUPLE_F64
         return TypeKind.UNKNOWN
     return TypeKind.UNKNOWN

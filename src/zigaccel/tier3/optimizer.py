@@ -188,7 +188,9 @@ def optimize_ir(ir: IRFunction) -> IRFunction:
     constant_fold(ir)
     dead_code_eliminate(ir)
 
-    ir.can_release_gil = ir.has_loop or ir.is_recursive
+    ir.can_release_gil = (ir.has_loop or ir.is_recursive) and all(
+        p.ty != TypeKind.BYTEARRAY for p in ir.params
+    )
     if ir.can_release_gil:
         ir.optimizations_applied.append("gil_free_native_loop")
     ir.optimizations_applied.append("deferred_materialization")
