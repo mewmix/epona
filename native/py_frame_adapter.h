@@ -8,7 +8,7 @@
  */
 
 #define PY_SSIZE_T_CLEAN
-#define Py_BUILD_CORE
+#define Py_BUILD_CORE_MODULE
 #include <Python.h>
 
 #ifdef Py_GIL_DISABLED
@@ -29,6 +29,7 @@
 #endif
 #include <internal/pycore_interp.h>
 #undef Py_BUILD_CORE
+#undef Py_BUILD_CORE_MODULE
 
 #include <stdint.h>
 #include <stdlib.h>
