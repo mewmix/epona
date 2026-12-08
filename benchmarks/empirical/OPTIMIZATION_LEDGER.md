@@ -234,6 +234,38 @@ Unavailable hardware counters or environment constraints are documented explicit
 - **Status**: **Accepted**.
 - **Next Action**: Pass 5 — Profitability model & cold startup trim (`AGENTS.md` Section 6 & startup target): eliminate `dataclasses`/`pathlib` cold import overhead in `config.py`/`telemetry.py` and add cost-utility admission gating (distinct thresholds for precompiled kernels, warm manifests, and cold JIT; skip unprofitable tiny loop-free helpers and cap per-process compile budget) to fix `pkg_utm_from_latlon_5k` (`0.93×`) and short-lived script regressions.
 
+---
+
+## Pass 5 — Cold Startup Elimination, Tier 2 Isolation & Cost-Utility Profitability Model
+
+- **Parent Commit**: `b8b9e91b72a24919ea8784869e74fe9b7234c92b`
+- **Hypothesis**:
+  1. `python -X importtime` revealed `dataclasses` (~33.9 ms -> `inspect`/`ast`/`dis`/`tokenize`), `typing` (~16.7 ms -> `re`), and `pathlib` (~11.1 ms -> `urllib.parse`/`ipaddress`) accounted for >85% of cold startup latency across all modes, and `enable_tier2=True` unnecessarily imported `tier1.registry` + `builtin_kernels`. Removing eager `dataclasses`/`typing`/`pathlib` imports on the startup path and isolating Tier 2's lazy `jsonschema` meta_path hook will cut startup time >75% and reduce RSS across all modes.
+  2. Adding an empirically calibrated cost-utility profitability model (`tier3/profitability.py`) and enforcing `max_compiled_per_process` and `max_compile_time_ms` budgets will eliminate pathological cold-compile waste on short-lived no-benefit scripts while admitting precompiled kernels, loops, recursion, and math-heavy regions.
+- **Affected Subsystem**: `src/zigaccel/__init__.py`, `src/zigaccel/config.py`, `src/zigaccel/telemetry.py`, `src/zigaccel/native_loader.py`, `src/zigaccel/tier1/registry.py`, `src/zigaccel/tier1/builtin_kernels.py`, `src/zigaccel/tier3/__init__.py`, `src/zigaccel/tier3/profitability.py`, `src/zigaccel/tier3/pipeline.py`, `tests/test_eval_hook.py`
+- **Raw Before / After Measurements**:
+  - **Cold Startup (`benchmarks/startup.py`, 9 randomized fresh processes/mode)**:
+    | Mode | Baseline (ms) | Pass 5 (ms) | Reduction / Speedup | Peak RSS (KiB) |
+    | --- | ---: | ---: | ---: | ---: |
+    | `off` (`enable_tier1=2=3=False`) | 44.334 | **7.702** | **-82.6% (5.76× faster)** | 11,136 -> **10,368 (-768 KiB)** |
+    | `1` (Tier 1 only) | 59.043 | **10.798** | **-81.7% (5.47× faster)** | 11,904 -> **10,368 (-1,536 KiB)** |
+    | `2` (Tier 2 only) | 60.033 | **7.579** | **-87.4% (7.92× faster)** | 11,904 -> **10,368 (-1,536 KiB)** |
+    | `3` (Tier 3 only) | 57.981 | **10.105** | **-82.6% (5.74× faster)** | 11,904 -> **10,368 (-1,536 KiB)** |
+    | `123` (All tiers) | 65.759 | **11.235** | **-82.9% (5.85× faster)** | 12,032 -> **10,368 (-1,664 KiB)** |
+  - **Short-Lived No-Benefit Workload (`15` tiny loop-free helpers × `30` calls, fresh cache)**:
+    | Config | Wall Time (ms) | Compiled / Rejected | Speedup vs Un-gated |
+    | --- | ---: | ---: | ---: |
+    | Stock CPython | 0.072 | — | — |
+    | `enable_profitability_model=False` | 9,258.3 | 15 compiled / 0 rejected | 1.0× |
+    | `enable_profitability_model=True` | **6.45** | **0 compiled / 15 `[unprofitable]`** | **1,435.2× faster** |
+- **Correctness Verification**:
+  - Added `test_profitability_model_skips_tiny_helpers_and_enforces_budget` and `test_tier2_isolation_does_not_import_tier1` in `tests/test_eval_hook.py`.
+  - Full `.venv/bin/python -m pytest -q`: **54/54 passed** (0 failed).
+- **Regressions**: None.
+- **Status**: **Accepted**.
+- **Next Action**: Pass 6 — Structural precompiled kernel registry (`AGENTS.md` Section 8): expand `_zigaccel_core` + `tier3/kernel_matcher.py` with exact verified IR structural matchers for reusable zero-compile kernel families (`sum_loop_i64`, `min`/`max` over `list[i64]`/`list[f64]`, `dot(list[i64], list[i64])`, `dot(list[f64], list[f64])`, `count_byte`/byte histogram, `bytes_fnv1a`/byte reductions, predicate count & early-exit linear scan) and benchmark zero-compile coverage.
+
+
 
 
 

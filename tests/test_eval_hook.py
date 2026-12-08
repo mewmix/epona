@@ -345,4 +345,69 @@ def test_custom_builtins_and_dict_dealloc_cleanup():
         assert hook.get_stats()["watched_dicts_count"] <= watched_before
 
 
+def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
+    """Profitability model must skip tiny loop-free helpers at default hot_threshold=16 while admitting loops."""
+    from zigaccel.config import AccelConfig
+
+    def tiny_add(x):
+        return x + 1
+
+    def real_loop(n):
+        s = 0
+        for i in range(n):
+            s += i * 3
+        return s
+
+    cfg = AccelConfig(cache_dir=tmp_path / "cache", enable_tier1=False, enable_tier2=False, hot_threshold=16, loop_threshold=2)
+    with zigaccel.AcceleratorRuntime(cfg) as rt:
+        for _ in range(30):
+            assert tiny_add(5) == 6
+        for _ in range(5):
+            assert real_loop(500) == sum(i * 3 for i in range(500))
+        st = rt.stats()["tier3"]
+        tiny_recs = [f for f in st["functions"] if f["qualname"].endswith("tiny_add")]
+        loop_recs = [f for f in st["functions"] if f["qualname"].endswith("real_loop")]
+        assert tiny_recs and "[unprofitable]" in tiny_recs[0]["reason"]
+        assert loop_recs and loop_recs[0]["tier"] == "tier3-zig"
+        assert hook.code_stats(real_loop.__code__)["hits"] >= 3
+
+    # Budget enforcement: max_compiled_per_process=0 rejects cold JIT cleanly
+    def another_loop(n):
+        s = 0
+        for i in range(n):
+            s += i * 7 + 1
+        return s
+
+    cfg_zero = AccelConfig(
+        cache_dir=tmp_path / "cache_zero",
+        enable_tier1=False,
+        enable_tier2=False,
+        hot_threshold=16,
+        loop_threshold=2,
+        max_compiled_per_process=0,
+    )
+    with zigaccel.AcceleratorRuntime(cfg_zero) as rt2:
+        for _ in range(5):
+            assert another_loop(100) == sum(i * 7 + 1 for i in range(100))
+        recs = [f for f in rt2.stats()["tier3"]["functions"] if f["qualname"].endswith("another_loop")]
+        assert recs and "[budget_exhausted]" in recs[0]["reason"]
+
+
+def test_tier2_isolation_does_not_import_tier1():
+    """Installing Tier 2 alone must NOT import zigaccel.tier1.registry or builtin_kernels."""
+    import subprocess
+    code = (
+        "import sys, zigaccel\n"
+        "with zigaccel.install(enable_tier1=False, enable_tier2=True, enable_tier3=False):\n"
+        "    assert 'zigaccel.tier1.registry' not in sys.modules\n"
+        "    assert 'zigaccel.tier1.builtin_kernels' not in sys.modules\n"
+        "    assert 'dataclasses' not in sys.modules\n"
+        "    assert 'pathlib' not in sys.modules\n"
+        "print('ISOLATION_OK')\n"
+    )
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert "ISOLATION_OK" in res.stdout
+
+
+
 

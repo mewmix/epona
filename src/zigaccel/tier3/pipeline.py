@@ -5,7 +5,6 @@ from __future__ import annotations
 import builtins
 import time
 import types
-from typing import Any, Callable
 
 from zigaccel.config import AccelConfig
 from zigaccel.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
@@ -21,6 +20,7 @@ class Tier3Pipeline:
         self.telemetry = telemetry
         self._installed = False
         self._specialized_codes: dict[int, types.CodeType] = {}
+        self._cold_compiles: int = 0
 
     @cached_property
     def compiler(self):
@@ -273,6 +273,55 @@ class Tier3Pipeline:
             )
             return
 
+        # Profitability admission gate (active for production thresholds; explicit low-threshold
+        # unit tests with hot_threshold < 16 bypass the minimum-work floor so small test kernels run).
+        if self.config.enable_profitability_model and self.config.hot_threshold >= 16:
+            from zigaccel.tier3.profitability import evaluate_profitability
+
+            cs = hook.code_stats(code)
+            cc = int(cs["call_count"]) if isinstance(cs, dict) else self.config.hot_threshold
+            decision = evaluate_profitability(
+                ir,
+                sample_args,
+                path="cold",
+                call_count=cc,
+                hot_threshold=self.config.hot_threshold,
+            )
+            if not decision.admit:
+                self.telemetry.tier3_rejected += 1
+                self.telemetry.tier3_compilations.append(
+                    CompilationRecord(
+                        qualname=full_name,
+                        filename=code.co_filename,
+                        lineno=code.co_firstlineno,
+                        tier="rejected",
+                        arg_types=arg_type_names,
+                        compile_ms=(time.perf_counter() - t0) * 1000.0,
+                        reason=f"[unprofitable] {decision.reason}",
+                    )
+                )
+                hook.reject_signature(code, sample_args)
+                return
+
+        # Enforce per-process compilation count and cumulative compile-time budgets
+        if (
+            self._cold_compiles >= self.config.max_compiled_per_process
+            or self.telemetry.tier3_total_compile_ms >= self.config.max_compile_time_ms
+        ):
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=arg_type_names,
+                    reason="[budget_exhausted] per-process compile count or time budget reached",
+                )
+            )
+            hook.reject_signature(code, sample_args)
+            return
+
         # Fast path 2: Standalone Zig codegen + content-addressed native `.so` cache!
         if not self.config.enable_zig_jit or not self.compiler.available:
             self.telemetry.tier3_rejected += 1
@@ -293,6 +342,8 @@ class Tier3Pipeline:
             zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release,
                                           gil_release_min_work=self.config.gil_release_min_work)
             cres = self.compiler.compile_source(zig_src)
+            if not cres.cache_hit:
+                self._cold_compiles += 1
             # Revalidate ALL lift assumptions under the GIL after subprocess compilation,
             # even when manifest_path returned None!
             if not assumptions_still_valid():

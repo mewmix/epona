@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
 from zigaccel.tier1.registry import KernelRegistry, KernelSpec
 

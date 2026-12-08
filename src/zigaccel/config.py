@@ -1,71 +1,140 @@
-"""Runtime configuration for zigaccel."""
+"""Runtime configuration for zigaccel (zero-dataclasses, lazy pathlib for fast cold startup)."""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
-from pathlib import Path
+
+_DEFAULT_EXCLUDED_MODULE_PREFIXES: tuple[str, ...] = (
+    "zigaccel",
+    "importlib",
+    "_frozen_importlib",
+    "pkgutil",
+    "inspect",
+    "dis",
+    "ast",
+    "tokenize",
+    "typing",
+    "abc",
+    "re",
+    "warnings",
+    "logging",
+    "unittest",
+    "pytest",
+    "_pytest",
+    "pluggy",
+    "hypothesis",
+    "pydantic._internal",
+)
+
+
+def _default_cache_dir_str() -> str:
+    env = os.environ.get("ZIGACCEL_CACHE_DIR")
+    if env:
+        return env
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    base = xdg if xdg else os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "zigaccel")
 
 
 def default_cache_dir() -> Path:
-    env = os.environ.get("ZIGACCEL_CACHE_DIR")
-    if env:
-        return Path(env)
-    xdg = os.environ.get("XDG_CACHE_HOME")
-    base = Path(xdg) if xdg else Path.home() / ".cache"
-    return base / "zigaccel"
+    from pathlib import Path
+
+    return Path(_default_cache_dir_str())
 
 
-@dataclass
 class AccelConfig:
-    """Controls all three execution tiers, caches, and guard/telemetry behavior."""
+    """Controls all three execution tiers, caches, profitability gating, and guard/telemetry behavior."""
 
-    enable_tier1: bool = True
-    enable_tier2: bool = True
-    enable_tier3: bool = True
-    # Empirically, Rust pydantic_core outperforms abi3 single-item BaseModel construction on trivial
-    # models without Python validators; keep opt-in while jsonschema/batch/fused schemas run by default.
-    enable_pydantic_override: bool = False
-
-    # Tier 3 hot-path trigger thresholds
-    hot_threshold: int = 16
-    loop_threshold: int = 2
-
-    # Compile & cache budgets (bounded resource consumption)
-    cache_dir: Path = field(default_factory=default_cache_dir)
-    max_cache_entries: int = 256
-    max_compiled_per_process: int = 128
-    enable_disk_cache: bool = True
-    enable_zig_jit: bool = True
-    enable_gil_release: bool = True
-    gil_release_min_work: int = 2048
-
-    # Telemetry & diagnostics (0=off, 1=counters, 2=sampled_timing, 3=detailed_timing)
-    measure_native_time: bool = False
-    telemetry_level: int = 1
-    profile_only: bool = False
-    strict_verify: bool = False
-    verbose: bool = False
-
-    # Modules excluded from automatic Tier 3 compilation (never accelerate ourselves or stdlib internals)
-    excluded_module_prefixes: tuple[str, ...] = (
-        "zigaccel",
-        "importlib",
-        "_frozen_importlib",
-        "pkgutil",
-        "inspect",
-        "dis",
-        "ast",
-        "tokenize",
-        "typing",
-        "abc",
-        "re",
-        "warnings",
-        "logging",
-        "unittest",
-        "pytest",
-        "_pytest",
-        "pluggy",
-        "hypothesis",
-        "pydantic._internal",
+    __slots__ = (
+        "enable_tier1",
+        "enable_tier2",
+        "enable_tier3",
+        "enable_pydantic_override",
+        "hot_threshold",
+        "loop_threshold",
+        "_cache_dir",
+        "max_cache_entries",
+        "max_compiled_per_process",
+        "max_compile_time_ms",
+        "enable_profitability_model",
+        "enable_disk_cache",
+        "enable_zig_jit",
+        "enable_gil_release",
+        "gil_release_min_work",
+        "measure_native_time",
+        "telemetry_level",
+        "profile_only",
+        "strict_verify",
+        "verbose",
+        "excluded_module_prefixes",
     )
+
+    def __init__(
+        self,
+        *,
+        enable_tier1: bool = True,
+        enable_tier2: bool = True,
+        enable_tier3: bool = True,
+        enable_pydantic_override: bool = False,
+        hot_threshold: int = 16,
+        loop_threshold: int = 2,
+        cache_dir: Any = None,
+        max_cache_entries: int = 256,
+        max_compiled_per_process: int = 128,
+        max_compile_time_ms: float = 15_000.0,
+        enable_profitability_model: bool = True,
+        enable_disk_cache: bool = True,
+        enable_zig_jit: bool = True,
+        enable_gil_release: bool = True,
+        gil_release_min_work: int = 2048,
+        measure_native_time: bool = False,
+        telemetry_level: int = 1,
+        profile_only: bool = False,
+        strict_verify: bool = False,
+        verbose: bool = False,
+        excluded_module_prefixes: tuple[str, ...] = _DEFAULT_EXCLUDED_MODULE_PREFIXES,
+    ) -> None:
+        self.enable_tier1 = enable_tier1
+        self.enable_tier2 = enable_tier2
+        self.enable_tier3 = enable_tier3
+        # Empirically, Rust pydantic_core outperforms abi3 single-item BaseModel construction on trivial
+        # models without Python validators; keep opt-in while jsonschema/batch/fused schemas run by default.
+        self.enable_pydantic_override = enable_pydantic_override
+        self.hot_threshold = hot_threshold
+        self.loop_threshold = loop_threshold
+        self._cache_dir = cache_dir
+        self.max_cache_entries = max_cache_entries
+        self.max_compiled_per_process = max_compiled_per_process
+        self.max_compile_time_ms = max_compile_time_ms
+        self.enable_profitability_model = enable_profitability_model
+        self.enable_disk_cache = enable_disk_cache
+        self.enable_zig_jit = enable_zig_jit
+        self.enable_gil_release = enable_gil_release
+        self.gil_release_min_work = gil_release_min_work
+        self.measure_native_time = measure_native_time
+        self.telemetry_level = telemetry_level
+        self.profile_only = profile_only
+        self.strict_verify = strict_verify
+        self.verbose = verbose
+        self.excluded_module_prefixes = excluded_module_prefixes
+
+    @property
+    def cache_dir(self) -> Path:
+        from pathlib import Path
+
+        if self._cache_dir is None:
+            self._cache_dir = Path(_default_cache_dir_str())
+        elif not isinstance(self._cache_dir, Path):
+            self._cache_dir = Path(self._cache_dir)
+        return self._cache_dir
+
+    @cache_dir.setter
+    def cache_dir(self, value: Any) -> None:
+        self._cache_dir = value
+
+    def __repr__(self) -> str:
+        return (
+            f"AccelConfig(enable_tier1={self.enable_tier1!r}, enable_tier2={self.enable_tier2!r}, "
+            f"enable_tier3={self.enable_tier3!r}, hot_threshold={self.hot_threshold!r}, "
+            f"loop_threshold={self.loop_threshold!r})"
+        )
