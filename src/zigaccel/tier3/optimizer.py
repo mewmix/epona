@@ -182,15 +182,31 @@ def dead_code_eliminate(ir: IRFunction) -> bool:
     return removed
 
 
+def _stream_sequence_inputs(ir):
+    boxed_sequences = {TypeKind.LIST_I64, TypeKind.LIST_F64, TypeKind.TUPLE_I64, TypeKind.TUPLE_F64}
+    if not any(p.ty in boxed_sequences for p in ir.params) or ir.is_recursive:
+        return False
+    if any(s.is_fresh_list for s in ir.slots.values()) or ir.return_type in boxed_sequences:
+        return False
+    ops = [ins.op for block in ir.blocks.values() for ins in block.insts]
+    # A single iterator region can consume each input element once under the GIL.
+    # Indexed multi-pass kernels keep their dense native buffers.
+    return (ops.count("seq_has_next") == 1 and len(ops) <= 64
+            and not any(op.startswith(("seq_get_", "seq_sum_", "range_init")) for op in ops))
+
+
 def optimize_ir(ir: IRFunction) -> IRFunction:
     """Run all Tier 3 IR optimization & fusion passes."""
     fuse_list_sum_comprehensions(ir)
     constant_fold(ir)
     dead_code_eliminate(ir)
 
+    ir.stream_inputs = _stream_sequence_inputs(ir)
+    if ir.stream_inputs:
+        ir.optimizations_applied.append("stream:boxed_sequence")
     if ir.inlined_calls:
         ir.optimizations_applied.append(f"inline:scalar_leaf:{ir.inlined_calls}")
-    ir.can_release_gil = (ir.has_loop or ir.is_recursive) and not ir.dependencies and all(
+    ir.can_release_gil = (ir.has_loop or ir.is_recursive) and not ir.dependencies and not ir.stream_inputs and all(
         p.ty != TypeKind.BYTEARRAY for p in ir.params
     )
     if ir.can_release_gil:

@@ -22,6 +22,7 @@ pub const PyObject = extern struct {
     ob_type: *anyopaque,
 };
 pub const Obj = ?*PyObject;
+const SeqView = struct { obj: *PyObject, len: usize };
 
 extern var PyLong_Type: u8;
 extern var PyFloat_Type: u8;
@@ -147,7 +148,12 @@ inline fn pyIndex(idx: i64, len_u: usize) ?usize {
 """
 
 
-def _zig_ty(ty: TypeKind) -> str:
+_BOXED_SEQUENCES = {TypeKind.LIST_I64, TypeKind.LIST_F64, TypeKind.TUPLE_I64, TypeKind.TUPLE_F64}
+
+
+def _zig_ty(ty: TypeKind, stream=False) -> str:
+    if stream and ty in _BOXED_SEQUENCES:
+        return "SeqView"
     return {
         TypeKind.I64: "i64",
         TypeKind.F64: "f64",
@@ -163,7 +169,9 @@ def _zig_ty(ty: TypeKind) -> str:
     }[ty]
 
 
-def _zig_default(ty: TypeKind) -> str:
+def _zig_default(ty: TypeKind, stream=False) -> str:
+    if stream and ty in _BOXED_SEQUENCES:
+        return "undefined"
     return {
         TypeKind.I64: "0",
         TypeKind.F64: "0.0",
@@ -179,7 +187,7 @@ def _zig_default(ty: TypeKind) -> str:
     }[ty]
 
 
-def _emit_body_switch(ir: IRFunction, lines: list[str], *, indent: str, is_recursive_inner: bool) -> None:
+def _emit_body_switch(ir: IRFunction, lines: list[str], *, indent: str, is_recursive_inner: bool, stream: bool = False) -> None:
     ind = indent + "    "
     ind2 = indent + "        "
     lines.append(f"{indent}sw: switch (@as(u32, {ir.entry_block})) {{")
@@ -362,30 +370,22 @@ def _emit_body_switch(ir: IRFunction, lines: list[str], *, indent: str, is_recur
             idx_s, fl_sid = a
             cond_r = inst.attrs["cond_reg"]
             lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = fl_{fl_sid}.items[@intCast(s_{idx_s})]; s_{idx_s} += 1; }}")
-        elif op == "seq_next":
+        elif op in ("seq_next", "zip_next_0", "zip_next_1"):
             idx_s, src_r = a
             cond_r = inst.attrs["cond_reg"]
             src_ty = inst.attrs["src_ty"]
-            if src_ty in (TypeKind.BYTES, TypeKind.BYTEARRAY, TypeKind.STR):
-                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = @intCast(r_{src_r}[@intCast(s_{idx_s})]); s_{idx_s} += 1; }}")
-            else:
-                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = r_{src_r}[@intCast(s_{idx_s})]; s_{idx_s} += 1; }}")
-        elif op == "zip_next_0":
-            idx_s, src_r = a
-            cond_r = inst.attrs["cond_reg"]
-            src_ty = inst.attrs["src_ty"]
-            if src_ty in (TypeKind.BYTES, TypeKind.BYTEARRAY, TypeKind.STR):
-                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = @intCast(r_{src_r}[@intCast(s_{idx_s})]); }}")
-            else:
-                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = r_{src_r}[@intCast(s_{idx_s})]; }}")
-        elif op == "zip_next_1":
-            idx_s, src_r = a
-            cond_r = inst.attrs["cond_reg"]
-            src_ty = inst.attrs["src_ty"]
-            if src_ty in (TypeKind.BYTES, TypeKind.BYTEARRAY, TypeKind.STR):
-                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = @intCast(r_{src_r}[@intCast(s_{idx_s})]); s_{idx_s} += 1; }}")
-            else:
-                lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = r_{src_r}[@intCast(s_{idx_s})]; s_{idx_s} += 1; }}")
+            index = f"@intCast(s_{idx_s})"
+            value = f"r_{src_r}[{index}]"
+            if stream and src_ty in _BOXED_SEQUENCES:
+                get = "PyList_GetItem" if src_ty in (TypeKind.LIST_I64, TypeKind.LIST_F64) else "PyTuple_GetItem"
+                unbox = "unboxI64" if src_ty.element_type == TypeKind.I64 else "unboxF64"
+                value = (f"{unbox}({get}(r_{src_r}.obj, {index}) orelse "
+                         "{ PyErr_Clear(); deopt.* = true; break :sw; }) "
+                         "orelse { deopt.* = true; break :sw; }")
+            elif src_ty in (TypeKind.BYTES, TypeKind.BYTEARRAY, TypeKind.STR):
+                value = f"@intCast({value})"
+            advance = "" if op == "zip_next_0" else f" s_{idx_s} += 1;"
+            lines.append(f"{ind2}if (r_{cond_r}) {{ r_{d} = {value};{advance} }}")
         elif op == "enum_next_cnt":
             cnt_s = a[0]
             cond_r = inst.attrs["cond_reg"]
@@ -448,7 +448,8 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
     lines: list[str] = [_PREAMBLE]
     lines.append(f"// Specialized Tier 3 Zig kernel for {ir.qualname}")
 
-    needs_alloc = any(
+    stream = ir.stream_inputs
+    needs_alloc = not stream and any(
         p.ty in (TypeKind.LIST_I64, TypeKind.LIST_F64, TypeKind.TUPLE_I64, TypeKind.TUPLE_F64)
         for p in ir.params
     ) or any(slot.is_fresh_list for slot in ir.slots.values())
@@ -525,6 +526,10 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
             unbox_fn = "unboxI64" if is_i64 else "unboxF64"
             lines.append(f"    if (!isExact(args[{i}], &{tp_sym})) {{ guard_failed.* = 1; return null; }}")
             lines.append(f"    const n_{sid}: usize = @intCast({sz_fn}(args[{i}]));")
+            if stream:
+                lines.append(f"    var s_{sid} = SeqView{{ .obj = args[{i}], .len = n_{sid} }};")
+                lines.append(f"    _ = &s_{sid};")
+                continue
             lines.append(f"    var stk_{sid}: [512]{elem_z} = undefined;")
             lines.append(f"    var heap_{sid}: ?[]{elem_z} = null;")
             lines.append(f"    const buf_{sid}: []{elem_z} = if (n_{sid} <= 512) stk_{sid}[0..n_{sid}] else blk_{sid}: {{")
@@ -544,7 +549,7 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
     work = [f"s_{p.slot_id}.len" for p in ir.params if p.ty.is_sequence]
     if not work:
         work = [f"s_{p.slot_id}" for p in ir.params if p.ty == TypeKind.I64]
-    do_gil = enable_gil_release and ir.can_release_gil and bool(work)
+    do_gil = enable_gil_release and ir.can_release_gil and bool(work) and not stream
     if do_gil:
         threshold = max(0, gil_release_min_work)
         release_if = " or ".join(f"{size} >= {threshold}" for size in work)
@@ -568,11 +573,11 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
                 lines.append(f"    var fl_{sid} = std.ArrayListUnmanaged({elem_z}){{}};")
                 lines.append(f"    defer fl_{sid}.deinit(alloc);")
             else:
-                lines.append(f"    var s_{sid}: {_zig_ty(slot.ty)} = {_zig_default(slot.ty)}; _ = &s_{sid};")
+                lines.append(f"    var s_{sid}: {_zig_ty(slot.ty, stream)} = {_zig_default(slot.ty, stream)}; _ = &s_{sid};")
         for r, rty in sorted(ir.reg_types.items()):
             if rty in (TypeKind.UNKNOWN, TypeKind.NONE):
                 continue
-            lines.append(f"    var r_{r}: {_zig_ty(rty)} = {_zig_default(rty)}; _ = &r_{r};")
+            lines.append(f"    var r_{r}: {_zig_ty(rty, stream)} = {_zig_default(rty, stream)}; _ = &r_{r};")
 
         if ir.return_tuple_types:
             for ti, tty in enumerate(ir.return_tuple_types):
@@ -585,7 +590,7 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
 
         if do_gil:
             lines.append(f"    const gil_state = if ({release_if}) PyEval_SaveThread() else null;")
-        _emit_body_switch(ir, lines, indent="    ", is_recursive_inner=False)
+        _emit_body_switch(ir, lines, indent="    ", is_recursive_inner=False, stream=stream)
         if do_gil:
             lines.append("    if (gil_state) |state| PyEval_RestoreThread(state);")
 

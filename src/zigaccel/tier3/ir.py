@@ -63,6 +63,7 @@ class IRFunction:
     watched_globals: set[str] = field(default_factory=set)
     # Captured during lifting, before compilation can release the GIL.
     dependencies: list[tuple[Any, str | None, Any]] = field(default_factory=list)
+    stream_inputs: bool = False
     inlined_calls: int = 0
     uses_builtins: bool = False
     has_loop: bool = False

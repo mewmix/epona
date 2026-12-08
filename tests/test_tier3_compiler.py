@@ -116,3 +116,20 @@ def test_tier3_analyze_diagnostics():
     rep_bad = zigaccel.analyze(bad_fn, {"a": 1})
     assert rep_bad["eligible"] is False
     assert "reason" in rep_bad
+
+
+@pytest.mark.parametrize("container", [list, tuple])
+def test_streaming_early_exit_and_element_guard(container):
+    def first_negative(values):
+        for x in values:
+            if x < 0.:
+                return x
+        return 0.
+
+    # The unused tail must not force guard failure or eager conversion.
+    xs = container([-1.] + [2.] * 30 + [object()])
+    with zigaccel.install(loop_threshold=1):
+        assert first_negative(xs) == -1.
+        assert zigaccel.hook.code_stats(first_negative.__code__)["hits"] > 0
+        with pytest.raises(TypeError):
+            first_negative(container([1.] * 30 + [object()]))
