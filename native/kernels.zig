@@ -33,6 +33,7 @@ pub extern fn za_tuple_set_steal(tup: Object, idx: py.Py_ssize_t, item: Object) 
 pub extern fn za_dict_get_borrowed(dict: Object, key: Object) Object;
 pub extern fn za_long_from_limbs(module: Object, limbs: [*]const u64, count: usize) Object;
 pub extern fn za_get_readonly_buffer(obj: Object, out_ptr: *[*]const u8, out_len: *usize, out_view: *py.Py_buffer) c_int;
+pub extern fn za_get_f64_contiguous_buffer(obj: Object, out_ptr: *[*]const u8, out_len: *usize, out_view: *py.Py_buffer) c_int;
 pub extern fn za_release_buffer(view: *py.Py_buffer) void;
 
 pub fn valueError(msg: [:0]const u8) Object {
@@ -207,8 +208,8 @@ export fn za_try_xor_bytes(module: Object, data_obj: Object, key_obj: Object) Ob
     if (result == null) return null;
     const out_ptr = py.PyBytes_AsString(result);
 
-    // Release GIL for large buffers!
-    if (dlen >= 16384) {
+    // Release GIL only when both buffers are provably immutable exact bytes!
+    if (dlen >= 16384 and za_is_bytes_exact(data_obj) != 0 and za_is_bytes_exact(key_obj) != 0) {
         const save = py.PyEval_SaveThread();
         simd.xorRepeating(dptr[0..dlen], kptr[0..klen], out_ptr[0..dlen]);
         py.PyEval_RestoreThread(save);
@@ -229,7 +230,7 @@ export fn za_try_byte_freq(module: Object, data_obj: Object) Object {
     defer za_release_buffer(&dview);
 
     var counts: [256]u64 = undefined;
-    if (dlen >= 16384) {
+    if (dlen >= 16384 and za_is_bytes_exact(data_obj) != 0) {
         const save = py.PyEval_SaveThread();
         simd.byteFrequency(dptr[0..dlen], &counts);
         py.PyEval_RestoreThread(save);
@@ -480,12 +481,12 @@ export fn za_try_mean_var_f64(module: Object, list_obj: Object, ddof: c_int) Obj
     return tup;
 }
 
-/// Zero-copy buffer f64 dot product (works on array('d'), memoryview, numpy f64 arrays).
+/// Zero-copy buffer f64 dot product (strictly validated 1D C-contiguous native f64 buffers).
 export fn za_try_buffer_dot_f64(module: Object, a_obj: Object, b_obj: Object) Object {
     var aptr: [*]const u8 = undefined;
     var alen: usize = 0;
     var aview: py.Py_buffer = undefined;
-    if (za_get_readonly_buffer(a_obj, &aptr, &alen, &aview) != 0) {
+    if (za_get_f64_contiguous_buffer(a_obj, &aptr, &alen, &aview) != 0) {
         py.PyErr_Clear();
         return za_return_fallback(module);
     }
@@ -494,7 +495,7 @@ export fn za_try_buffer_dot_f64(module: Object, a_obj: Object, b_obj: Object) Ob
     var bptr: [*]const u8 = undefined;
     var blen: usize = 0;
     var bview: py.Py_buffer = undefined;
-    if (za_get_readonly_buffer(b_obj, &bptr, &blen, &bview) != 0) {
+    if (za_get_f64_contiguous_buffer(b_obj, &bptr, &blen, &bview) != 0) {
         py.PyErr_Clear();
         return za_return_fallback(module);
     }
@@ -506,14 +507,8 @@ export fn za_try_buffer_dot_f64(module: Object, a_obj: Object, b_obj: Object) Ob
     const n = alen / 8;
     const xs: [*]const f64 = @ptrCast(@alignCast(aptr));
     const ys: [*]const f64 = @ptrCast(@alignCast(bptr));
-    var acc: f64 = 0.0;
-    if (n >= 4096) {
-        const save = py.PyEval_SaveThread();
-        acc = simd.dotF64Exact(xs[0..n], ys[0..n]);
-        py.PyEval_RestoreThread(save);
-    } else {
-        acc = simd.dotF64Exact(xs[0..n], ys[0..n]);
-    }
+    // Keep GIL held: read-only buffer views (array('d'), memoryview, numpy) may alias mutable backing storage.
+    const acc: f64 = simd.dotF64Exact(xs[0..n], ys[0..n]);
     return py.PyFloat_FromDouble(acc);
 }
 
@@ -543,6 +538,13 @@ export fn za_try_parallel_unhex_batch(module: Object, list_obj: Object, num_thre
     defer alloc.free(ins);
     const outs = alloc.alloc(OutBuf, n) catch return py.PyErr_NoMemory();
     defer alloc.free(outs);
+    // Retain strong references to every immutable str owner until worker completion and GIL re-acquire!
+    const owners = alloc.alloc(Object, n) catch return py.PyErr_NoMemory();
+    var owned_count: usize = 0;
+    defer {
+        for (owners[0..owned_count]) |o| py.Py_DecRef(o);
+        alloc.free(owners);
+    }
 
     const out_list = py.PyList_New(@intCast(n));
     if (out_list == null) return null;
@@ -553,6 +555,8 @@ export fn za_try_parallel_unhex_batch(module: Object, list_obj: Object, num_thre
             py.Py_DecRef(out_list);
             return za_return_fallback(module);
         }
+        owners[owned_count] = za_inc_ref(item);
+        owned_count += 1;
         var sz: py.Py_ssize_t = 0;
         const ptr = py.PyUnicode_AsUTF8AndSize(item, &sz);
         if (ptr == null) {

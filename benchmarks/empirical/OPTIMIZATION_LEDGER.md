@@ -121,3 +121,26 @@ Unavailable hardware counters or environment constraints are documented explicit
 - **Status**: **Accepted** (P0 semantic correctness fix).
 - **Next Action**: Pass 1.2 — P0 2.2 (borrowed pointers across GIL release & buffer contract) and P0 2.3 (descriptor bounds/overflow/cycle validation).
 
+---
+
+## Pass 1.2 — P0 2.2 & 2.3: GIL/Buffer Ownership Safety & Descriptor Bounds/Cycle Validation
+
+- **Parent Commit**: `ff32cab75fc8078ade28fa77411f7869f4e146c1`
+- **Hypotheses / Defects Reproduced**:
+  - **2.2a (`za_try_buffer_dot_f64`)**: `PyBUF_SIMPLE` accepted `array('q')` (int64), `array('f')` (float32), raw `bytes`, strided slices, 2D arrays, and big-endian floats (reproduced: returned `0.0` on `array('q', [1,2,3,4])`), and released GIL over mutable buffer backing storage.
+  - **2.2b (`za_try_parallel_unhex_batch`, `za_try_xor_bytes`, `za_try_byte_freq`)**: `za_try_parallel_unhex_batch` borrowed `PyUnicodeObject` UTF-8 pointers from a mutable input `list` without retaining strong references across `PyEval_SaveThread()`; `za_try_xor_bytes`/`za_try_byte_freq` released GIL on mutable `bytearray`/buffer views.
+  - **2.3 (`py_compile_schema`, `py_compile_binary_schema`, `scanBinOffsets`)**: Accepted empty/OOB `root_idx`, OOB/`u32`-overflowing child & field slices, OOB `children[]` / `fields[].node_idx`, `u32`/`u16` narrowing truncations, invalid flags, cyclic graphs, and >32 depth descriptors before unchecked `ReleaseFast` Zig traversal.
+- **Affected Subsystem**: `native/module_core.c`, `native/kernels.zig`, `native/schema_engine.zig`, `tests/test_p0_safety.py`
+- **Fixes**:
+  - Added strict `za_get_f64_contiguous_buffer` (`PyBUF_FORMAT | PyBUF_STRIDES | PyBUF_C_CONTIGUOUS`, `ndim==1`, `itemsize==8`, native double format, contiguous stride) and kept GIL held in `za_try_buffer_dot_f64`.
+  - Retained strong references (`owners[]`) to every exact `str` owner in `za_try_parallel_unhex_batch` until after `pool.waitAndWork` and `PyEval_RestoreThread`.
+  - Gated GIL release in `za_try_xor_bytes` and `za_try_byte_freq` strictly on provably immutable exact `bytes` (`za_is_bytes_exact`).
+  - Added full bounds, overflow, flag, exact-`str`, narrowing, O(V+E) DAG cycle, and `MAX_SCHEMA_DEPTH` validation to `py_compile_schema` and `py_compile_binary_schema`, plus overflow-safe remaining-length checks and `u32` range guard in `scanBinOffsets`.
+- **Correctness Verification**:
+  - Reproducing tests in `tests/test_p0_safety.py` (buffer contract, concurrent `list.clear()` stress subprocess, 18 malformed schema + 3 binary descriptor fuzz cases): **5/5 passed**.
+  - **ASan + UBSan + Zig `ReleaseSafe`** (`gcc -fsanitize=address,undefined` + `zig build-obj -O ReleaseSafe`): **`ASAN_UBSAN_RELEASESAFE_OK`** (zero sanitizer or safety-check errors under concurrent clear stress and malformed descriptors).
+  - `zig test native/core_simd.zig`: **1/1 passed**; full `pytest`: **42 passed**.
+- **Status**: **Accepted** (P0 memory safety fix).
+- **Next Action**: Pass 1.3 — P0 2.4 (cache & dependency soundness + `PyDict_EVENT_CLONE`) and P0 2.5 (frame lifecycle, direct API limits, `NULL` locals, reentrant destructors, third-party PEP 523 hooks, subinterpreter/free-threaded guards, runtime generations).
+
+

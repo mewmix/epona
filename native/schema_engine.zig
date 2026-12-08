@@ -668,49 +668,50 @@ pub fn scanBinOffsets(
     lengths: []u32,
     exact_len: bool,
 ) bool {
+    if (data.len > std.math.maxInt(u32)) return false;
     var pos: usize = 0;
     for (fields, 0..) |f, idx| {
         const start = pos;
         const kind: BinKind = @enumFromInt(f.kind);
         switch (kind) {
             .u8_, .i8_, .bool_u8 => {
-                if (pos + 1 > data.len) return false;
+                if (1 > data.len - pos) return false;
                 if (kind == .bool_u8 and data[pos] > 1) return false;
                 pos += 1;
             },
             .u16_be, .u16_le, .i16_be, .i16_le => {
-                if (pos + 2 > data.len) return false;
+                if (2 > data.len - pos) return false;
                 pos += 2;
             },
             .u32_be, .u32_le, .i32_be, .i32_le, .f32_be, .f32_le => {
-                if (pos + 4 > data.len) return false;
+                if (4 > data.len - pos) return false;
                 pos += 4;
             },
             .u64_be, .u64_le, .i64_be, .i64_le, .f64_be, .f64_le => {
-                if (pos + 8 > data.len) return false;
+                if (8 > data.len - pos) return false;
                 pos += 8;
             },
             .u256_be => {
-                if (pos + 32 > data.len) return false;
+                if (32 > data.len - pos) return false;
                 pos += 32;
             },
             .fixed_bytes => {
                 const n: usize = @intCast(f.param);
-                if (pos + n > data.len) return false;
+                if (n > data.len - pos) return false;
                 pos += n;
             },
             .len_u16_bytes, .len_u16_str => {
-                if (pos + 2 > data.len) return false;
+                if (2 > data.len - pos) return false;
                 const n: usize = std.mem.readInt(u16, data[pos..][0..2], .big);
                 pos += 2;
-                if (pos + n > data.len) return false;
+                if (n > data.len - pos) return false;
                 pos += n;
             },
             .len_u32_bytes => {
-                if (pos + 4 > data.len) return false;
+                if (4 > data.len - pos) return false;
                 const n: usize = std.mem.readInt(u32, data[pos..][0..4], .big);
                 pos += 4;
-                if (pos + n > data.len) return false;
+                if (n > data.len - pos) return false;
                 pos += n;
             },
             .varint_u64 => {

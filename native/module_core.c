@@ -193,6 +193,39 @@ void za_release_buffer(Py_buffer *view) {
     PyBuffer_Release(view);
 }
 
+int za_get_f64_contiguous_buffer(PyObject *obj, const uint8_t **out_ptr, size_t *out_len, Py_buffer *out_view) {
+    if (PyObject_GetBuffer(obj, out_view, PyBUF_FORMAT | PyBUF_STRIDES | PyBUF_C_CONTIGUOUS) < 0) {
+        return -1;
+    }
+    int ok = 1;
+    if (out_view->ndim != 1 || out_view->itemsize != (Py_ssize_t)sizeof(double) ||
+        out_view->len < 0 || out_view->shape == NULL || out_view->strides == NULL ||
+        out_view->strides[0] != (Py_ssize_t)sizeof(double) ||
+        out_view->format == NULL) {
+        ok = 0;
+    } else if ((size_t)out_view->len != (size_t)out_view->shape[0] * sizeof(double)) {
+        ok = 0;
+    } else {
+        const char *fmt = out_view->format;
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+        const char *native_fmt = ">d";
+#else
+        const char *native_fmt = "<d";
+#endif
+        if (!(strcmp(fmt, "d") == 0 || strcmp(fmt, "=d") == 0 ||
+              strcmp(fmt, "@d") == 0 || strcmp(fmt, native_fmt) == 0)) {
+            ok = 0;
+        }
+    }
+    if (!ok) {
+        PyBuffer_Release(out_view);
+        return -1;
+    }
+    *out_ptr = (const uint8_t *)out_view->buf;
+    *out_len = (size_t)out_view->len;
+    return 0;
+}
+
 /* =========================================================================
  * External Zig symbols
  * ========================================================================= */
@@ -687,6 +720,68 @@ static PyType_Spec BinarySchema_spec = {
  * Module-level constructors & kernel entrypoints
  * ========================================================================= */
 
+#define MAX_SCHEMA_NODES 65536
+#define MAX_SCHEMA_CHILDREN 262144
+#define MAX_SCHEMA_FIELDS 65536
+#define MAX_SCHEMA_DEPTH_C 32
+#define MAX_BIN_FIELDS 4096
+
+static int validate_schema_dfs(const SchemaObject *obj, uint32_t idx, int16_t *memo, int *err_kind) {
+    if (memo[idx] == -2) {
+        *err_kind = 1; /* cycle */
+        return -1;
+    }
+    if (memo[idx] >= 0) {
+        return memo[idx];
+    }
+    memo[idx] = -2;
+    const SchemaNode *nd = &obj->nodes[idx];
+    int max_sub = 0;
+    int sub = 0;
+    switch (nd->kind) {
+        case 7:  /* list_ */
+        case 11: /* optional_ */
+            sub = validate_schema_dfs(obj, nd->child_start, memo, err_kind);
+            if (sub < 0) return -1;
+            max_sub = sub + 1;
+            break;
+        case 9: /* dict_ */
+            sub = validate_schema_dfs(obj, nd->child_start, memo, err_kind);
+            if (sub < 0) return -1;
+            if (sub + 1 > max_sub) max_sub = sub + 1;
+            sub = validate_schema_dfs(obj, nd->child_count, memo, err_kind);
+            if (sub < 0) return -1;
+            if (sub + 1 > max_sub) max_sub = sub + 1;
+            break;
+        case 8:  /* tuple_ */
+        case 12: /* union_ */
+            for (uint32_t i = 0; i < nd->child_count; i++) {
+                uint32_t cidx = obj->children[(size_t)nd->child_start + i];
+                sub = validate_schema_dfs(obj, cidx, memo, err_kind);
+                if (sub < 0) return -1;
+                if (sub + 1 > max_sub) max_sub = sub + 1;
+            }
+            break;
+        case 10: /* struct_ */
+            for (uint32_t i = 0; i < nd->child_count; i++) {
+                uint32_t fidx = obj->fields[(size_t)nd->child_start + i].node_idx;
+                sub = validate_schema_dfs(obj, fidx, memo, err_kind);
+                if (sub < 0) return -1;
+                if (sub + 1 > max_sub) max_sub = sub + 1;
+            }
+            break;
+        default:
+            max_sub = 0;
+            break;
+    }
+    if (max_sub >= MAX_SCHEMA_DEPTH_C) {
+        *err_kind = 2; /* depth */
+        return -1;
+    }
+    memo[idx] = (int16_t)max_sub;
+    return max_sub;
+}
+
 static PyObject *py_compile_schema(PyObject *module, PyObject *args) {
     PyObject *nodes_seq_in = NULL;
     PyObject *children_seq_in = NULL;
@@ -706,6 +801,18 @@ static PyObject *py_compile_schema(PyObject *module, PyObject *args) {
     Py_ssize_t nc = PySequence_Size(children_seq);
     Py_ssize_t nf = PySequence_Size(fields_seq);
 
+    if (nn <= 0 || nn > MAX_SCHEMA_NODES || nc < 0 || nc > MAX_SCHEMA_CHILDREN ||
+        nf < 0 || nf > MAX_SCHEMA_FIELDS) {
+        Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+        PyErr_SetString(PyExc_ValueError, "invalid schema arena dimensions");
+        return NULL;
+    }
+    if ((size_t)root_idx >= (size_t)nn) {
+        Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+        PyErr_SetString(PyExc_ValueError, "schema root_idx out of bounds");
+        return NULL;
+    }
+
     ModuleState *st = PyModule_GetState(module);
     SchemaObject *obj = (SchemaObject *)st->schema_alloc(st->schema_type, 0);
     if (!obj) {
@@ -718,10 +825,10 @@ static PyObject *py_compile_schema(PyObject *module, PyObject *args) {
     obj->children_count = (size_t)nc;
     obj->fields_count = (size_t)nf;
     obj->root_idx = root_idx;
-    obj->nodes = nn > 0 ? (SchemaNode *)calloc((size_t)nn, sizeof(SchemaNode)) : NULL;
+    obj->nodes = (SchemaNode *)calloc((size_t)nn, sizeof(SchemaNode));
     obj->children = nc > 0 ? (uint32_t *)calloc((size_t)nc, sizeof(uint32_t)) : NULL;
     obj->fields = nf > 0 ? (StructField *)calloc((size_t)nf, sizeof(StructField)) : NULL;
-    if ((nn > 0 && !obj->nodes) || (nc > 0 && !obj->children) || (nf > 0 && !obj->fields)) {
+    if (!obj->nodes || (nc > 0 && !obj->children) || (nf > 0 && !obj->fields)) {
         Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
         Py_DECREF(obj);
         return PyErr_NoMemory();
@@ -743,6 +850,44 @@ static PyObject *py_compile_schema(PyObject *module, PyObject *args) {
             PyErr_SetString(PyExc_ValueError, "invalid schema node kind");
             return NULL;
         }
+        int valid = 1;
+        switch (kind) {
+            case 0: /* any */
+            case 3: /* bool_ */
+            case 5: /* bytes_ */
+            case 6: /* none_ */
+                if (flags != 0 || cstart != 0 || ccount != 0) valid = 0;
+                break;
+            case 1: /* int_ */
+                if ((flags & ~3u) != 0 || cstart != 0 || ccount != 0) valid = 0;
+                break;
+            case 2: /* float_ */
+            case 4: /* str_ */
+                if ((flags & ~7u) != 0 || cstart != 0 || ccount != 0) valid = 0;
+                break;
+            case 7:  /* list_ */
+            case 11: /* optional_ */
+                if (flags != 0 || ccount != 0 || (size_t)cstart >= (size_t)nn) valid = 0;
+                break;
+            case 9: /* dict_ */
+                if (flags != 0 || (size_t)cstart >= (size_t)nn || (size_t)ccount >= (size_t)nn) valid = 0;
+                break;
+            case 8:  /* tuple_ */
+            case 12: /* union_ */
+                if (flags != 0 || (uint64_t)cstart + (uint64_t)ccount > (uint64_t)nc) valid = 0;
+                break;
+            case 10: /* struct_ */
+                if (flags > 2u || (uint64_t)cstart + (uint64_t)ccount > (uint64_t)nf) valid = 0;
+                break;
+            default:
+                valid = 0;
+                break;
+        }
+        if (!valid) {
+            Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj);
+            PyErr_SetString(PyExc_ValueError, "invalid schema node flags or child/field bounds");
+            return NULL;
+        }
         obj->nodes[i].kind = (uint8_t)kind;
         obj->nodes[i].flags = (uint32_t)flags;
         obj->nodes[i].min_i = (int64_t)min_i;
@@ -756,9 +901,14 @@ static PyObject *py_compile_schema(PyObject *module, PyObject *args) {
     for (Py_ssize_t i = 0; i < nc; i++) {
         PyObject *item = PySequence_GetItem(children_seq, i);
         if (!item) { Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj); return NULL; }
-        unsigned long v = PyLong_AsUnsignedLong(item);
+        unsigned long long v = PyLong_AsUnsignedLongLong(item);
         Py_DECREF(item);
         if (PyErr_Occurred()) { Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj); return NULL; }
+        if (v >= (unsigned long long)nn) {
+            Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj);
+            PyErr_SetString(PyExc_ValueError, "schema child node index out of bounds");
+            return NULL;
+        }
         obj->children[i] = (uint32_t)v;
     }
 
@@ -774,6 +924,18 @@ static PyObject *py_compile_schema(PyObject *module, PyObject *args) {
             Py_DECREF(obj);
             return NULL;
         }
+        if (!PyUnicode_CheckExact(name_obj)) {
+            Py_DECREF(item); Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+            Py_DECREF(obj);
+            PyErr_SetString(PyExc_TypeError, "schema field name must be exact str");
+            return NULL;
+        }
+        if ((size_t)node_idx >= (size_t)nn) {
+            Py_DECREF(item); Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
+            Py_DECREF(obj);
+            PyErr_SetString(PyExc_ValueError, "schema field node_idx out of bounds");
+            return NULL;
+        }
         Py_INCREF(name_obj);
         PyUnicode_InternInPlace(&name_obj);
         obj->fields[i].name = name_obj;
@@ -786,6 +948,24 @@ static PyObject *py_compile_schema(PyObject *module, PyObject *args) {
             obj->fields[i].default_val = NULL;
         }
         Py_DECREF(item);
+    }
+
+    /* Validate DAG acyclicity and depth bound from root before publishing arena */
+    int16_t *memo = (int16_t *)malloc((size_t)nn * sizeof(int16_t));
+    if (!memo) {
+        Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj);
+        return PyErr_NoMemory();
+    }
+    for (Py_ssize_t i = 0; i < nn; i++) memo[i] = -1;
+    int err_kind = 0;
+    int depth_res = validate_schema_dfs(obj, root_idx, memo, &err_kind);
+    free(memo);
+    if (depth_res < 0) {
+        Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq); Py_DECREF(obj);
+        PyErr_SetString(PyExc_ValueError,
+                        err_kind == 1 ? "cyclic schema descriptor is not supported"
+                                      : "schema descriptor exceeds maximum depth");
+        return NULL;
     }
 
     Py_DECREF(nodes_seq); Py_DECREF(children_seq); Py_DECREF(fields_seq);
@@ -804,6 +984,11 @@ static PyObject *py_compile_binary_schema(PyObject *module, PyObject *args) {
     if (n != PySequence_Size(names)) {
         Py_DECREF(specs); Py_DECREF(names);
         PyErr_SetString(PyExc_ValueError, "field_specs and field_names length mismatch");
+        return NULL;
+    }
+    if (n < 0 || n > MAX_BIN_FIELDS) {
+        Py_DECREF(specs); Py_DECREF(names);
+        PyErr_SetString(PyExc_ValueError, "binary schema exceeds maximum field count");
         return NULL;
     }
 
@@ -834,13 +1019,18 @@ static PyObject *py_compile_binary_schema(PyObject *module, PyObject *args) {
             PyErr_SetString(PyExc_ValueError, "invalid binary field kind");
             return NULL;
         }
+        if (param > UINT16_MAX || (kind != 19 && param != 0)) {
+            Py_DECREF(specs); Py_DECREF(names); Py_DECREF(obj);
+            PyErr_SetString(PyExc_ValueError, "invalid binary field param");
+            return NULL;
+        }
         obj->fields[i].kind = (uint8_t)kind;
         obj->fields[i].param = (uint16_t)param;
 
         PyObject *nm = PySequence_GetItem(names, i);
-        if (!nm || !PyUnicode_Check(nm)) {
+        if (!nm || !PyUnicode_CheckExact(nm)) {
             Py_XDECREF(nm); Py_DECREF(specs); Py_DECREF(names); Py_DECREF(obj);
-            PyErr_SetString(PyExc_TypeError, "field names must be strings");
+            PyErr_SetString(PyExc_TypeError, "field names must be exact strings");
             return NULL;
         }
         PyUnicode_InternInPlace(&nm);
