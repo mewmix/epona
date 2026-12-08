@@ -2,8 +2,7 @@ name: Wheels and regression checks
 
 on:
   push:
-    branches: ['**']
-  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -11,9 +10,24 @@ permissions:
 
 concurrency:
   group: wheels-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: false
 
 jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: version
+        run: |
+          version="$(python ci/release_version.py --run-number "$GITHUB_RUN_NUMBER")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Build version: $version"
+
   regression:
     name: Correctness and empirical regression
     runs-on: ubuntu-24.04
@@ -28,13 +42,18 @@ jobs:
       - name: Resolve baseline
         env:
           BEFORE: ${{ github.event.before }}
-          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          if [[ -n "$BASE" ]]; then
-            baseline="$BASE"
-          elif [[ "$GITHUB_REF" == refs/heads/main && -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
-            baseline="$BEFORE"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            # Compare to the last released ancestor, not a possibly failed main build.
+            # A rerun must not use its own release as its baseline.
+            baseline="$(git describe --first-parent --tags --match 'v*.dev*' --abbrev=0 HEAD^1 2>/dev/null || true)"
+            if [[ -z "$baseline" ]]; then
+              baseline="$BEFORE"
+              if [[ -z "$baseline" || "$baseline" == 0000000000000000000000000000000000000000 ]]; then
+                baseline="$(git rev-parse HEAD^1)"
+              fi
+            fi
           else
             git fetch origin main
             baseline="$(git merge-base HEAD origin/main)"
@@ -79,6 +98,7 @@ jobs:
           if-no-files-found: warn
 
   wheels:
+    needs: metadata
     name: Wheel / ${{ matrix.os }} / ${{ matrix.arch }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -96,6 +116,14 @@ jobs:
             arch: arm64
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stamp release version into wheel source
+        env:
+          EXPECTED_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          python ci/release_version.py --run-number "$GITHUB_RUN_NUMBER" --write --expect "$EXPECTED_VERSION"
       - uses: pypa/cibuildwheel@v3.1.2
         env:
           CIBW_BUILD: cp312-*
@@ -113,8 +141,8 @@ jobs:
 
   github-release:
     name: Publish main wheels to GitHub Releases
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [regression, wheels]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [metadata, regression, wheels]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -124,22 +152,82 @@ jobs:
           pattern: wheels-*
           merge-multiple: true
           path: dist
-      - name: Publish immutable commit-specific prerelease
+      - name: Verify wheel versions and generate install instructions
+        env:
+          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          python - <<'PY'
+          import email, os, pathlib, zipfile
+          from urllib.parse import quote
+          version = os.environ["RELEASE_VERSION"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          wheels = sorted(pathlib.Path("dist").glob("*.whl"))
+          if len(wheels) != 4:
+              raise SystemExit(f"Expected four platform wheels, got {len(wheels)}")
+          targets = set()
+          lines = [f"Validated main commit: `{sha}`", f"Package version: `{version}`",
+                   "", "## Install without Zig", "",
+                   "Choose your platform's command below. Run it in the application project (CPython 3.12).",
+                   "Zig is optional for new JIT specializations, not precompiled kernels.", ""]
+          for wheel in wheels:
+              with zipfile.ZipFile(wheel) as archive:
+                  meta = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
+                  if len(meta) != 1:
+                      raise SystemExit(f"Invalid metadata: {wheel}")
+                  m = email.message_from_bytes(archive.read(meta[0]))
+              if m["Name"].lower() != "epona" or m["Version"] != version:
+                  raise SystemExit(f"Version mismatch: {wheel}")
+              parts = wheel.stem.split("-")
+              if parts[-3:-1] != ["cp312", "cp312"]:
+                  raise SystemExit(f"Unexpected interpreter/ABI: {wheel}")
+              platform = parts[-1]
+              if "manylinux" in platform and platform.endswith("x86_64"):
+                  label = "Linux x86-64"
+              elif "manylinux" in platform and platform.endswith("aarch64"):
+                  label = "Linux ARM64"
+              elif platform.startswith("macosx") and platform.endswith("x86_64"):
+                  label = "macOS Intel"
+              elif platform.startswith("macosx") and platform.endswith("arm64"):
+                  label = "macOS Apple Silicon"
+              else:
+                  raise SystemExit(f"Unexpected platform: {platform}")
+              if label in targets:
+                  raise SystemExit(f"Duplicate target: {label}")
+              targets.add(label)
+              url = f"https://github.com/{repo}/releases/download/v{version}/{quote(wheel.name)}"
+              lines.extend([f"### {label}", "", "```bash",
+                            f'uv run --python 3.12 --with "{url}" epona app.py',
+                            "```", ""])
+          lines.extend(["For persistent installation, use `uv add <wheel URL>` in a compatible project, then `uv run epona app.py`.",
+                        "", "These are development builds; all four wheel smoke tests and the regression gate passed."])
+          pathlib.Path("release-notes.md").write_text("\n".join(lines), encoding="utf-8")
+          PY
+      - name: Publish versioned main prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           set -euo pipefail
-          tag="main-$GITHUB_SHA"
+          tag="v$RELEASE_VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            remote_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')"
+            if [[ "$remote_sha" != "$GITHUB_SHA" ]]; then
+              echo "Refusing to reuse release version $tag for a different commit"
+              exit 1
+            fi
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort > existing.txt
+            for wheel in dist/*.whl; do basename "$wheel"; done | sort > expected.txt
+            diff -u expected.txt existing.txt
             echo "Release already exists: $tag"
           else
-            gh release create "$tag" dist/*.whl --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Epona main ${GITHUB_SHA:0:12}" --notes "Native CPython 3.12 wheels from validated main commit $GITHUB_SHA."
+            gh release create "$tag" dist/*.whl --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Epona $RELEASE_VERSION" --notes-file release-notes.md
           fi
 
   pypi:
     name: Publish new package version to PyPI
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PUBLISH_PYPI == 'true'
-    needs: [regression, wheels]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.PUBLISH_PYPI == 'true'
+    needs: [metadata, regression, wheels, github-release]
     runs-on: ubuntu-24.04
     environment: pypi
     permissions:
