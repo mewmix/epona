@@ -73,10 +73,6 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
-        from zigaccel.tier3.codegen import generate_zig_source
-        from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
-        from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
-        from zigaccel.tier3.optimizer import optimize_ir
         from zigaccel.tier3.types import TypeKind, observe_value_type
 
         observed = tuple(observe_value_type(a) for a in sample_args)
@@ -98,6 +94,46 @@ class Tier3Pipeline:
             return
 
         t0 = time.perf_counter()
+        guard_types = tuple(t.py_guard_type for t in observed)
+        manifest = self.compiler.manifest_path(code, arg_type_names, f_globals, f_builtins)
+        cached = self.compiler.read_manifest(manifest)
+
+        def attach(path, keys, uses_builtins, opts, hit, dependencies=()):
+            hook.attach_native(code, str(path), "zigaccel_entry", f_globals, f_builtins,
+                               arg_types=guard_types, watched_global_keys=keys,
+                               watch_builtins=uses_builtins,
+                               closure_func=funcobj if code.co_freevars else None,
+                               dependencies=tuple(dependencies))
+            self._specialized_codes[id(code)] = code
+            elapsed = (time.perf_counter() - t0) * 1000
+            self.telemetry.tier3_cache_hits += int(hit)
+            self.telemetry.tier3_cache_misses += int(not hit)
+            self.telemetry.tier3_total_compile_ms += elapsed
+            self.telemetry.tier3_compilations.append(CompilationRecord(
+                qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+                tier="tier3-zig", arg_types=arg_type_names, compile_ms=elapsed,
+                cache_hit=hit, optimizations=tuple(opts), so_path=str(path)))
+
+        if cached is not None:
+            if "rejection" in cached:
+                self.telemetry.tier3_rejected += 1
+                self.telemetry.tier3_compilations.append(CompilationRecord(
+                    qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+                    tier="rejected", arg_types=arg_type_names, cache_hit=True,
+                    compile_ms=(time.perf_counter() - t0) * 1000, reason=cached["rejection"]))
+                hook.blacklist_code(code)
+                return
+            try:
+                attach(manifest.parent / cached["artifact"], cached["keys"],
+                       cached["builtins"], cached["optimizations"], True)
+                return
+            except (KeyError, TypeError, RuntimeError, OSError):
+                pass
+
+        from zigaccel.tier3.codegen import generate_zig_source
+        from zigaccel.tier3.kernel_matcher import match_precompiled_kernel
+        from zigaccel.tier3.lifter import LiftError, lift_code_to_ir
+        from zigaccel.tier3.optimizer import optimize_ir
         try:
             ir = lift_code_to_ir(
                 code,
@@ -108,6 +144,10 @@ class Tier3Pipeline:
             )
             optimize_ir(ir)
         except LiftError as err:
+            try:
+                self.compiler.save_rejection(manifest, str(err))
+            except OSError:
+                pass
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -116,6 +156,7 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
+                    compile_ms=(time.perf_counter() - t0) * 1000,
                     reason=str(err),
                 )
             )
@@ -136,7 +177,6 @@ class Tier3Pipeline:
             hook.blacklist_code(code)
             return
 
-        py_guard_types = tuple(t.py_guard_type for t in observed)
         watched_globals = tuple(sorted(ir.watched_globals)) if ir.watched_globals else None
 
         # Fast path 1: Zero-compile-time match to precompiled `_zigaccel_core.abi3.so` kernel!
@@ -148,7 +188,7 @@ class Tier3Pipeline:
                 kfn,
                 f_globals if isinstance(f_globals, dict) else {},
                 f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
-                arg_types=py_guard_types,
+                arg_types=guard_types,
                 watched_global_keys=watched_globals,
                 watch_builtins=ir.uses_builtins,
             )
@@ -180,38 +220,15 @@ class Tier3Pipeline:
             zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release,
                                           gil_release_min_work=self.config.gil_release_min_work)
             cres = self.compiler.compile_source(zig_src)
-            hook.attach_native(
-                code,
-                str(cres.so_path),
-                "zigaccel_entry",
-                f_globals if isinstance(f_globals, dict) else {},
-                f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
-                arg_types=py_guard_types,
-                watched_global_keys=watched_globals,
-                watch_builtins=ir.uses_builtins,
-                closure_func=funcobj if code.co_freevars else None,
-                dependencies=tuple(ir.dependencies),
-            )
-            self._specialized_codes[id(code)] = code
-            if cres.cache_hit:
-                self.telemetry.tier3_cache_hits += 1
-            else:
-                self.telemetry.tier3_cache_misses += 1
-            total_ms = (time.perf_counter() - t0) * 1000.0
-            self.telemetry.tier3_total_compile_ms += total_ms
-            self.telemetry.tier3_compilations.append(
-                CompilationRecord(
-                    qualname=full_name,
-                    filename=code.co_filename,
-                    lineno=code.co_firstlineno,
-                    tier="tier3-zig",
-                    arg_types=arg_type_names,
-                    compile_ms=total_ms,
-                    cache_hit=cres.cache_hit,
-                    optimizations=tuple(ir.optimizations_applied),
-                    so_path=str(cres.so_path),
-                )
-            )
+            # A Python binding may change while the Zig subprocess runs.
+            if manifest is not None and manifest != self.compiler.manifest_path(
+                    code, arg_type_names, f_globals, f_builtins):
+                hook.blacklist_code(code)
+                return
+            attach(cres.so_path, watched_globals, ir.uses_builtins,
+                   ir.optimizations_applied, cres.cache_hit, ir.dependencies)
+            self.compiler.save_manifest(manifest, cres, watched_globals, ir.uses_builtins,
+                                        ir.optimizations_applied)
         except Exception as err:
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
@@ -221,6 +238,7 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
+                    compile_ms=(time.perf_counter() - t0) * 1000,
                     reason=f"codegen/compile error: {err}",
                 )
             )

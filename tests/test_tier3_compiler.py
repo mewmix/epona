@@ -133,3 +133,29 @@ def test_streaming_early_exit_and_element_guard(container):
         assert zigaccel.hook.code_stats(first_negative.__code__)["hits"] > 0
         with pytest.raises(TypeError):
             first_negative(container([1.] * 30 + [object()]))
+
+
+def test_early_cache_load_needs_neither_zig_nor_lifting(tmp_path, monkeypatch):
+    from zigaccel.tier3 import compiler, lifter
+
+    def triangle(n):
+        result = 0
+        for i in range(n):
+            result += i
+        return result
+
+    config = AccelConfig(cache_dir=tmp_path, loop_threshold=1)
+    with zigaccel.AcceleratorRuntime(config):
+        assert triangle(100) == 4950
+        assert zigaccel.hook.code_stats(triangle.__code__)["hits"] == 1
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("warm manifest path performed compiler work")
+
+    monkeypatch.setattr(compiler, "find_zig_executable", unexpected)
+    monkeypatch.setattr(lifter, "lift_code_to_ir", unexpected)
+    with zigaccel.AcceleratorRuntime(config) as rt:
+        assert triangle(101) == 5050
+        assert zigaccel.hook.code_stats(triangle.__code__)["hits"] == 1
+        assert any(f["qualname"].endswith("triangle") and f["cache_hit"]
+                   for f in rt.stats()["tier3"]["functions"])
