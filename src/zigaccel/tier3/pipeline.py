@@ -144,10 +144,11 @@ class Tier3Pipeline:
             )
             optimize_ir(ir)
         except LiftError as err:
-            try:
-                self.compiler.save_rejection(manifest, str(err))
-            except OSError:
-                pass
+            if getattr(err, "stable", True):
+                try:
+                    self.compiler.save_rejection(manifest, str(err))
+                except OSError:
+                    pass
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -179,9 +180,46 @@ class Tier3Pipeline:
 
         watched_globals = tuple(sorted(ir.watched_globals)) if ir.watched_globals else None
 
+        def assumptions_still_valid() -> bool:
+            for kind, owner, key, expected in ir.lift_assumptions:
+                if kind == "dict_val":
+                    if key not in owner or owner[key] is not expected:
+                        return False
+                elif kind == "dict_absent":
+                    if key in owner:
+                        return False
+                elif kind == "cell":
+                    try:
+                        if owner.cell_contents is not expected:
+                            return False
+                    except ValueError:
+                        return False
+                elif kind == "fn_code":
+                    if getattr(owner, "__code__", None) is not expected:
+                        return False
+                elif kind == "fn_globals":
+                    if getattr(owner, "__globals__", None) is not expected:
+                        return False
+            for owner, key, expected in ir.dependencies:
+                if isinstance(owner, types.FunctionType):
+                    if owner.__code__ is not expected:
+                        return False
+                elif isinstance(owner, types.CellType):
+                    try:
+                        if owner.cell_contents is not expected:
+                            return False
+                    except ValueError:
+                        return False
+                elif isinstance(owner, dict):
+                    if key not in owner or owner[key] is not expected:
+                        return False
+            return True
+
         # Fast path 1: Zero-compile-time match to precompiled `_zigaccel_core.abi3.so` kernel!
         matched = match_precompiled_kernel(ir) if not code.co_freevars else None
         if matched is not None:
+            if not assumptions_still_valid():
+                return
             kname, kfn = matched
             hook.attach_callable(
                 code,
@@ -220,15 +258,18 @@ class Tier3Pipeline:
             zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release,
                                           gil_release_min_work=self.config.gil_release_min_work)
             cres = self.compiler.compile_source(zig_src)
-            # A Python binding may change while the Zig subprocess runs.
+            # Revalidate ALL lift assumptions under the GIL after subprocess compilation,
+            # even when manifest_path returned None!
+            if not assumptions_still_valid():
+                return
             if manifest is not None and manifest != self.compiler.manifest_path(
                     code, arg_type_names, f_globals, f_builtins):
-                hook.blacklist_code(code)
                 return
             attach(cres.so_path, watched_globals, ir.uses_builtins,
                    ir.optimizations_applied, cres.cache_hit, ir.dependencies)
-            self.compiler.save_manifest(manifest, cres, watched_globals, ir.uses_builtins,
-                                        ir.optimizations_applied)
+            if not ir.dependencies:
+                self.compiler.save_manifest(manifest, cres, watched_globals, ir.uses_builtins,
+                                            ir.optimizations_applied)
         except Exception as err:
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(

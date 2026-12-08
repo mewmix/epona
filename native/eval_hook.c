@@ -42,7 +42,12 @@ typedef struct {
 
 #define MAX_CLOSURE_GUARDS 8
 
+#ifdef Py_GIL_DISABLED
+#error "_zigaccel_hook does not support free-threaded CPython builds yet"
+#endif
+
 typedef struct {
+    uint64_t generation;
     uint32_t call_count;
     uint8_t state;
     uint8_t pic_count;
@@ -74,6 +79,8 @@ typedef struct {
 static Py_ssize_t g_extra_idx = -1;
 static int g_hook_installed = 0;
 static int g_hook_enabled = 0;
+static PyInterpreterState *g_installed_interp = NULL;
+static uint64_t g_runtime_generation = 1;
 static uint32_t g_hot_threshold = 16;
 static uint32_t g_loop_threshold = 2;
 static int g_profile_only = 0;
@@ -101,7 +108,8 @@ static uint64_t g_total_invalidations = 0;
 static uint64_t g_total_compile_triggers = 0;
 
 static void close_library(PyObject *capsule) {
-    dlclose(PyCapsule_GetPointer(capsule, "zigaccel.library"));
+    void *ptr = PyCapsule_GetPointer(capsule, "zigaccel.library");
+    if (ptr) dlclose(ptr);
 }
 
 static int dependencies_valid(PyObject *dependencies) {
@@ -124,6 +132,20 @@ static void clear_entry(PicEntry *entry) {
     Py_CLEAR(entry->dependencies);
     Py_CLEAR(entry->py_callable);
     for (int j = 0; j < 8; j++) Py_CLEAR(entry->guard_types[j]);
+    entry->native_fn = NULL;
+    entry->nargs = 0;
+    entry->check_arg_types = 0;
+}
+
+static void reset_code_extra(CodeExtra *extra) {
+    for (int i = 0; i < extra->pic_count; i++) {
+        clear_entry(&extra->pic[i]);
+    }
+    uint8_t has_loop = extra->has_loop;
+    memset(extra, 0, sizeof(*extra));
+    extra->generation = g_runtime_generation;
+    extra->has_loop = has_loop;
+    extra->state = STATE_COLD;
 }
 
 static inline uint64_t now_ns(void) {
@@ -136,7 +158,7 @@ static int dict_watch_callback(PyDict_WatchEvent event, PyObject *dict, PyObject
     (void)new_value;
     if (event != PyDict_EVENT_ADDED && event != PyDict_EVENT_MODIFIED &&
         event != PyDict_EVENT_DELETED && event != PyDict_EVENT_CLEARED &&
-        event != PyDict_EVENT_DEALLOCATED) {
+        event != PyDict_EVENT_CLONED && event != PyDict_EVENT_DEALLOCATED) {
         return 0;
     }
     if (dict == g_watched_builtins_dict) {
@@ -145,8 +167,9 @@ static int dict_watch_callback(PyDict_WatchEvent event, PyObject *dict, PyObject
         return 0;
     }
     /* Fine-grained global key filtering: only invalidate when a watched global key changes
-     * (or dict is cleared/deallocated). Unrelated module-level loop variables never thrash! */
-    if (event == PyDict_EVENT_CLEARED || event == PyDict_EVENT_DEALLOCATED || key == NULL) {
+     * (or dict is cleared/cloned/deallocated). Unrelated module-level loop variables never thrash! */
+    if (event == PyDict_EVENT_CLEARED || event == PyDict_EVENT_CLONED ||
+        event == PyDict_EVENT_DEALLOCATED || key == NULL) {
         g_globals_version++;
         g_total_invalidations++;
         return 0;
@@ -181,17 +204,53 @@ static void code_extra_free(void *ptr) {
     free(ex);
 }
 
+/* Reentrant-destructor-safe frame pop: extract all owned references and pop
+ * tstate->datastack_top BEFORE running any Py_DECREF (which may invoke Python __del__). */
 static inline void clear_and_pop_frame(PyThreadState *tstate, _PyInterpreterFrame *frame) {
+    PyObject *stack_buf[24];
     int top = frame->stacktop;
+    int cap = 24;
+    PyObject **refs = stack_buf;
+    int need = (top > 0 ? top : 0) + 4;
+    if (need > cap) {
+        refs = (PyObject **)malloc((size_t)need * sizeof(PyObject *));
+        if (!refs) {
+            /* OOM fallback: pop carefully in place */
+            for (int i = 0; i < top; i++) Py_CLEAR(frame->localsplus[i]);
+            frame->stacktop = 0;
+            Py_CLEAR(frame->f_funcobj);
+            Py_CLEAR(frame->f_locals);
+            Py_CLEAR(frame->frame_obj);
+            Py_DECREF(frame->f_code);
+            tstate->datastack_top = (PyObject **)frame;
+            return;
+        }
+    }
+    int count = 0;
     for (int i = 0; i < top; i++) {
-        Py_CLEAR(frame->localsplus[i]);
+        PyObject *v = frame->localsplus[i];
+        if (v != NULL) {
+            refs[count++] = v;
+            frame->localsplus[i] = NULL;
+        }
     }
     frame->stacktop = 0;
-    Py_CLEAR(frame->f_funcobj);
-    Py_CLEAR(frame->f_locals);
-    Py_CLEAR(frame->frame_obj);
-    Py_DECREF(frame->f_code);
+    if (frame->f_funcobj) { refs[count++] = frame->f_funcobj; frame->f_funcobj = NULL; }
+    if (frame->f_locals)  { refs[count++] = frame->f_locals;  frame->f_locals = NULL; }
+    if (frame->frame_obj) { refs[count++] = (PyObject *)frame->frame_obj; frame->frame_obj = NULL; }
+    PyObject *fcode = (PyObject *)frame->f_code;
+    frame->f_code = NULL;
+    if (fcode) refs[count++] = fcode;
+
+    /* Pop interpreter datastack BEFORE any destructor can push new frames! */
     tstate->datastack_top = (PyObject **)frame;
+
+    for (int i = 0; i < count; i++) {
+        Py_DECREF(refs[i]);
+    }
+    if (refs != stack_buf) {
+        free(refs);
+    }
 }
 
 static inline int can_pop_frame_fast(PyThreadState *tstate, _PyInterpreterFrame *frame) {
@@ -289,6 +348,7 @@ static inline int monitoring_active(PyThreadState *tstate, PyCodeObject *code) {
 
 static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag) {
     if (!g_hook_enabled || throwflag || tls_in_hook_callback || frame->f_code == NULL ||
+        tstate->interp != g_installed_interp ||
         tstate->c_tracefunc || tstate->c_profilefunc || monitoring_active(tstate, frame->f_code)) {
         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
     }
@@ -298,6 +358,10 @@ static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame
     if (PyUnstable_Code_GetExtra((PyObject *)code, g_extra_idx, (void **)&extra) < 0) {
         PyErr_Clear();
         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    }
+
+    if (extra != NULL && extra->generation != g_runtime_generation) {
+        reset_code_extra(extra);
     }
 
     if (extra != NULL && extra->state == STATE_BLACKLISTED) {
@@ -310,12 +374,23 @@ static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame
     if (extra != NULL && extra->state == STATE_SPECIALIZED) {
         if (can_pop_frame_fast(tstate, frame) && guards_valid(extra, frame)) {
             PyObject *const *locals = frame->localsplus;
+            int stacktop = frame->stacktop;
             int pic_type_matched = 0;
             for (int p = 0; p < extra->pic_count; p++) {
                 PicEntry *ent = &extra->pic[p];
+                int nargs = ent->nargs;
+                if (nargs < 0 || nargs > 8 || stacktop < nargs) continue;
+                int has_null = 0;
+                for (int a = 0; a < nargs; a++) {
+                    if (locals[a] == NULL) {
+                        has_null = 1;
+                        break;
+                    }
+                }
+                if (has_null) continue;
                 if (ent->check_arg_types) {
                     int match = 1;
-                    for (int a = 0; a < ent->nargs; a++) {
+                    for (int a = 0; a < nargs; a++) {
                         if (ent->guard_types[a] != NULL &&
                             (PyObject *)Py_TYPE(locals[a]) != ent->guard_types[a]) {
                             match = 0;
@@ -331,19 +406,24 @@ static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame
                 PyObject *res = NULL;
                 int guard_failed = 0;
 
-                if (ent->native_fn != NULL) {
-                    PyObject *library = Py_NewRef(ent->library);
-                    res = ent->native_fn(locals, ent->nargs, frame->f_globals, &guard_failed);
-                    Py_DECREF(library);
-                } else if (ent->py_callable != NULL) {
-                    PyObject *callable = Py_NewRef(ent->py_callable);
-                    res = PyObject_Vectorcall(callable, locals, (size_t)ent->nargs, NULL);
+                /* Snapshot entry fields locally before invoking native/callable (safe against concurrent invalidation). */
+                ZigNativeFn native_fn = ent->native_fn;
+                PyObject *library = (native_fn != NULL && ent->library != NULL) ? Py_NewRef(ent->library) : NULL;
+                PyObject *callable = (native_fn == NULL && ent->py_callable != NULL) ? Py_NewRef(ent->py_callable) : NULL;
+
+                if (native_fn != NULL) {
+                    res = native_fn(locals, nargs, frame->f_globals, &guard_failed);
+                    Py_XDECREF(library);
+                } else if (callable != NULL) {
+                    res = PyObject_Vectorcall(callable, locals, (size_t)nargs, NULL);
                     Py_DECREF(callable);
                     if (res != NULL && g_fallback_sentinel != NULL && res == g_fallback_sentinel) {
                         Py_DECREF(res);
                         res = NULL;
                         guard_failed = 1;
                     }
+                } else {
+                    guard_failed = 1;
                 }
 
                 if (!guard_failed) {
@@ -390,8 +470,12 @@ static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame
         if (!code_is_eligible_shape(code)) {
             CodeExtra *bl = (CodeExtra *)calloc(1, sizeof(CodeExtra));
             if (bl) {
+                bl->generation = g_runtime_generation;
                 bl->state = STATE_BLACKLISTED;
-                PyUnstable_Code_SetExtra((PyObject *)code, g_extra_idx, bl);
+                if (PyUnstable_Code_SetExtra((PyObject *)code, g_extra_idx, bl) < 0) {
+                    PyErr_Clear();
+                    free(bl);
+                }
             }
             return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
         }
@@ -399,6 +483,7 @@ static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame
         if (!extra) {
             return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
         }
+        extra->generation = g_runtime_generation;
         extra->state = STATE_COLD;
         extra->has_loop = (uint8_t)code_likely_has_loop(code);
         if (PyUnstable_Code_SetExtra((PyObject *)code, g_extra_idx, extra) < 0) {
@@ -544,6 +629,41 @@ static uint8_t register_guards(
     return mask;
 }
 
+static int validate_attach_target(PyCodeObject *code, PyObject *globals_dict, PyObject *builtins_dict, PyObject *arg_types) {
+    if (code->co_argcount < 0 || code->co_argcount > 8 || code->co_kwonlyargcount != 0 ||
+        (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE |
+                           CO_VARARGS | CO_VARKEYWORDS))) {
+        PyErr_SetString(PyExc_ValueError, "code object signature exceeds direct attach limits (<=8 positional args, no *args/**kwargs/kwonly/generators)");
+        return -1;
+    }
+    if (!PyDict_Check(globals_dict) || !PyDict_Check(builtins_dict)) {
+        PyErr_SetString(PyExc_TypeError, "globals_dict and builtins_dict must be dicts");
+        return -1;
+    }
+    if (arg_types != Py_None) {
+        if (!PyTuple_Check(arg_types)) {
+            PyErr_SetString(PyExc_TypeError, "arg_types must be a tuple or None");
+            return -1;
+        }
+        if (PyTuple_GET_SIZE(arg_types) != code->co_argcount) {
+            PyErr_SetString(PyExc_ValueError, "arg_types length must match co_argcount");
+            return -1;
+        }
+        for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(arg_types); i++) {
+            PyObject *t = PyTuple_GET_ITEM(arg_types, i);
+            if (t != Py_None && !PyType_Check(t)) {
+                PyErr_SetString(PyExc_TypeError, "arg_types entries must be types or None");
+                return -1;
+            }
+        }
+    }
+    if (g_extra_idx < 0) {
+        g_extra_idx = PyUnstable_Eval_RequestCodeExtraIndex(code_extra_free);
+        if (g_extra_idx < 0) return -1;
+    }
+    return 0;
+}
+
 static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     (void)self;
     static char *kwlist[] = {
@@ -565,6 +685,19 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
         return NULL;
     }
 
+    PyInterpreterState *interp = PyInterpreterState_Get();
+    if (PyInterpreterState_GetID(interp) != 0) {
+        PyErr_SetString(PyExc_RuntimeError, "_zigaccel_hook only supports the main interpreter (subinterpreters are not supported)");
+        return NULL;
+    }
+
+    _PyFrameEvalFunction existing = _PyInterpreterState_GetEvalFrameFunc(interp);
+    if (!g_hook_installed && existing != NULL &&
+        existing != _PyEval_EvalFrameDefault && existing != za_eval_frame) {
+        PyErr_SetString(PyExc_RuntimeError, "another PEP 523 eval-frame hook is already installed");
+        return NULL;
+    }
+
     if (g_extra_idx < 0) {
         g_extra_idx = PyUnstable_Eval_RequestCodeExtraIndex(code_extra_free);
         if (g_extra_idx < 0) return NULL;
@@ -582,9 +715,11 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     g_loop_threshold = loop_thresh;
     g_profile_only = profile_only;
     g_measure_time = measure_time;
+    g_installed_interp = interp;
+    g_runtime_generation++;
 
     if (!g_hook_installed) {
-        _PyInterpreterState_SetEvalFrameFunc(PyInterpreterState_Get(), za_eval_frame);
+        _PyInterpreterState_SetEvalFrameFunc(interp, za_eval_frame);
         g_hook_installed = 1;
     }
     g_hook_enabled = 1;
@@ -594,10 +729,15 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
 static PyObject *py_uninstall(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     (void)self;
     g_hook_enabled = 0;
+    g_runtime_generation++;
     if (g_hook_installed) {
-        _PyInterpreterState_SetEvalFrameFunc(PyInterpreterState_Get(), NULL);
+        PyInterpreterState *interp = PyInterpreterState_Get();
+        if (_PyInterpreterState_GetEvalFrameFunc(interp) == za_eval_frame) {
+            _PyInterpreterState_SetEvalFrameFunc(interp, NULL);
+        }
         g_hook_installed = 0;
     }
+    g_installed_interp = NULL;
     Py_CLEAR(g_compile_callback);
     Py_CLEAR(g_profile_callback);
     Py_CLEAR(g_fallback_sentinel);
@@ -640,6 +780,10 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
         return NULL;
     }
 
+    if (validate_attach_target((PyCodeObject *)code_obj, globals_dict, builtins_dict, arg_types) < 0) {
+        return NULL;
+    }
+
     if (dependencies) {
         for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(dependencies); i++) {
             PyObject *item = PyTuple_GET_ITEM(dependencies, i);
@@ -658,10 +802,13 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
     if (!extra) {
         extra = (CodeExtra *)calloc(1, sizeof(CodeExtra));
         if (!extra) return PyErr_NoMemory();
+        extra->generation = g_runtime_generation;
         if (PyUnstable_Code_SetExtra(code_obj, g_extra_idx, extra) < 0) {
             free(extra);
             return NULL;
         }
+    } else if (extra->generation != g_runtime_generation) {
+        reset_code_extra(extra);
     }
 
     void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
@@ -754,6 +901,14 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
         return NULL;
     }
 
+    if (!PyCallable_Check(callable)) {
+        PyErr_SetString(PyExc_TypeError, "callable must be callable");
+        return NULL;
+    }
+    if (validate_attach_target((PyCodeObject *)code_obj, globals_dict, builtins_dict, arg_types) < 0) {
+        return NULL;
+    }
+
     uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types);
 
     CodeExtra *extra = NULL;
@@ -761,10 +916,13 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     if (!extra) {
         extra = (CodeExtra *)calloc(1, sizeof(CodeExtra));
         if (!extra) return PyErr_NoMemory();
+        extra->generation = g_runtime_generation;
         if (PyUnstable_Code_SetExtra(code_obj, g_extra_idx, extra) < 0) {
             free(extra);
             return NULL;
         }
+    } else if (extra->generation != g_runtime_generation) {
+        reset_code_extra(extra);
     }
 
     int slot = extra->pic_count;
@@ -810,10 +968,13 @@ static PyObject *py_blacklist_code(PyObject *self, PyObject *code_obj) {
     if (!extra) {
         extra = (CodeExtra *)calloc(1, sizeof(CodeExtra));
         if (!extra) return PyErr_NoMemory();
+        extra->generation = g_runtime_generation;
         if (PyUnstable_Code_SetExtra(code_obj, g_extra_idx, extra) < 0) {
             free(extra);
             return NULL;
         }
+    } else if (extra->generation != g_runtime_generation) {
+        reset_code_extra(extra);
     }
     extra->state = STATE_BLACKLISTED;
     Py_RETURN_NONE;
@@ -829,15 +990,7 @@ static PyObject *py_reset_code(PyObject *self, PyObject *code_obj) {
     CodeExtra *extra = NULL;
     if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&extra) < 0) return NULL;
     if (extra) {
-        for (int i = 0; i < extra->pic_count; i++) {
-            clear_entry(&extra->pic[i]);
-        }
-        extra->pic_count = 0;
-        extra->guard_mask = 0;
-        extra->state = STATE_COLD;
-        extra->call_count = 0;
-        extra->hits = 0;
-        extra->guard_fails = 0;
+        reset_code_extra(extra);
     }
     Py_RETURN_NONE;
 }

@@ -126,17 +126,45 @@ class ZigNativeCompiler:
             return None
         return self._cache_dir / (digest + ".json")
 
+    def _manifest_meta(self) -> dict[str, object]:
+        return {
+            "schema_version": 2,
+            "abi": f"{sys.implementation.cache_tag}:{sysconfig.get_config_var('SOABI')}:{sys.version_info[:3]}",
+            "target": f"{platform.machine()}:{sys.platform}:zig-0.14.1-ReleaseFast-baseline",
+            "enable_gil_release": bool(self.config.enable_gil_release),
+            "gil_release_min_work": int(self.config.gil_release_min_work),
+        }
+
     def read_manifest(self, path):
         if path is None:
             return None
         try:
             data = json.loads(path.read_bytes())
-            if isinstance(data.get("rejection"), str):
-                return data
-            name = data["artifact"]
-            if not isinstance(name, str) or name != Path(name).name or not name.startswith("za_"):
+            if not isinstance(data, dict):
                 return None
-            if not (self._cache_dir / name).is_file():
+            meta = self._manifest_meta()
+            for k, expected in meta.items():
+                if data.get(k) != expected:
+                    return None
+            if "rejection" in data:
+                if isinstance(data["rejection"], str):
+                    return data
+                return None
+            name = data.get("artifact")
+            ext = ".dylib" if sys.platform == "darwin" else ".so"
+            if (not isinstance(name, str) or name != Path(name).name
+                    or not name.startswith("za_") or not name.endswith(ext)):
+                return None
+            keys = data.get("keys")
+            if keys is not None and not (isinstance(keys, list) and all(isinstance(k, str) for k in keys)):
+                return None
+            if not isinstance(data.get("builtins"), bool):
+                return None
+            opts = data.get("optimizations")
+            if not (isinstance(opts, list) and all(isinstance(o, str) for o in opts)):
+                return None
+            art = self._cache_dir / name
+            if not art.is_file() or art.is_symlink():
                 return None
             return data
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -145,19 +173,36 @@ class ZigNativeCompiler:
     def save_manifest(self, path, result, keys, uses_builtins, optimizations):
         if path is None or self._get_zig_version() != "0.14.1":
             return
-        data = dict(artifact=result.so_path.name, keys=keys, builtins=uses_builtins,
-                    optimizations=optimizations)
+        data = self._manifest_meta()
+        data.update(
+            artifact=result.so_path.name,
+            keys=list(keys) if keys is not None else None,
+            builtins=bool(uses_builtins),
+            optimizations=list(optimizations),
+        )
         self._write_manifest(path, data)
 
     def save_rejection(self, path, reason):
         if path is not None:
-            self._write_manifest(path, {"rejection": reason})
+            data = self._manifest_meta()
+            data["rejection"] = str(reason)
+            self._write_manifest(path, data)
 
     def _write_manifest(self, path, data):
         self._cache_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self._cache_dir, delete=False, mode="w") as tmp:
-            json.dump(data, tmp)
-        os.replace(tmp.name, path)
+        tmp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=self._cache_dir, delete=False, mode="w") as tmp:
+                tmp_name = tmp.name
+                json.dump(data, tmp)
+            os.replace(tmp_name, path)
+            tmp_name = None
+        finally:
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
         self._trim("*.json")
 
     def _enforce_cache_limit(self) -> None:

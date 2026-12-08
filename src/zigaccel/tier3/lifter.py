@@ -29,6 +29,10 @@ from zigaccel.tier3.types import TypeKind, promote_numeric
 class LiftError(Exception):
     """Raised when a code object cannot be safely specialized into Typed IR."""
 
+    def __init__(self, message: str, *, stable: bool = True) -> None:
+        super().__init__(message)
+        self.stable = stable
+
 
 @dataclass(frozen=True)
 class _Null:
@@ -294,7 +298,11 @@ def _inline_leaf(ir, block, fn, arguments):
             values[ins.dst] = dest
         else:
             raise LiftError("unsupported scalar leaf operation")
+    ir.dependencies.extend(leaf.dependencies)
     ir.dependencies.append((fn, None, code))
+    ir.lift_assumptions.extend(leaf.lift_assumptions)
+    ir.lift_assumptions.append(("fn_code", fn, None, code))
+    ir.lift_assumptions.append(("fn_globals", fn, None, fn.__globals__))
     ir.inlined_calls += 1
     return _Reg(values[body.term.ret_reg], leaf.return_type)
 
@@ -337,7 +345,7 @@ def lift_code_to_ir(
             try:
                 closure_values[fname] = cell.cell_contents
             except ValueError:
-                raise LiftError(f"empty closure cell '{fname}'")
+                raise LiftError(f"empty closure cell '{fname}'", stable=False)
     off_to_idx = {ins.offset: i for i, ins in enumerate(raw_insts)}
     off_to_bid, raw_blocks = _find_reachable_blocks(raw_insts)
 
@@ -377,6 +385,7 @@ def lift_code_to_ir(
         ir.next_reg = 0
         ir.watched_globals.clear()
         ir.dependencies.clear()
+        ir.lift_assumptions.clear()
         ir.inlined_calls = 0
         ir.uses_builtins = False
         ir.has_loop = False
@@ -479,12 +488,14 @@ def lift_code_to_ir(
                 if op == "LOAD_DEREF":
                     cname = str(ins.argval)
                     if cname not in closure_values:
-                        raise LiftError(f"unknown closure cell '{cname}'")
+                        raise LiftError(f"unknown closure cell '{cname}'", stable=False)
                     cval = closure_values[cname]
+                    cell_obj = funcobj.__closure__[code.co_freevars.index(cname)]
+                    ir.lift_assumptions.append(("cell", cell_obj, None, cval))
                     if cval is funcobj and type(cval) is types.FunctionType:
                         stack.append(_SelfFnRef())
                     elif type(cval) is types.FunctionType:
-                        ir.dependencies.append((funcobj.__closure__[code.co_freevars.index(cname)], None, cval))
+                        ir.dependencies.append((cell_obj, None, cval))
                         stack.append(cval)
                     elif cval is math:
                         stack.append(_ModuleRef(cname, math))
@@ -506,7 +517,7 @@ def lift_code_to_ir(
                         blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(cval,)))
                         stack.append(_Reg(r, TypeKind.BOOL))
                     else:
-                        raise LiftError(f"unsupported closure value '{cname}' of type {type(cval).__name__}")
+                        raise LiftError(f"unsupported closure value '{cname}' of type {type(cval).__name__}", stable=False)
                     continue
 
                 if op == "END_FOR":
@@ -613,6 +624,7 @@ def lift_code_to_ir(
                     if gname in f_globals:
                         ir.watched_globals.add(gname)
                         gval = f_globals[gname]
+                        ir.lift_assumptions.append(("dict_val", f_globals, gname, gval))
                         if gval is funcobj and type(gval) is types.FunctionType:
                             stack.append(_SelfFnRef())
                         elif type(gval) is types.FunctionType:
@@ -638,16 +650,19 @@ def lift_code_to_ir(
                             blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(gval,)))
                             stack.append(_Reg(r, TypeKind.BOOL))
                         else:
-                            raise LiftError(f"unsupported global '{gname}' of type {type(gval).__name__}")
+                            raise LiftError(f"unsupported global '{gname}' of type {type(gval).__name__}", stable=False)
                     elif gname in f_builtins and gname in _SUPPORTED_BUILTINS:
                         ir.watched_globals.add(gname)
                         ir.uses_builtins = True
-                        if f_builtins[gname] is getattr(builtins, gname, None):
+                        bval = f_builtins[gname]
+                        if bval is getattr(builtins, gname, None):
+                            ir.lift_assumptions.append(("dict_absent", f_globals, gname, None))
+                            ir.lift_assumptions.append(("dict_val", f_builtins, gname, bval))
                             stack.append(_BuiltinRef(gname))
                         else:
-                            raise LiftError(f"builtin '{gname}' has been shadowed")
+                            raise LiftError(f"builtin '{gname}' has been shadowed", stable=False)
                     else:
-                        raise LiftError(f"unknown or unsupported global '{gname}'")
+                        raise LiftError(f"unknown or unsupported global '{gname}'", stable=False)
                     continue
 
                 if op == "LOAD_ATTR":
@@ -658,8 +673,9 @@ def lift_code_to_ir(
                         current = getattr(math, attr_name, None)
                         if (type(current) is not types.BuiltinFunctionType
                                 or current.__module__ != "math" or current.__name__ != attr_name):
-                            raise LiftError("math function has been replaced")
+                            raise LiftError("math function has been replaced", stable=False)
                         ir.dependencies.append((vars(math), attr_name, current))
+                        ir.lift_assumptions.append(("dict_val", vars(math), attr_name, current))
                         if push_self_or_null:
                             stack.append(_Null())
                         stack.append(_MathFnRef(attr_name))
@@ -667,8 +683,9 @@ def lift_code_to_ir(
                     if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in ("pi", "e", "tau"):
                         value = getattr(math, attr_name, None)
                         if type(value) is not float:
-                            raise LiftError("math constant has changed type")
+                            raise LiftError("math constant has changed type", stable=False)
                         ir.dependencies.append((vars(math), attr_name, value))
+                        ir.lift_assumptions.append(("dict_val", vars(math), attr_name, value))
                         r = ir.new_reg(TypeKind.F64)
                         blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(value,)))
                         stack.append(_Reg(r, TypeKind.F64))

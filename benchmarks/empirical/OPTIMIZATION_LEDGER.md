@@ -143,4 +143,28 @@ Unavailable hardware counters or environment constraints are documented explicit
 - **Status**: **Accepted** (P0 memory safety fix).
 - **Next Action**: Pass 1.3 — P0 2.4 (cache & dependency soundness + `PyDict_EVENT_CLONE`) and P0 2.5 (frame lifecycle, direct API limits, `NULL` locals, reentrant destructors, third-party PEP 523 hooks, subinterpreter/free-threaded guards, runtime generations).
 
+---
+
+## Pass 1.3 — P0 2.4 & 2.5: Cache/Dependency Soundness & PEP 523 Frame Lifecycle Hardening
+
+- **Parent Commit**: `090b52b3c91b7bd412a70fb03066819de7664031`
+- **Hypotheses / Defects Reproduced**:
+  - **2.4a (stale compile attach when `manifest_path is None`)**: Reproduced silently returning `90` instead of `405` when a scalar global (`MULT`) mutated during `compile_source()` with `enable_disk_cache=False` (where `manifest_path` returned `None` and post-compile revalidation was skipped).
+  - **2.4b (`PyDict_EVENT_CLONE` ignored & manifest schema/negative-cache hardening)**: `dict_watch_callback` ignored `PyDict_EVENT_CLONED`; `save_rejection` cached transient/environmental rejections; `read_manifest` did not verify schema version, ABI, target, config, or field types.
+  - **2.5a (direct attach >8 args OOB)**: Reproduced `hook.attach_callable(ten_args.__code__, ...)` succeeding without raising `ValueError`, setting `ent->nargs = 10` over an 8-element `guard_types[8]` array.
+  - **2.5b (frame lifecycle, `NULL` locals, reentrant destructors, third-party PEP 523 hooks, subinterpreters, runtime generations)**: `clear_and_pop_frame` decref'd `localsplus[]` before popping `tstate->datastack_top`; `za_eval_frame` lacked `locals[a] == NULL` checks, in-flight snapshot of `PicEntry` fields, runtime generation resets, subinterpreter rejection, and third-party eval-hook collision checks.
+- **Affected Subsystem**: `src/zigaccel/tier3/ir.py`, `src/zigaccel/tier3/lifter.py`, `src/zigaccel/tier3/pipeline.py`, `src/zigaccel/tier3/compiler.py`, `native/eval_hook.c`, `tests/test_p0_safety.py`
+- **Fixes**:
+  - Captured complete `lift_assumptions` (`dict_val`, `dict_absent`, `cell`, `fn_code`, `fn_globals`) during lifting and revalidated unconditionally under the GIL right before attach even when `manifest_path` is `None`.
+  - Added `stable` flag to `LiftError` so only stable structural/opcode rejections are negative-cached; refused manifest persistence when `ir.dependencies` is non-empty; added strict `schema_version=2`, ABI, target, config, and type checks in `read_manifest` (preserving compiler-free warm hits).
+  - Handled `PyDict_EVENT_CLONED` in `dict_watch_callback`.
+  - Rewrote `clear_and_pop_frame` to extract owned refs and pop `tstate->datastack_top` BEFORE any `Py_DECREF` runs (safe against reentrant `__del__` destructors).
+  - Added `validate_attach_target` (<=8 args, no kwonly/varargs/generators, `arg_types` length/type checks), `NULL` locals checks, in-flight `PicEntry` snapshotting, `g_runtime_generation` reset across `install`/`uninstall`, main-interpreter-only guard, `#ifdef Py_GIL_DISABLED` guard, and non-clobbering third-party PEP 523 hook check.
+- **Correctness Verification**:
+  - `tests/test_p0_safety.py`: **9/9 passed** (including compile-race revalidation, `dict.update`/clone invalidation, corrupt manifest recovery, >8-arg attach rejection, runtime generation reset, reentrant `__del__` on frame pop, and PEP 669 `sys.monitoring`).
+  - Full `pytest`: **46/46 passed** (0 failed).
+- **Status**: **Accepted** (all P0 2.1–2.5 safety defects resolved and verified).
+- **Next Action**: Pass 2 — PEP 523 cold metadata split (`CodeMeta` 24 B + zero-alloc ineligible sentinel + lazy `SpecState`), in-place `<opcode.h>` loop scan, monomorphic fast-path dispatch & cold-path outlining (`__attribute__((noinline, cold))`), and configurable telemetry levels (`AGENTS.md` Section 3).
+
+
 
