@@ -1,6 +1,6 @@
 """Standalone, header-free Zig 0.14 code generator from Tier 3 Typed IR.
 
-Generates a self-contained `.zig` file exporting `zigaccel_entry` with:
+Generates a self-contained `.zig` file exporting `epona_entry` with:
   - Direct CPython C API `extern fn` declarations (no 50k-line Python.h parse -> fast builds)
   - Strict exact-type argument guards and stack-first contiguous list/tuple unboxing
   - Overflow-checked i64 arithmetic, exact Python floor-div & modulo, divide-by-zero deopt
@@ -12,8 +12,8 @@ Generates a self-contained `.zig` file exporting `zigaccel_entry` with:
 
 from __future__ import annotations
 
-from zigaccel.tier3.ir import IRFunction, IRInst
-from zigaccel.tier3.types import TypeKind
+from epona.tier3.ir import IRFunction, IRInst
+from epona.tier3.types import TypeKind
 
 _PREAMBLE = """const std = @import("std");
 
@@ -484,7 +484,7 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
         for p in ir.params
     ) or any(slot.is_fresh_list for slot in ir.slots.values())
 
-    # If recursive, emit a pure internal Zig function `za_inner` called from `zigaccel_entry`
+    # If recursive, emit a pure internal Zig function `za_inner` called from `epona_entry`
     if ir.is_recursive:
         if ir.return_type not in (TypeKind.I64, TypeKind.F64, TypeKind.BOOL):
             raise ValueError("recursive codegen supports scalar return types only")
@@ -509,7 +509,7 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
         lines.append("}")
         lines.append("")
 
-    lines.append("pub export fn zigaccel_entry(")
+    lines.append("pub export fn epona_entry(")
     lines.append("    args: [*]const *PyObject,")
     lines.append("    nargs: isize,")
     lines.append("    _: ?*PyObject,")

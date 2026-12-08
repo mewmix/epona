@@ -5,7 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 
-import zigaccel
+import epona
 
 
 def price(value):
@@ -32,11 +32,11 @@ def samples():
 if __name__ == "__main__":
     stock = samples()
     with tempfile.TemporaryDirectory() as directory:
-        with zigaccel.install(loop_threshold=1, cache_dir=Path(directory)) as rt:
+        with epona.install(loop_threshold=1, cache_dir=Path(directory)) as rt:
             start = time.perf_counter_ns()
             total(100_000)
             cold = (time.perf_counter_ns() - start) / 1e6
             native = samples()
-            hits = zigaccel.hook.code_stats(total.__code__)["hits"]
+            hits = epona.hook.code_stats(total.__code__)["hits"]
     print(json.dumps(dict(stock_ms=stock, active_ms=native, cold_ms=cold, native_hits=hits,
                           median_speedup=statistics.median(stock)/statistics.median(native)), indent=2))

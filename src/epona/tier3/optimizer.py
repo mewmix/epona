@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from zigaccel.tier3.ir import IRFunction, IRInst, IRSlot
-from zigaccel.tier3.types import TypeKind
+from epona.tier3.ir import IRFunction, IRInst, IRSlot
+from epona.tier3.types import TypeKind
 
 
 def fuse_list_sum_comprehensions(ir: IRFunction) -> bool:

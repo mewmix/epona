@@ -1,4 +1,4 @@
-"""Reproducible benchmark suite for zigaccel.
+"""Reproducible benchmark suite for epona.
 
 Measures end-to-end wall time, CPU time, dispersion (min/median/IQR/p95), peak traced Python
 bytes & live-block deltas (tracemalloc), native heap & peak RSS (mallinfo2/getrusage),
@@ -34,11 +34,11 @@ import jsonschema
 import utm
 from pydantic import BaseModel, Field, TypeAdapter
 
-import zigaccel
-from zigaccel.config import AccelConfig
-from zigaccel.native_loader import core, hook
-from zigaccel.tier2.binary_schema import BinaryField, BinaryLayout
-from zigaccel.tier2.descriptors import CompiledSchema
+import epona
+from epona.config import AccelConfig
+from epona.native_loader import core, hook
+from epona.tier2.binary_schema import BinaryField, BinaryLayout
+from epona.tier2.descriptors import CompiledSchema
 
 
 # ============================================================================
@@ -234,10 +234,10 @@ def _measure_startup_ms() -> dict[str, float]:
         return round(statistics.median(times), 2)
 
     bare = run_cmd("pass")
-    installed = run_cmd("import zigaccel; zigaccel.install()")
+    installed = run_cmd("import epona; epona.install()")
     return {
         "python_bare_ms": bare,
-        "zigaccel_import_install_ms": installed,
+        "epona_import_install_ms": installed,
         "startup_overhead_ms": round(installed - bare, 2),
     }
 
@@ -249,7 +249,7 @@ def _compare_numba_cython_numpy() -> dict[str, Any]:
     n_pi = 200_000
     t_stock_pi, _, ref_pi, _ = _median_bench(lambda: leibniz_pi(n_pi), rounds=5)
 
-    with zigaccel.install(hot_threshold=2, loop_threshold=2):
+    with epona.install(hot_threshold=2, loop_threshold=2):
         leibniz_pi(100)
         leibniz_pi(100)
         h0 = hook.code_stats(leibniz_pi.__code__)["hits"]
@@ -260,8 +260,8 @@ def _compare_numba_cython_numpy() -> dict[str, Any]:
 
     entry_pi: dict[str, Any] = {
         "stock_cpython_ms": round(t_stock_pi, 3),
-        "zigaccel_transparent_ms": round(t_zig_pi, 3),
-        "zigaccel_speedup": round(t_stock_pi / t_zig_pi, 2),
+        "epona_transparent_ms": round(t_zig_pi, 3),
+        "epona_speedup": round(t_stock_pi / t_zig_pi, 2),
     }
 
     try:
@@ -345,7 +345,7 @@ def _compare_numba_cython_numpy() -> dict[str, Any]:
 
 
 def run_all() -> dict[str, Any]:
-    print("=== Running zigaccel reproducible benchmark suite ===")
+    print("=== Running epona reproducible benchmark suite ===")
     u_spec = [1.0] * 250
     ints_50k = [(i % 100) - 50 for i in range(50_000)]
     xs_50k = [float((i % 100) - 50) * 0.25 for i in range(50_000)]
@@ -395,8 +395,8 @@ def run_all() -> dict[str, Any]:
     coords_20k = [(37.7749 + i * 0.001, -122.4194 + i * 0.001) for i in range(20_000)]
     coords_5k = coords_20k[:5000]
 
-    event_model_schema = zigaccel.compile_schema(EventModel, construct_objects=True)
-    event_dict_schema = zigaccel.compile_schema(EventModel, construct_objects=False)
+    event_model_schema = epona.compile_schema(EventModel, construct_objects=True)
+    event_dict_schema = epona.compile_schema(EventModel, construct_objects=False)
     pydantic_dict_adapter = TypeAdapter(list[EventDictTD])
     pydantic_model_adapter = TypeAdapter(list[EventModel])
 
@@ -430,12 +430,12 @@ def run_all() -> dict[str, Any]:
             "accel_dispersion": _dispersion(a_samples),
             "speedup": round(speedup, 2),
         })
-        print(f"  {name:38s} | stock={w_s:8.3f} ms | zigaccel={w_a:8.3f} ms | {speedup:6.2f}x")
+        print(f"  {name:38s} | stock={w_s:8.3f} ms | epona={w_a:8.3f} ms | {speedup:6.2f}x")
 
     # 1. Cold compile run in a fresh temp cache dir
     cold_cache = Path(tempfile.mkdtemp(prefix="za_bench_cache_"))
     cfg_cold = AccelConfig(cache_dir=cold_cache, hot_threshold=4, loop_threshold=2)
-    with zigaccel.AcceleratorRuntime(cfg_cold) as rt:
+    with epona.AcceleratorRuntime(cfg_cold) as rt:
         for _ in range(3):
             leibniz_pi(200_000)
             spectral_step(u_spec)
@@ -480,7 +480,7 @@ def run_all() -> dict[str, Any]:
 
     # 3. Warm cache runtime (default fast path without clock_gettime overhead)
     cfg_warm = AccelConfig(cache_dir=cold_cache, hot_threshold=4, loop_threshold=2)
-    with zigaccel.AcceleratorRuntime(cfg_warm) as rt_warm:
+    with epona.AcceleratorRuntime(cfg_warm) as rt_warm:
         for _ in range(5):
             leibniz_pi(100)
             spectral_step([1.0] * 10)
@@ -554,7 +554,7 @@ def run_all() -> dict[str, Any]:
             rows.append(row)
             print(
                 f"  {name:38s} | stock={row['stock_wall_ms']:8.3f} ms | "
-                f"zigaccel={row['accel_wall_ms']:8.3f} ms | {row['speedup']:6.2f}x "
+                f"epona={row['accel_wall_ms']:8.3f} ms | {row['speedup']:6.2f}x "
                 f"(hits={row['native_hits']}, fb={row['guard_fails']})"
             )
 
@@ -578,7 +578,7 @@ def run_all() -> dict[str, Any]:
 
     # 4. Time-weighted native coverage pass (instrumented separately with measure_native_time=True)
     cfg_timed = AccelConfig(cache_dir=cold_cache, hot_threshold=4, loop_threshold=2, measure_native_time=True)
-    with zigaccel.AcceleratorRuntime(cfg_timed) as rt_timed:
+    with epona.AcceleratorRuntime(cfg_timed) as rt_timed:
         for _ in range(5):
             leibniz_pi(100)
             spectral_step([1.0] * 10)
@@ -660,7 +660,7 @@ def run_all() -> dict[str, Any]:
 
     # 6. Memory comparison on genuinely fused comprehension (int)
     mem_stock = _measure_memory(lambda: fused_comprehension_int(ints_50k))
-    with zigaccel.AcceleratorRuntime(cfg_warm):
+    with epona.AcceleratorRuntime(cfg_warm):
         fused_comprehension_int([1, 2, -1])
         fused_comprehension_int([1, 2, -1])
         h0 = (hook.code_stats(fused_comprehension_int.__code__) or {}).get("hits", 0)
@@ -668,7 +668,7 @@ def run_all() -> dict[str, Any]:
         assert (hook.code_stats(fused_comprehension_int.__code__) or {}).get("hits", 0) > h0
 
     # 7. Multithreaded GIL-free scaling
-    with zigaccel.AcceleratorRuntime(cfg_warm):
+    with epona.AcceleratorRuntime(cfg_warm):
         leibniz_pi(100)
         leibniz_pi(100)
         n_mt = 2_000_000
@@ -716,7 +716,7 @@ def run_all() -> dict[str, Any]:
         "startup": _measure_startup_ms(),
         "guard_overhead": {
             "noop_scalar_stock_ns": round(noop_stock_ns, 1),
-            "noop_scalar_zigaccel_ns": round(noop_accel_ns, 1),
+            "noop_scalar_epona_ns": round(noop_accel_ns, 1),
             "delta_ns": round(noop_accel_ns - noop_stock_ns, 1),
             "native_hits": noop_hits,
         },

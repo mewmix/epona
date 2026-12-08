@@ -13,7 +13,7 @@
 #include <time.h>
 
 #ifdef Py_GIL_DISABLED
-#error "_zigaccel_hook does not support free-threaded CPython builds yet"
+#error "_epona_hook does not support free-threaded CPython builds yet"
 #endif
 
 /* =========================================================================
@@ -384,7 +384,7 @@ static inline PicEntry *spec_pic_entry(SpecState *spec, int idx) {
 }
 
 static void close_library(PyObject *capsule) {
-    void *ptr = PyCapsule_GetPointer(capsule, "zigaccel.library");
+    void *ptr = PyCapsule_GetPointer(capsule, "epona.library");
     if (ptr) dlclose(ptr);
 }
 
@@ -1512,7 +1512,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
 
     PyInterpreterState *interp = PyInterpreterState_Get();
     if (PyInterpreterState_GetID(interp) != 0) {
-        PyErr_SetString(PyExc_RuntimeError, "_zigaccel_hook only supports the main interpreter (subinterpreters are not supported)");
+        PyErr_SetString(PyExc_RuntimeError, "_epona_hook only supports the main interpreter (subinterpreters are not supported)");
         return NULL;
     }
 
@@ -1669,7 +1669,7 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
         PyErr_Format(PyExc_RuntimeError, "dlsym(%s) failed: %s", sym_name, err ? err : "unknown");
         return NULL;
     }
-    PyObject *library = PyCapsule_New(handle, "zigaccel.library", close_library);
+    PyObject *library = PyCapsule_New(handle, "epona.library", close_library);
     if (!library) {
         dlclose(handle);
         return NULL;
@@ -1858,11 +1858,11 @@ static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObje
         return NULL;
     }
 
-    if (!PyCapsule_IsValid(capsule, "zigaccel.native_fn")) {
-        PyErr_SetString(PyExc_TypeError, "capsule must be a valid 'zigaccel.native_fn' PyCapsule");
+    if (!PyCapsule_IsValid(capsule, "epona.native_fn")) {
+        PyErr_SetString(PyExc_TypeError, "capsule must be a valid 'epona.native_fn' PyCapsule");
         return NULL;
     }
-    void *fn = PyCapsule_GetPointer(capsule, "zigaccel.native_fn");
+    void *fn = PyCapsule_GetPointer(capsule, "epona.native_fn");
     if (!fn) return NULL;
     if (validate_attach_target((PyCodeObject *)code_obj, globals_dict, builtins_dict, arg_types) < 0) {
         return NULL;
@@ -2076,12 +2076,12 @@ static PyMethodDef hook_methods[] = {
 
 static struct PyModuleDef hook_module = {
     PyModuleDef_HEAD_INIT,
-    .m_name = "_zigaccel_hook",
+    .m_name = "_epona_hook",
     .m_doc = "CPython 3.12 PEP 523 eval-frame hook, fine-grained watchers, and compact monomorphic/PIC dispatcher.",
     .m_size = -1,
     .m_methods = hook_methods,
 };
 
-PyMODINIT_FUNC PyInit__zigaccel_hook(void) {
+PyMODINIT_FUNC PyInit__epona_hook(void) {
     return PyModule_Create(&hook_module);
 }

@@ -6,9 +6,9 @@ import math
 
 import pytest
 
-import zigaccel
-from zigaccel.config import AccelConfig
-from zigaccel.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
+import epona
+from epona.config import AccelConfig
+from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE
 
 pytestmark = pytest.mark.skipif(not (CORE_AVAILABLE and HOOK_AVAILABLE), reason="native extensions required")
 
@@ -72,7 +72,7 @@ def test_tier3_automatic_loops_fusion_and_arrays(tmp_path):
     )
 
     cfg = AccelConfig(cache_dir=tmp_path / "cache", hot_threshold=4, loop_threshold=2)
-    with zigaccel.AcceleratorRuntime(cfg) as rt:
+    with epona.AcceleratorRuntime(cfg) as rt:
         for _ in range(5):
             assert leibniz(1000) == ref[0]
             assert fused_comp(ints) == ref[1]
@@ -84,12 +84,12 @@ def test_tier3_automatic_loops_fusion_and_arrays(tmp_path):
         st = rt.stats()["tier3"]
         assert st["zig_compiled"] + st["kernel_matches"] == 6
         assert st["kernel_matches"] >= 2
-        assert zigaccel.hook.code_stats(dot_zip.__code__)["hits"] > 0
+        assert epona.hook.code_stats(dot_zip.__code__)["hits"] > 0
         fused_recs = [f for f in st["functions"] if f["qualname"].endswith("fused_comp")]
         assert fused_recs and "fusion:elim_intermediate_list" in fused_recs[0]["optimizations"]
 
     # Second fresh runtime against the SAME disk cache should get 100% cache hits!
-    with zigaccel.AcceleratorRuntime(cfg) as rt2:
+    with epona.AcceleratorRuntime(cfg) as rt2:
         for _ in range(4):
             assert leibniz(1000) == ref[0]
             assert sieve(2000) == ref[2]
@@ -109,12 +109,12 @@ def test_tier3_analyze_diagnostics():
         d["k"] = 1
         return d
 
-    rep_good = zigaccel.analyze(good_fn, 100)
+    rep_good = epona.analyze(good_fn, 100)
     assert rep_good["eligible"] is True
     assert rep_good["return_type"] == "f64"
     assert rep_good["gil_free"] is False  # mutable math module attribute
 
-    rep_bad = zigaccel.analyze(bad_fn, {"a": 1})
+    rep_bad = epona.analyze(bad_fn, {"a": 1})
     assert rep_bad["eligible"] is False
     assert "reason" in rep_bad
 
@@ -129,15 +129,15 @@ def test_streaming_early_exit_and_element_guard(container):
 
     # The unused tail must not force guard failure or eager conversion.
     xs = container([-1.] + [2.] * 30 + [object()])
-    with zigaccel.install(loop_threshold=1):
+    with epona.install(loop_threshold=1):
         assert first_negative(xs) == -1.
-        assert zigaccel.hook.code_stats(first_negative.__code__)["hits"] > 0
+        assert epona.hook.code_stats(first_negative.__code__)["hits"] > 0
         with pytest.raises(TypeError):
             first_negative(container([1.] * 30 + [object()]))
 
 
 def test_early_cache_load_needs_neither_zig_nor_lifting(tmp_path, monkeypatch):
-    from zigaccel.tier3 import compiler, lifter
+    from epona.tier3 import compiler, lifter
 
     def triangle(n):
         result = 0
@@ -146,18 +146,18 @@ def test_early_cache_load_needs_neither_zig_nor_lifting(tmp_path, monkeypatch):
         return result
 
     config = AccelConfig(cache_dir=tmp_path, loop_threshold=1)
-    with zigaccel.AcceleratorRuntime(config):
+    with epona.AcceleratorRuntime(config):
         assert triangle(100) == 4950
-        assert zigaccel.hook.code_stats(triangle.__code__)["hits"] == 1
+        assert epona.hook.code_stats(triangle.__code__)["hits"] == 1
 
     def unexpected(*args, **kwargs):
         raise AssertionError("warm manifest path performed compiler work")
 
     monkeypatch.setattr(compiler, "find_zig_executable", unexpected)
     monkeypatch.setattr(lifter, "lift_code_to_ir", unexpected)
-    with zigaccel.AcceleratorRuntime(config) as rt:
+    with epona.AcceleratorRuntime(config) as rt:
         assert triangle(101) == 5050
-        assert zigaccel.hook.code_stats(triangle.__code__)["hits"] == 1
+        assert epona.hook.code_stats(triangle.__code__)["hits"] == 1
         assert any(f["qualname"].endswith("triangle") and f["cache_hit"]
                    for f in rt.stats()["tier3"]["functions"])
 
@@ -229,7 +229,7 @@ def test_structural_precompiled_kernel_families_compiler_free():
     ref_sum_f = sum_loop_f(floats)
     ref_dot_f = dot_f(floats, floats)
 
-    with zigaccel.install(
+    with epona.install(
         enable_tier1=False, enable_tier2=False, enable_zig_jit=False, hot_threshold=4, loop_threshold=2
     ) as rt:
         for _ in range(6):
@@ -250,9 +250,9 @@ def test_structural_precompiled_kernel_families_compiler_free():
         assert st["zig_compiled"] == 0
         assert st["kernel_matches"] >= 9
         for fn in (sum_builtin, sum_loop_i, sum_loop_f, dot_i, dot_f, fused_affine_i, first_neg, count_pos, count_byte):
-            assert zigaccel.hook.code_stats(fn.__code__)["hits"] >= 3, f"{fn.__name__} did not hit natively!"
+            assert epona.hook.code_stats(fn.__code__)["hits"] >= 3, f"{fn.__name__} did not hit natively!"
         # Partial match MUST NOT attach
-        assert zigaccel.hook.code_stats(sum_plus_extra.__code__)["hits"] == 0
+        assert epona.hook.code_stats(sum_plus_extra.__code__)["hits"] == 0
 
         # Edge-case fallback parity: overflow, early-exit before invalid tail, mixed types
         assert sum_loop_i([10**30, 1]) == 10**30 + 1

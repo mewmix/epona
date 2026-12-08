@@ -292,7 +292,7 @@ extern PyObject *za_bin_batch_sum_field(
 
 static PyType_Slot VerifiedStr_slots[] = {{0, NULL}};
 static PyType_Spec VerifiedStr_spec = {
-    .name = "_zigaccel_core.VerifiedStr",
+    .name = "_epona_core.VerifiedStr",
     .basicsize = 0,
     .flags = Py_TPFLAGS_DEFAULT,
     .slots = VerifiedStr_slots,
@@ -498,7 +498,7 @@ static PyType_Slot Schema_slots[] = {
 };
 
 static PyType_Spec Schema_spec = {
-    .name = "_zigaccel_core.Schema",
+    .name = "_epona_core.Schema",
     .basicsize = sizeof(SchemaObject),
     .flags = Py_TPFLAGS_DEFAULT,
     .slots = Schema_slots,
@@ -600,7 +600,7 @@ static PyType_Slot LazyRecord_slots[] = {
 };
 
 static PyType_Spec LazyRecord_spec = {
-    .name = "_zigaccel_core.LazyRecord",
+    .name = "_epona_core.LazyRecord",
     .basicsize = sizeof(LazyRecordObject),
     .flags = Py_TPFLAGS_DEFAULT,
     .slots = LazyRecord_slots,
@@ -720,7 +720,7 @@ static PyType_Slot BinarySchema_slots[] = {
 };
 
 static PyType_Spec BinarySchema_spec = {
-    .name = "_zigaccel_core.BinarySchema",
+    .name = "_epona_core.BinarySchema",
     .basicsize = sizeof(BinarySchemaObject),
     .flags = Py_TPFLAGS_DEFAULT,
     .slots = BinarySchema_slots,
@@ -1287,7 +1287,7 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     else if (strcmp(name, "byte_freq") == 0) fn = (void *)abi_byte_freq;
     else Py_RETURN_NONE;
 
-    PyObject *cap = PyCapsule_New(fn, "zigaccel.native_fn", release_direct_kernel_capsule);
+    PyObject *cap = PyCapsule_New(fn, "epona.native_fn", release_direct_kernel_capsule);
     if (!cap) return NULL;
     Py_INCREF(m);
     if (PyCapsule_SetContext(cap, m) < 0) {
@@ -1392,14 +1392,14 @@ static PyModuleDef_Slot module_slots[] = {
 
 static struct PyModuleDef module_def = {
     PyModuleDef_HEAD_INIT,
-    .m_name = "_zigaccel_core",
-    .m_doc = "Portable CPython 3.11+ Limited API core runtime for zigaccel powered by Zig.",
+    .m_name = "_epona_core",
+    .m_doc = "Portable CPython 3.11+ Limited API core runtime for epona powered by Zig.",
     .m_size = sizeof(ModuleState),
     .m_methods = module_methods,
     .m_slots = module_slots,
     .m_free = module_free,
 };
 
-PyMODINIT_FUNC PyInit__zigaccel_core(void) {
+PyMODINIT_FUNC PyInit__epona_core(void) {
     return PyModuleDef_Init(&module_def);
 }

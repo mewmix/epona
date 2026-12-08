@@ -22,8 +22,8 @@ import types
 from dataclasses import dataclass
 from typing import Any
 
-from zigaccel.tier3.ir import IRBlock, IRFunction, IRInst, IRSlot, IRTerminator
-from zigaccel.tier3.types import TypeKind, promote_numeric
+from epona.tier3.ir import IRBlock, IRFunction, IRInst, IRSlot, IRTerminator
+from epona.tier3.types import TypeKind, promote_numeric
 
 
 class LiftError(Exception):

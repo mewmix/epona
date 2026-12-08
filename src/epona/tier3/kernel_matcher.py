@@ -1,4 +1,4 @@
-"""Exact structural IR matcher for zero-compilation precompiled `_zigaccel_core` kernels.
+"""Exact structural IR matcher for zero-compilation precompiled `_epona_core` kernels.
 
 Every matcher validates the ENTIRE reachable CFG, every instruction, every slot,
 and all overflow, comparison, empty-sequence, NaN, and dependency contracts.
@@ -10,9 +10,9 @@ from __future__ import annotations
 import functools
 from typing import Any
 
-from zigaccel.native_loader import CORE_AVAILABLE, core
-from zigaccel.tier3.ir import IRBlock, IRFunction, IRInst
-from zigaccel.tier3.types import TypeKind
+from epona.native_loader import CORE_AVAILABLE, core
+from epona.tier3.ir import IRBlock, IRFunction, IRInst
+from epona.tier3.types import TypeKind
 
 _CMP_OP_CODE = {
     "gt": 1,

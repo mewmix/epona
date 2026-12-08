@@ -10,12 +10,12 @@ import jsonschema
 import pytest
 from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
-import zigaccel
-from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
-from zigaccel.tier2.binary_schema import BinaryField, BinaryLayout
-from zigaccel.tier2.descriptors import CompiledSchema, compile_schema, is_pydantic_fast_construct_safe
+import epona
+from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
+from epona.tier2.binary_schema import BinaryField, BinaryLayout
+from epona.tier2.descriptors import CompiledSchema, compile_schema, is_pydantic_fast_construct_safe
 
-pytestmark = pytest.mark.skipif(not CORE_AVAILABLE, reason="_zigaccel_core required")
+pytestmark = pytest.mark.skipif(not CORE_AVAILABLE, reason="_epona_core required")
 
 
 @dataclass
@@ -198,7 +198,7 @@ def test_transparent_jsonschema_acceleration_and_error_parity():
     validator = jsonschema.Draft202012Validator(schema)
     valid_doc = {"id": 42, "name": "alice", "score": 9.5, "active": True, "tags": ["x", "y"]}
 
-    with zigaccel.install(enable_tier1=False, enable_tier2=True, enable_tier3=False):
+    with epona.install(enable_tier1=False, enable_tier2=True, enable_tier3=False):
         assert validator.is_valid(valid_doc) is True
         validator.validate(valid_doc)
 
@@ -213,7 +213,7 @@ def test_transparent_jsonschema_acceleration_and_error_parity():
             with pytest.raises(jsonschema.ValidationError):
                 validator.validate(bad)
 
-        st = zigaccel.stats()["tier2"]
+        st = epona.stats()["tier2"]
         assert st["hits"] >= 2
         assert st["fallbacks"] >= 10
 
@@ -222,7 +222,7 @@ def test_jsonschema_mutation_and_intersecting_bounds():
     rule = {"type": "integer", "minimum": 10, "exclusiveMinimum": 2,
             "maximum": 20, "exclusiveMaximum": 25}
     validator = jsonschema.Draft202012Validator({"type": "array", "items": rule})
-    with zigaccel.install(enable_tier3=False) as rt:
+    with epona.install(enable_tier3=False) as rt:
         assert validator.is_valid([12])
         assert rt.stats()["tier2"]["hits"] == 1
         assert not validator.is_valid([9])

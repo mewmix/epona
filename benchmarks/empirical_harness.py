@@ -1,4 +1,4 @@
-"""Comprehensive empirical harness for zigaccel optimization passes.
+"""Comprehensive empirical harness for epona optimization passes.
 
 Separates:
   - Environment & binary fingerprint (git SHA, Python/GCC/Zig, CPU/ISA, affinity, objdump counts)
@@ -25,9 +25,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-import zigaccel
-from zigaccel.config import AccelConfig
-from zigaccel.native_loader import hook
+import epona
+from epona.config import AccelConfig
+from epona.native_loader import hook
 
 
 class _Mallinfo2(ctypes.Structure):
@@ -69,7 +69,7 @@ def _env_info() -> dict[str, Any]:
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
     zig_ver = subprocess.check_output([sys.executable, "-m", "ziglang", "version"], text=True).strip()
     gcc_ver = subprocess.check_output(["gcc", "--version"], text=True).splitlines()[0]
-    hook_so = next((root / "src" / "zigaccel").glob("_zigaccel_hook*.so"), None)
+    hook_so = next((root / "src" / "epona").glob("_epona_hook*.so"), None)
     eval_frame_insns = None
     if hook_so is not None:
         dis = subprocess.check_output(["objdump", "-d", str(hook_so)], text=True)
@@ -125,7 +125,7 @@ def _measure_unsupported_overhead() -> dict[str, Any]:
                 out["str_fmt_ns"].append((time.perf_counter_ns() - t0) / iters)
             return out
 
-        with zigaccel.install(enable_tier1=False, enable_tier2=False, enable_tier3=True, hot_threshold=4):
+        with epona.install(enable_tier1=False, enable_tier2=False, enable_tier3=True, hot_threshold=4):
             if mode == "installed_disabled":
                 hook.set_enabled(False)
             else:
@@ -167,7 +167,7 @@ def _measure_unsupported_overhead() -> dict[str, Any]:
 def _measure_cold_metadata_footprint(n_funcs: int = 500) -> dict[str, Any]:
     # Measure in a clean subprocess so mallinfo2 reflects fresh CodeExtra allocations
     script = f"""
-import ctypes, ctypes.util, gc, json, zigaccel
+import ctypes, ctypes.util, gc, json, epona
 
 class Mallinfo2(ctypes.Structure):
     _fields_ = [(n, ctypes.c_size_t) for n in (
@@ -189,7 +189,7 @@ for f in funcs:
     f(1)
 gc.collect()
 
-with zigaccel.install(enable_tier1=False, enable_tier2=False, enable_tier3=True, hot_threshold=1000):
+with epona.install(enable_tier1=False, enable_tier2=False, enable_tier3=True, hot_threshold=1000):
     gc.collect()
     h0 = libc.mallinfo2().uordblks
     for f in funcs:
@@ -205,7 +205,7 @@ print(json.dumps({{"n_funcs": {n_funcs}, "uordblks_delta_bytes": h1 - h0, "bytes
 def _measure_compile_lifecycle() -> dict[str, Any]:
     # 1. Cold toolchain + cold specialization (fresh ZIG_GLOBAL_CACHE_DIR + fresh cache_dir)
     worker_cold = """
-import json, time, zigaccel
+import json, time, epona
 from pathlib import Path
 import sys
 
@@ -216,19 +216,19 @@ def tri(n):
     return s
 
 cache_dir = Path(sys.argv[1])
-with zigaccel.install(enable_tier1=False, enable_tier2=False, enable_tier3=True, loop_threshold=1, cache_dir=cache_dir) as rt:
+with epona.install(enable_tier1=False, enable_tier2=False, enable_tier3=True, loop_threshold=1, cache_dir=cache_dir) as rt:
     t0 = time.perf_counter_ns()
     assert tri(100) == 4950
     elapsed_ms = (time.perf_counter_ns() - t0) / 1e6
-    hits = zigaccel.hook.code_stats(tri.__code__)["hits"]
+    hits = epona.hook.code_stats(tri.__code__)["hits"]
     assert hits > 0
 print(json.dumps({"elapsed_ms": round(elapsed_ms, 3), "hits": hits}))
 """
     worker_warm_new_proc = """
-import json, time, zigaccel
+import json, time, epona
 from pathlib import Path
 import sys
-from zigaccel.tier3 import compiler, lifter
+from epona.tier3 import compiler, lifter
 
 def tri(n):
     s = 0
@@ -243,11 +243,11 @@ compiler.find_zig_executable = boom
 lifter.lift_code_to_ir = boom
 
 cache_dir = Path(sys.argv[1])
-with zigaccel.install(enable_tier1=False, enable_tier2=False, enable_tier3=True, loop_threshold=1, cache_dir=cache_dir) as rt:
+with epona.install(enable_tier1=False, enable_tier2=False, enable_tier3=True, loop_threshold=1, cache_dir=cache_dir) as rt:
     t0 = time.perf_counter_ns()
     assert tri(100) == 4950
     elapsed_ms = (time.perf_counter_ns() - t0) / 1e6
-    hits = zigaccel.hook.code_stats(tri.__code__)["hits"]
+    hits = epona.hook.code_stats(tri.__code__)["hits"]
     assert hits > 0
 print(json.dumps({"elapsed_ms": round(elapsed_ms, 3), "hits": hits}))
 """

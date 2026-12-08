@@ -7,7 +7,7 @@ __all__ = ["TypeKind", "ValueType", "observe_value_type"]
 
 def __getattr__(name: str):
     if name in __all__:
-        from zigaccel.tier3 import types as _types
+        from epona.tier3 import types as _types
 
         val = getattr(_types, name)
         globals()[name] = val

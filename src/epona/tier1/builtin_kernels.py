@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from zigaccel.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
-from zigaccel.tier1.registry import KernelRegistry, KernelSpec
+from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
+from epona.tier1.registry import KernelRegistry, KernelSpec
 
 
 def _binascii_unhexlify_fast(hexstr: Any) -> Any:
