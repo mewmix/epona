@@ -2,8 +2,8 @@
 
 `epona` implements a three-tier hybrid native acceleration architecture for CPython backed by two native extension modules:
 
-1. **`_epona_core.abi3.so`** (CPython 3.11+ Limited API, `Py_LIMITED_API = 0x030B0000`): Portable Zig + C runtime requiring **zero Zig compiler on end-user machines**. Contains SIMD primitives, Tier 1 kernels, the Tier 2 recursive schema & binary descriptor engine, provenance-carrying `VerifiedStr`, `LazyRecord`, zero-copy `Py_buffer` interoperability, and a bounded `std.Thread.Pool` with clean unload teardown.
-2. **`_epona_hook` (`native/eval_hook.c`)** (Optional CPython 3.12 extension): Installs a lightweight PEP 523 frame evaluation hook (`_PyInterpreterState_SetEvalFrameFunc`), attaches per-code metadata via `PyUnstable_Code_GetExtra`, registers fine-grained `PyDict_Watch` / `PyType_Watch` / closure-cell guards, and dispatches hot functions directly to native Zig C-ABI entrypoints via a 4-entry Polymorphic Inline Cache (PIC).
+1. **`_epona_core`** (CPython 3.11+ Limited API, `Py_LIMITED_API = 0x030B0000`): Portable Zig + C runtime requiring **zero Zig compiler on end-user machines**. Contains SIMD primitives, Tier 1 kernels, the Tier 2 recursive schema & binary descriptor engine, provenance-carrying `VerifiedStr`, `LazyRecord`, zero-copy `Py_buffer` interoperability, and a bounded `std.Thread.Pool` with clean unload teardown.
+2. **`_epona_hook` (`native/eval_hook.c`)** (version-specific CPython 3.11–3.15 extension; ordinary GIL-enabled builds): Installs a lightweight PEP 523 frame evaluation hook (`_PyInterpreterState_SetEvalFrameFunc`), uses compact per-code metadata and version-specific code-extra APIs through `native/py_frame_adapter.h`, registers dependency guards using dictionary/type watchers where available (dictionary version guards on 3.11) and closure-cell checks, and dispatches hot functions directly to native Zig C-ABI entrypoints via a bounded representation-aware Polymorphic Inline Cache (PIC).
 
 ```mermaid
 flowchart TD
@@ -12,14 +12,14 @@ flowchart TD
     App --> T2["Tier 2: Schema / JSON Schema / BinaryLayout"]
 
     Hook -->|"Cold / Blacklisted"| CPython["Stock CPython _PyEval_EvalFrameDefault"]
-    Hook -->|"Hot Call + Guards Pass (PIC)"| Native["Native Zig Machine Code (dlopen .so) or Precompiled Kernel"]
+    Hook -->|"Hot Call + Guards Pass (PIC)"| Native["Native Zig Machine Code or Precompiled Kernel"]
     Native -->|"Deopt Before Side Effects (GUARD_FALLBACK)"| CPython
 
-    Hook -->|"Compile Trigger"| Lifter["Bytecode -> Typed CFG/SSA IR Lifter"]
+    Hook -->|"Compile Trigger"| Lifter["Bytecode -> Typed IR/CFG Lifter"]
     Lifter --> Opt["Optimizer: Comprehension Fusion, Const-Fold, DCE, GIL Analysis"]
     Opt --> KM{"Matches Precompiled Kernel?"}
-    KM -->|"Yes (<0.1 ms)"| Core["_epona_core.abi3.so"]
-    KM -->|"No"| Codegen["Header-Free Zig 0.14 Codegen + Content-Addressed Disk Cache"]
+    KM -->|"Yes"| Core["_epona_core.abi3.so"]
+    KM -->|"No"| Codegen["Zig 0.14 Codegen + Version-Isolated Disk Cache"]
     Codegen --> Native
 
     T1 --> Core
@@ -32,10 +32,7 @@ flowchart TD
 2. **Unique `GUARD_FALLBACK` Sentinel**: Unlike Ethereum ABI decoders (which never return `None`), generalized Python functions and `Optional[T]` schemas legitimately return `None`. `_epona_core` allocates a unique singleton object `GUARD_FALLBACK` so zero-exception guard failures never collide with `None`.
 3. **Provenance Tracking (`VerifiedStr`)**: Generalized from `VerifiedAddress` to a lightweight `str` subtype checked via O(1) `Py_IS_TYPE` pointer comparison, eliminating redundant ASCII/format re-validation across nested boundaries.
 4. **Deferred Materialization (`LazyRecord`)**: Generalized from `LazyTransfer` to any `BinaryLayout`. `za_bin_scan_lazy` validates frame framing and records byte offsets in a single Zig pass; field `PyObject*`s are constructed on demand only for accessed fields.
-5. **Direct Slot-Level Construction & Empirical Evidence Against Regressing Rust `pydantic_core`**: `ape-zig-research` beat `pydantic_core` by 14.7× on `Receipt` because `Receipt` called a pure-Python Keccak address validator (`11.7 µs × 3`). Benchmarking `epona`'s `abi3` single-item Pydantic slot constructor against plain all-Rust `pydantic_core` revealed that CPython 3.12's managed-dict replacement (`set_dict`) + `PySet_New` made single-item plain `BaseModel.model_validate` slightly slower (`0.91×`). Accordingly:
-   - `enable_pydantic_override` defaults to `False` (zero regression on plain Rust `pydantic_core` models).
-   - Pure-Python `jsonschema` validation (which has no Rust engine) runs through the exact same `Schema` arena using zero-copy `try_check()` for a **55.6× speedup**.
-   - Batch dict validation (`try_validate_batch`) achieves **5.34×** over `pydantic_core`, and fused zero-allocation `filter_sum` achieves **48.95×**.
+5. **Pydantic and JSON Schema**: Single-item Pydantic overrides remain opt-in because the existing Rust implementation can be faster. The empirical ledger replaces earlier inequivalent comparisons with like-for-like validation and aggregation benchmarks. Tier 2 uses native descriptor arenas, with guarded fallback for unsupported schemas.
 6. **No Python-Wrapper Regressions on C Stdlib Calls**: Wrapping CPython's C `binascii.unhexlify` in a Python dispatch shim regressed single-call latency to `0.16×` due to Python wrapper overhead (`~1 µs` on a `0.18 µs` C call). We removed auto-wrapping of C `binascii` and use SIMD hex via zero-overhead batch/parallel (`1.92×`) and fused compositions (`unhex + byte_freq`).
 
 ## PEP 523 Frame Ownership & Guard Architecture (`native/eval_hook.c`)
@@ -46,13 +43,15 @@ flowchart TD
   - `PyDict_Watch` on `f_builtins` detects any builtin shadowing in O(1).
   - `PyType_Watch` detects class/method monkey-patching in O(1).
   - Closure-cell guards snapshot `PyCell_GET(cell)` pointers for captured read-only freevars and verify pointer identity on entry (~1 ns/cell), immediately invalidating on `nonlocal` mutations.
-- **Polymorphic Inline Cache (PIC)**: Up to 4 argument-type specializations per code object. Value-guard deopts (e.g., `i64` overflow on an already-matched `(list,)` specialization) immediately fall back to `_PyEval_EvalFrameDefault` without thrashing recompilation.
+- **Polymorphic Inline Cache (PIC)**: Up to 4 representation-aware specializations per code object. Value-guard deopts (e.g., `i64` overflow on an already-matched `(list,)` specialization) immediately fall back to `_PyEval_EvalFrameDefault` without thrashing recompilation.
 
 ## Tier 3 Compilation Pipeline (`src/epona/tier3/`)
 
-1. **Bytecode Lifter (`lifter.py`)**: Lifts CPython 3.12 `dis.get_instructions` directly from `PyCodeObject` (works without `.py` source files, handles PEP 709 inlined list comprehensions, `range`/`zip`/`enumerate`, fresh arrays `[val] * n`, cold `RAISE_VARARGS` blocks lowered to `deopt`, read-only closures, and self-recursion).
+1. **Bytecode Lifter (`lifter.py`)**: Normalizes CPython 3.11–3.15 bytecode using target-interpreter `dis` metadata through `bytecode_frontend.py` (works without `.py` source files, handles PEP 709 inlined list comprehensions on 3.12+, `range`/`zip`/`enumerate`, fresh arrays `[val] * n`, cold `RAISE_VARARGS` blocks lowered to `deopt`, read-only closures, and self-recursion).
 2. **Typed IR & Optimizer (`ir.py`, `optimizer.py`)**:
    - **Comprehension-to-Scalar Fusion**: Detects non-escaping `list_new` + `list_append` + `fresh_list_sum` patterns (PEP 709 `sum([expr for x in xs if pred])`) and rewrites them into a single unboxed scalar accumulator, cutting peak Python memory by **755×** (`807 KB → 1 KB`).
    - Constant folding, dead-code elimination, and GIL-release eligibility analysis.
-3. **Zero-Compile Kernel Matcher (`kernel_matcher.py`)**: Recognizes common reductions (`sum(xs)`, `dot(xs, ys)`) and binds directly to precompiled `_epona_core.abi3.so` kernels in `< 0.1 ms`.
-4. **Header-Free Zig 0.14 Codegen & LRU Disk Cache (`codegen.py`, `compiler.py`)**: Emits standalone Zig using ~25 `extern fn` CPython C API declarations (skipping 50k-line `Python.h` parsing → **110–240 ms** cold compile, **1–2 ms** warm cache load via `dlopen`). Uses Zig 0.14 labeled switch (`sw: switch (bb)`) for arbitrary CFG lowering into LLVM-optimized machine loops.
+3. **Zero-Compile Kernel Matcher (`kernel_matcher.py`)**: Matches verified structural integer reductions, zip dot products, filtered integer reductions, enumerate early-exit searches and byte counting against precompiled kernels. No Zig compiler is required for these paths.
+4. **Zig Codegen & Persistent Cache (`codegen.py`, `compiler.py`)**: Emits Zig 0.14.1 native artifacts and loads compatible cached libraries through platform-specific dynamic loader interfaces. Cache identity includes the interpreter ABI and frontend fingerprint. Windows JIT uses libc-free DLLs and resolves CPython exports at runtime.
+
+The optimizer also supports bounded leaf inlining, sequence streaming and profitability-based admission. See [compatibility](COMPATIBILITY.md), [limitations](LIMITATIONS.md) and the [empirical ledger](../benchmarks/empirical/OPTIMIZATION_LEDGER.md) for current scope, measured checkpoints and remaining work.
