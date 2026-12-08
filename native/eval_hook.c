@@ -144,6 +144,10 @@ static CodeMeta g_ineligible_sentinel = {
     .spec = NULL,
 };
 
+/* Internal non-NULL sentinel returned by za_dispatch_mono / za_eval_poly_or_miss
+ * to unwind their C stack frames before za_eval_frame tail-calls CPython. */
+static PyObject g_fallback_marker;
+
 #define GUARD_BIT_GLOBALS  (1u << 0)
 #define GUARD_BIT_BUILTINS (1u << 1)
 #define GUARD_BIT_TYPES    (1u << 2)
@@ -995,7 +999,7 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss(
                 return za_trigger_compile(tstate, frame, throwflag, code, meta);
             }
         }
-        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+        return &g_fallback_marker;
     }
 
     spec->guard_fails++;
@@ -1003,7 +1007,7 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss(
     int fast_ok = epona_can_pop_frame_fast(tstate, frame);
     if (!fast_ok) {
         g_total_frame_ineligible++;
-        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+        return &g_fallback_marker;
     }
     if (!guards_valid(spec, frame)) {
         g_total_dep_invalidations++;
@@ -1018,11 +1022,13 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss(
             return za_trigger_compile(tstate, frame, throwflag, code, meta);
         }
     }
-    return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    return &g_fallback_marker;
 }
 
 /* Dedicated monomorphic native dispatcher: keeps za_eval_frame razor-thin and
- * free of stack-canary / native-call register pressure on unsupported frames. */
+ * free of stack-canary / native-call register pressure on unsupported frames.
+ * Returns &g_fallback_marker when execution must fall back to CPython, allowing
+ * za_eval_frame to unwind this frame before tail-calling _PyEval_EvalFrameDefault. */
 static EPONA_NOINLINE PyObject *za_dispatch_mono(
     PyThreadState *tstate,
     _PyInterpreterFrame *frame,
@@ -1032,6 +1038,9 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono(
 ) {
     if (g_telemetry_level >= TELEMETRY_COUNTERS) {
         g_total_eval_calls++;
+    }
+    if (EPONA_UNLIKELY(!epona_c_stack_has_headroom(tstate))) {
+        return &g_fallback_marker;
     }
 
     SpecState *spec = meta->spec;
@@ -1132,7 +1141,11 @@ static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame
         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
     }
     if (EPONA_LIKELY(meta->state == STATE_SPECIALIZED)) {
-        return za_dispatch_mono(tstate, frame, throwflag, code, meta);
+        PyObject *res = za_dispatch_mono(tstate, frame, throwflag, code, meta);
+        if (EPONA_LIKELY(res != &g_fallback_marker)) {
+            return res;
+        }
+        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
     }
     return za_eval_cold(tstate, frame, throwflag, code, meta);
 }

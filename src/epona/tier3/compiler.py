@@ -99,7 +99,8 @@ class ZigNativeCompiler:
         self._zig_probed: bool = False
         self._zig_version: str | None = None
         self._cache_dir = config.cache_dir / "v2"
-        self._zig_global_cache = config.cache_dir / "zig-global-cache"
+        env_zig_cache = os.environ.get("ZIG_GLOBAL_CACHE_DIR")
+        self._zig_global_cache = Path(env_zig_cache) if env_zig_cache else (config.cache_dir / "zig-global-cache")
         self._dirs_ready = False
         self._compiled_count = 0
 
@@ -329,7 +330,6 @@ class ZigNativeCompiler:
                 "-O",
                 "ReleaseFast",
                 "-mcpu=baseline",
-                "-lc",
                 f"-femit-bin={out_tmp}",
             ]
             if sys.platform == "win32":
@@ -337,7 +337,7 @@ class ZigNativeCompiler:
                 win_arch = "aarch64" if "arm64" in plat else "x86_64"
                 cmd.extend(["-target", f"{win_arch}-windows-gnu"])
             else:
-                cmd.append("-fPIC")
+                cmd.extend(["-lc", "-fPIC"])
                 if sys.platform == "darwin":
                     cmd.extend(["-undefined", "dynamic_lookup"])
 

@@ -649,8 +649,9 @@ def generate_zig_source(
             [*(f"p_{p.slot_id}: {_zig_ty(p.ty)}" for p in ir.params), "depth: u32", "deopt: *bool"]
         )
         rty_z = _zig_ty(ir.return_type)
+        max_rec_depth = 400 if is_win else 900
         lines.append(f"fn za_inner({psig}) {rty_z} {{")
-        lines.append(f"    if (depth > 900) {{ deopt.* = true; return {_zig_default(ir.return_type)}; }}")
+        lines.append(f"    if (depth > {max_rec_depth}) {{ deopt.* = true; return {_zig_default(ir.return_type)}; }}")
         for p in ir.params:
             lines.append(f"    var s_{p.slot_id}: {_zig_ty(p.ty)} = p_{p.slot_id}; _ = &s_{p.slot_id};")
         for sid, slot in sorted(ir.slots.items()):
@@ -679,7 +680,8 @@ def generate_zig_source(
         lines.append("    }")
     lines.append(f"    if (nargs != {len(ir.params)}) {{ guard_failed.* = 1; return null; }}")
     if needs_alloc:
-        lines.append("    const alloc = std.heap.c_allocator;")
+        alloc_expr = "std.heap.page_allocator" if is_win else "std.heap.c_allocator"
+        lines.append(f"    const alloc = {alloc_expr};")
 
     # 1. Unbox parameter slots with strict exact-type guards
     for i, p in enumerate(ir.params):

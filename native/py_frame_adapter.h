@@ -24,6 +24,7 @@
 #  include <internal/pycore_interpframe.h>
 #  include <internal/pycore_instruments.h>
 #  include <internal/pycore_stackref.h>
+#  include <internal/pycore_tstate.h>
 #else
 #  include <internal/pycore_frame.h>
 #endif
@@ -199,6 +200,45 @@ static inline int epona_monitoring_active(PyThreadState *tstate, PyCodeObject *c
     }
     return 0;
 #endif
+}
+
+/* Guard native dispatch against overflowing smaller OS thread stacks (e.g. 1 MB on
+ * Windows) when Python recursion is already deep and a native recursive kernel would
+ * push hundreds of additional native frames below CPython's C stack soft limit. */
+static inline int epona_c_stack_has_headroom(PyThreadState *tstate) {
+#if EPONA_PY_311
+    if (EPONA_UNLIKELY(tstate->recursion_remaining < 200)) {
+        return 0;
+    }
+#else
+    if (EPONA_UNLIKELY(tstate->py_recursion_remaining < 200)) {
+        return 0;
+    }
+#endif
+#if EPONA_PY_312 || EPONA_PY_313
+    if (EPONA_UNLIKELY(tstate->c_recursion_remaining < 100)) {
+        return 0;
+    }
+#endif
+#if EPONA_PY_314_PLUS
+    _PyThreadStateImpl *_ts = (_PyThreadStateImpl *)tstate;
+    uintptr_t soft = _ts->c_stack_soft_limit;
+    if (soft != 0) {
+        volatile uintptr_t sp_probe = 0;
+        uintptr_t here = (uintptr_t)&sp_probe;
+        const uintptr_t headroom = (uintptr_t)(256 * 1024);
+        if (_ts->c_stack_top > soft) {
+            if (EPONA_UNLIKELY(here <= soft || (here - soft) < headroom)) {
+                return 0;
+            }
+        } else if (_ts->c_stack_top != 0 && _ts->c_stack_top < soft) {
+            if (EPONA_UNLIKELY(here >= soft || (soft - here) < headroom)) {
+                return 0;
+            }
+        }
+    }
+#endif
+    return 1;
 }
 
 /* =========================================================================
