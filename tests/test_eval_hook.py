@@ -76,15 +76,21 @@ def test_fine_grained_global_watcher_invalidation():
         for _ in range(5):
             assert fn(100) == sum(i * 2 for i in range(100))
         inv_before = hook.get_stats()["invalidations"]
-        # Mutating an unrelated module global MUST NOT trigger spurious invalidation
+        gf_before = hook.code_stats(fn.__code__)["guard_fails"]
+        # Mutating an unrelated module global MUST NOT trigger spurious watcher invalidation on 3.12+
         ns["UNRELATED"] = 999
         assert fn(100) == sum(i * 2 for i in range(100))
-        assert hook.get_stats()["invalidations"] == inv_before
+        if sys.version_info >= (3, 12):
+            assert hook.get_stats()["invalidations"] == inv_before
 
         # Mutating watched global FACTOR MUST immediately invalidate and preserve exact semantics!
         ns["FACTOR"] = 5
         assert fn(100) == sum(i * 5 for i in range(100))
-        assert hook.get_stats()["invalidations"] > inv_before
+        if sys.version_info >= (3, 12):
+            assert hook.get_stats()["invalidations"] > inv_before
+        else:
+            # CPython 3.11 uses ma_version_tag dict-version guards instead of PyDict_Watch
+            assert hook.code_stats(fn.__code__)["guard_fails"] > gf_before
 
 
 def test_closure_cell_mutation_guard():
@@ -331,18 +337,19 @@ def test_custom_builtins_and_dict_dealloc_cleanup():
         assert f_std(xs) == 13
         assert hook.code_stats(f_std.__code__)["guard_fails"] == gf_std_before
 
-        # Ephemeral watched dict creation & deallocation cleanup
-        watched_before = hook.get_stats()["watched_dicts_count"]
-        ephemeral_ns = {"K": 7}
-        exec("def ephem(x):\n    return x * K\n", ephemeral_ns)
-        efn = ephemeral_ns["ephem"]
-        for _ in range(6):
-            assert efn(3) == 21
-        assert hook.get_stats()["watched_dicts_count"] >= watched_before + 1
-        hook.reset_code(efn.__code__)
-        del efn, ephemeral_ns
-        gc.collect()
-        assert hook.get_stats()["watched_dicts_count"] <= watched_before
+        # Ephemeral watched dict creation & deallocation cleanup (PyDict_Watch: CPython 3.12+)
+        if sys.version_info >= (3, 12):
+            watched_before = hook.get_stats()["watched_dicts_count"]
+            ephemeral_ns = {"K": 7}
+            exec("def ephem(x):\n    return x * K\n", ephemeral_ns)
+            efn = ephemeral_ns["ephem"]
+            for _ in range(6):
+                assert efn(3) == 21
+            assert hook.get_stats()["watched_dicts_count"] >= watched_before + 1
+            hook.reset_code(efn.__code__)
+            del efn, ephemeral_ns
+            gc.collect()
+            assert hook.get_stats()["watched_dicts_count"] <= watched_before
 
 
 def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):

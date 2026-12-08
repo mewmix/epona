@@ -445,12 +445,25 @@ def _parse_cmp_against_const(blk: IRBlock, elem_slot: int, elem_reg_src: int, pr
     return None
 
 
+def _is_loop_continue(ir: IRFunction, bid: int, loop_bid: int) -> bool:
+    if bid == loop_bid:
+        return True
+    blk = ir.blocks.get(bid)
+    return (
+        blk is not None
+        and not blk.insts
+        and blk.term is not None
+        and blk.term.op == "jump"
+        and blk.term.targets == (loop_bid,)
+    )
+
+
 def _match_filtered_i64_loop(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | None:
     """Match BOTH:
       1. `c = init; for x in xs: if x <cmp> k: c += step; return c` (predicate count, i64/f64)
       2. `sum([scale * x + bias for x in xs if x <cmp> k])` (filtered affine sum, i64)
     """
-    if len(ir.params) != 1 or len(reachable) != 6 or ir.return_type != TypeKind.I64:
+    if len(ir.params) != 1 or len(reachable) not in (5, 6) or ir.return_type != TypeKind.I64:
         return None
     param = ir.params[0]
     is_i64 = _is_seq_i64(param.ty)
@@ -499,14 +512,15 @@ def _match_filtered_i64_loop(ir: IRFunction, reachable: set[int]) -> tuple[str, 
     if cmp_parsed is None:
         return None
     cmp_code, thresh, true_bid, false_bid = cmp_parsed
+    if true_bid in (ir.entry_block, loop_bid, body_bid, exit_bid):
+        return None
     if {ir.entry_block, loop_bid, body_bid, true_bid, false_bid, exit_bid} != reachable:
         return None
 
-    false_blk = ir.blocks[false_bid]
-    true_blk = ir.blocks[true_bid]
-    if false_blk.insts or false_blk.term is None or false_blk.term.op != "jump" or false_blk.term.targets != (loop_bid,):
+    if not _is_loop_continue(ir, false_bid, loop_bid):
         return None
-    if true_blk.term is None or true_blk.term.op != "jump" or true_blk.term.targets != (loop_bid,):
+    true_blk = ir.blocks[true_bid]
+    if true_blk.term is None or true_blk.term.op != "jump" or not _is_loop_continue(ir, true_blk.term.targets[0], loop_bid):
         return None
 
     # Pattern A: Predicate count (`acc += const_step`)
@@ -599,7 +613,7 @@ def _parse_affine_i64(rmap: dict[int, IRInst], reg: int, x_slot: int) -> tuple[i
 
 def _match_early_exit_enumerate(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | None:
     """`for i, x in enumerate(xs, start): if x <cmp> k: return i; return default`."""
-    if len(ir.params) != 1 or len(reachable) != 6 or ir.return_type != TypeKind.I64:
+    if len(ir.params) != 1 or len(reachable) not in (5, 6) or ir.return_type != TypeKind.I64:
         return None
     param = ir.params[0]
     if not _is_seq_i64(param.ty):
@@ -669,12 +683,13 @@ def _match_early_exit_enumerate(ir: IRFunction, reachable: set[int]) -> tuple[st
         return None
 
     true_bid, false_bid = body.term.targets
+    if true_bid in (ir.entry_block, loop_bid, body_bid, exit_bid):
+        return None
     if {ir.entry_block, loop_bid, body_bid, true_bid, false_bid, exit_bid} != reachable:
         return None
-    false_blk = ir.blocks[false_bid]
-    true_blk = ir.blocks[true_bid]
-    if false_blk.insts or false_blk.term is None or false_blk.term.op != "jump" or false_blk.term.targets != (loop_bid,):
+    if not _is_loop_continue(ir, false_bid, loop_bid):
         return None
+    true_blk = ir.blocks[true_bid]
     if (
         len(true_blk.insts) != 1
         or true_blk.insts[0].op != "load_slot"
@@ -693,7 +708,7 @@ def _match_early_exit_enumerate(ir: IRFunction, reachable: set[int]) -> tuple[st
 
 def _match_count_byte(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | None:
     """`c = init; for b in data: if b == needle: c += 1; return c` over bytes/bytearray + i64."""
-    if len(ir.params) != 2 or len(reachable) != 6 or ir.return_type != TypeKind.I64:
+    if len(ir.params) != 2 or len(reachable) not in (5, 6) or ir.return_type != TypeKind.I64:
         return None
     p_data, p_needle = ir.params
     if p_data.ty not in (TypeKind.BYTES, TypeKind.BYTEARRAY) or p_needle.ty != TypeKind.I64:
@@ -749,13 +764,19 @@ def _match_count_byte(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | 
         return None
 
     true_bid, false_bid = body.term.targets
+    if true_bid in (ir.entry_block, loop_bid, body_bid, exit_bid):
+        return None
     if {ir.entry_block, loop_bid, body_bid, true_bid, false_bid, exit_bid} != reachable:
         return None
-    false_blk = ir.blocks[false_bid]
-    true_blk = ir.blocks[true_bid]
-    if false_blk.insts or false_blk.term is None or false_blk.term.op != "jump" or false_blk.term.targets != (loop_bid,):
+    if not _is_loop_continue(ir, false_bid, loop_bid):
         return None
-    if true_blk.term is None or true_blk.term.op != "jump" or true_blk.term.targets != (loop_bid,) or len(true_blk.insts) != 4:
+    true_blk = ir.blocks[true_bid]
+    if (
+        true_blk.term is None
+        or true_blk.term.op != "jump"
+        or not _is_loop_continue(ir, true_blk.term.targets[0], loop_bid)
+        or len(true_blk.insts) != 4
+    ):
         return None
     ld_a, c1, add_i, st_a = true_blk.insts
     if (

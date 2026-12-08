@@ -5,6 +5,7 @@ from __future__ import annotations
 import builtins
 import concurrent.futures
 import math
+import sys
 
 import pytest
 
@@ -185,8 +186,11 @@ def test_builtin_sum_and_loop_have_distinct_float_semantics():
         return total * 2
 
     vals = [1e16, 1.0, -1e16]
+    stock_sum = sum(vals)
+    if sys.version_info >= (3, 12):
+        assert stock_sum == 1.0
     with epona.install(hot_threshold=1, loop_threshold=1):
-        assert builtin_sum(vals) == 1.0
+        assert builtin_sum(vals) == stock_sum
         assert loop(vals) == 0.0
         assert adjusted([2., 3.]) == 32.0
         assert epona.hook.code_stats(loop.__code__)["hits"] > 0

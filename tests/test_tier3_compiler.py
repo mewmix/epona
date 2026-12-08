@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 
 import pytest
 
@@ -82,11 +83,13 @@ def test_tier3_automatic_loops_fusion_and_arrays(tmp_path):
             assert fib(15) == ref[5]
 
         st = rt.stats()["tier3"]
-        assert st["zig_compiled"] + st["kernel_matches"] == 6
-        assert st["kernel_matches"] >= 2
+        has_pep709 = sys.version_info >= (3, 12)
+        assert st["zig_compiled"] + st["kernel_matches"] == (6 if has_pep709 else 5)
+        assert st["kernel_matches"] >= (2 if has_pep709 else 1)
         assert epona.hook.code_stats(dot_zip.__code__)["hits"] > 0
-        fused_recs = [f for f in st["functions"] if f["qualname"].endswith("fused_comp")]
-        assert fused_recs and "fusion:elim_intermediate_list" in fused_recs[0]["optimizations"]
+        if has_pep709:
+            fused_recs = [f for f in st["functions"] if f["qualname"].endswith("fused_comp")]
+            assert fused_recs and "fusion:elim_intermediate_list" in fused_recs[0]["optimizations"]
 
     # Second fresh runtime against the SAME disk cache should get 100% cache hits!
     with epona.AcceleratorRuntime(cfg) as rt2:
@@ -248,8 +251,12 @@ def test_structural_precompiled_kernel_families_compiler_free():
 
         st = rt.stats()["tier3"]
         assert st["zig_compiled"] == 0
-        assert st["kernel_matches"] >= 9
-        for fn in (sum_builtin, sum_loop_i, sum_loop_f, dot_i, dot_f, fused_affine_i, first_neg, count_pos, count_byte):
+        has_pep709 = sys.version_info >= (3, 12)
+        expected_fns = [sum_builtin, sum_loop_i, sum_loop_f, dot_i, dot_f, first_neg, count_pos, count_byte]
+        if has_pep709:
+            expected_fns.append(fused_affine_i)
+        assert st["kernel_matches"] >= len(expected_fns)
+        for fn in expected_fns:
             assert epona.hook.code_stats(fn.__code__)["hits"] >= 3, f"{fn.__name__} did not hit natively!"
         # Partial match MUST NOT attach
         assert epona.hook.code_stats(sum_plus_extra.__code__)["hits"] == 0

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import builtins
-import fcntl
+from contextlib import contextmanager
 import hashlib
 import json
 import marshal
@@ -20,6 +20,52 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from epona.config import AccelConfig
+from epona.tier3.bytecode_frontend import BYTECODE_FRONTEND_FINGERPRINT
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
+
+
+def _shared_lib_ext() -> str:
+    if sys.platform == "darwin":
+        return ".dylib"
+    if sys.platform == "win32":
+        return ".dll"
+    return ".so"
+
+
+@contextmanager
+def _exclusive_file_lock(lock_path: Path):
+    with lock_path.open("a+b") as lock:
+        if sys.platform == "win32":
+            lock.seek(0)
+            # Ensure at least 1 byte exists for msvcrt.locking.
+            if lock.tell() == 0 and lock_path.stat().st_size == 0:
+                lock.write(b"\0")
+                lock.flush()
+            lock.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.01)
+            try:
+                yield
+            finally:
+                lock.seek(0)
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 @dataclass(frozen=True)
@@ -37,7 +83,8 @@ def find_zig_executable() -> str | None:
         return zig
     spec = importlib.util.find_spec("ziglang")
     if spec and spec.origin:
-        cand = Path(spec.origin).with_name("zig")
+        exe_name = "zig.exe" if sys.platform == "win32" else "zig"
+        cand = Path(spec.origin).with_name(exe_name)
         if cand.exists():
             return str(cand)
     return None
@@ -88,7 +135,11 @@ class ZigNativeCompiler:
     def _cache_key(self, zig_source: str) -> str:
         h = hashlib.sha256()
         h.update(zig_source.encode("utf-8"))
-        h.update(f"|py={sys.version_info[:2]}|zig={self._get_zig_version()}|arch={platform.machine()}|{sys.platform}".encode())
+        soabi = sysconfig.get_config_var("SOABI") or ""
+        h.update(
+            f"|py={sys.version_info[:2]}|soabi={soabi}|bf={BYTECODE_FRONTEND_FINGERPRINT}"
+            f"|zig={self._get_zig_version()}|arch={platform.machine()}|{sys.platform}".encode()
+        )
         return h.hexdigest()[:24]
 
     def manifest_path(self, code, arg_types, namespace, builtin_namespace):
@@ -112,7 +163,8 @@ class ZigNativeCompiler:
                     return None
                 bindings.append((name, "builtin"))
         # Bump the format when changing the lifter, optimizer, codegen or native ABI.
-        identity = ("manifest-2", code.co_code, code.co_consts, code.co_names,
+        identity = ("manifest-3", BYTECODE_FRONTEND_FINGERPRINT,
+                    code.co_code, code.co_consts, code.co_names,
                     code.co_varnames, code.co_flags, code.co_argcount, code.co_kwonlyargcount,
                     code.co_exceptiontable, arg_types, bindings,
                     sys.implementation.cache_tag, sysconfig.get_config_var("SOABI"),
@@ -128,7 +180,8 @@ class ZigNativeCompiler:
 
     def _manifest_meta(self) -> dict[str, object]:
         return {
-            "schema_version": 2,
+            "schema_version": 3,
+            "frontend": BYTECODE_FRONTEND_FINGERPRINT,
             "abi": f"{sys.implementation.cache_tag}:{sysconfig.get_config_var('SOABI')}:{sys.version_info[:3]}",
             "target": f"{platform.machine()}:{sys.platform}:zig-0.14.1-ReleaseFast-baseline",
             "enable_gil_release": bool(self.config.enable_gil_release),
@@ -151,7 +204,7 @@ class ZigNativeCompiler:
                     return data
                 return None
             name = data.get("artifact")
-            ext = ".dylib" if sys.platform == "darwin" else ".so"
+            ext = _shared_lib_ext()
             if (not isinstance(name, str) or name != Path(name).name
                     or not name.startswith("za_") or not name.endswith(ext)):
                 return None
@@ -208,7 +261,7 @@ class ZigNativeCompiler:
     def _enforce_cache_limit(self) -> None:
         if not self.config.enable_disk_cache:
             return
-        self._trim("*.dylib" if sys.platform == "darwin" else "*.so")
+        self._trim(f"*{_shared_lib_ext()}")
 
     def _trim(self, pattern):
         files = []
@@ -232,12 +285,11 @@ class ZigNativeCompiler:
         self._ensure_dirs()
 
         key = self._cache_key(zig_source)
-        ext = ".dylib" if sys.platform == "darwin" else ".so"
+        ext = _shared_lib_ext()
         target_so = self._cache_dir / f"za_{key}{ext}"
 
         # A small fixed set of advisory locks also covers separate interpreters.
-        with (self._cache_dir / (key[0] + ".lock")).open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with _exclusive_file_lock(self._cache_dir / (key[0] + ".lock")):
             return self._compile_locked(zig_source, key, target_so, ext)
 
     def _compile_locked(self, zig_source, key, target_so, ext):

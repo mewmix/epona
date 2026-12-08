@@ -1,6 +1,7 @@
 """Installed-wheel smoke test; runs outside the checkout without Zig."""
 import importlib.util
 import sys
+import sysconfig
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,7 +9,8 @@ import epona
 from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE, hook
 
 assert sys.implementation.name == "cpython"
-assert sys.version_info[:2] == (3, 12)
+assert (3, 11) <= sys.version_info[:2] < (3, 16)
+assert not sysconfig.get_config_var("Py_GIL_DISABLED"), "Free-threaded CPython is unsupported"
 assert CORE_AVAILABLE and HOOK_AVAILABLE, "Wheel must contain both native extensions"
 assert importlib.util.find_spec("ziglang") is None, "Wheel unexpectedly requires Zig"
 assert "site-packages" in Path(epona.__file__).parts, epona.__file__

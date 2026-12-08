@@ -109,12 +109,15 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
         check=True,
     )
     core_dst = output_dir / "_epona_core.abi3.so"
-    shutil.copy2(core_so_tmp, core_dst)
+    core_stage = output_dir / f"._epona_core.abi3.so.tmp.{os.getpid()}"
+    shutil.copy2(core_so_tmp, core_stage)
+    os.replace(core_stage, core_dst)
     built.append(core_dst)
     print(f"Built {core_dst}")
 
-    # 2. Optional CPython 3.12 PEP 523 eval-frame hook + watchers extension
-    if build_hook and (3, 12) <= sys.version_info[:2] < (3, 13):
+    # 2. CPython 3.11-3.15 GIL-enabled PEP 523 eval-frame hook + watchers extension
+    is_free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+    if build_hook and (3, 11) <= sys.version_info[:2] < (3, 16) and not is_free_threaded:
         ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
         hook_so_tmp = build_dir / f"_epona_hook{ext_suffix}"
         subprocess.run(
@@ -133,7 +136,9 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
             check=True,
         )
         hook_dst = output_dir / f"_epona_hook{ext_suffix}"
-        shutil.copy2(hook_so_tmp, hook_dst)
+        hook_stage = output_dir / f"._epona_hook{ext_suffix}.tmp.{os.getpid()}"
+        shutil.copy2(hook_so_tmp, hook_stage)
+        os.replace(hook_stage, hook_dst)
         built.append(hook_dst)
         print(f"Built {hook_dst}")
 
