@@ -119,6 +119,8 @@ def dead_code_eliminate(ir: IRFunction) -> bool:
         "i64_bitand", "i64_bitor", "i64_bitxor", "i64_invert",
         "i64_lt", "i64_le", "i64_eq", "i64_ne", "i64_gt", "i64_ge",
         "f64_lt", "f64_le", "f64_eq", "f64_ne", "f64_gt", "f64_ge",
+        "i64_f64_lt", "i64_f64_le", "i64_f64_eq", "i64_f64_ne", "i64_f64_gt", "i64_f64_ge",
+        "f64_i64_lt", "f64_i64_le", "f64_i64_eq", "f64_i64_ne", "f64_i64_gt", "f64_i64_ge",
         "bool_eq", "bool_ne", "seq_len", "load_slot",
     }
     used_regs: set[int] = set()

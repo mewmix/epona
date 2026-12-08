@@ -847,16 +847,21 @@ def lift_code_to_ir(
                         r = ir.new_reg(TypeKind.BOOL)
                         blk.insts.append(IRInst(f"bool_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
                         stack.append(_Reg(r, TypeKind.BOOL))
-                    else:
-                        res_ty = promote_numeric(lhs.ty, rhs.ty)
-                        if res_ty is None:
-                            raise LiftError(f"unsupported compare '{cmp_sym}' on {lhs.ty.value}, {rhs.ty.value}")
-                        la = emit_cast_if_needed(blk, lhs, res_ty)
-                        rb = emit_cast_if_needed(blk, rhs, res_ty)
+                    elif lhs.ty == TypeKind.I64 and rhs.ty == TypeKind.F64:
                         r = ir.new_reg(TypeKind.BOOL)
-                        prefix = "i64" if res_ty == TypeKind.I64 else "f64"
-                        blk.insts.append(IRInst(f"{prefix}_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(la.reg, rb.reg)))
+                        blk.insts.append(IRInst(f"i64_f64_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
                         stack.append(_Reg(r, TypeKind.BOOL))
+                    elif lhs.ty == TypeKind.F64 and rhs.ty == TypeKind.I64:
+                        r = ir.new_reg(TypeKind.BOOL)
+                        blk.insts.append(IRInst(f"f64_i64_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    elif lhs.ty == rhs.ty and lhs.ty.is_numeric:
+                        r = ir.new_reg(TypeKind.BOOL)
+                        prefix = "i64" if lhs.ty == TypeKind.I64 else "f64"
+                        blk.insts.append(IRInst(f"{prefix}_{cmp_name}", dst=r, ty=TypeKind.BOOL, args=(lhs.reg, rhs.reg)))
+                        stack.append(_Reg(r, TypeKind.BOOL))
+                    else:
+                        raise LiftError(f"unsupported compare '{cmp_sym}' on {lhs.ty.value}, {rhs.ty.value}")
                     continue
 
                 if op == "BINARY_SUBSCR":
@@ -1013,15 +1018,12 @@ def lift_code_to_ir(
                                 raise LiftError(f"{bname}() requires numeric arguments")
                             cur: _Reg = call_args[0]
                             for nxt in call_args[1:]:
-                                rt = promote_numeric(cur.ty, nxt.ty)
-                                if rt is None:
-                                    raise LiftError(f"{bname}() incompatible types")
-                                la = emit_cast_if_needed(blk, cur, rt)
-                                rb = emit_cast_if_needed(blk, nxt, rt)
-                                r = ir.new_reg(rt)
-                                prefix = "i64" if rt == TypeKind.I64 else "f64"
-                                blk.insts.append(IRInst(f"{prefix}_{bname}", dst=r, ty=rt, args=(la.reg, rb.reg)))
-                                cur = _Reg(r, rt)
+                                if cur.ty != nxt.ty:
+                                    raise LiftError(f"{bname}() mixed int/float preserves concrete winner type in CPython")
+                                r = ir.new_reg(cur.ty)
+                                prefix = "i64" if cur.ty == TypeKind.I64 else "f64"
+                                blk.insts.append(IRInst(f"{prefix}_{bname}", dst=r, ty=cur.ty, args=(cur.reg, nxt.reg)))
+                                cur = _Reg(r, cur.ty)
                             stack.append(cur)
                         elif bname == "float" and nargs == 1:
                             a0 = call_args[0]

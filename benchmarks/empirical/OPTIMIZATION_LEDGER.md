@@ -103,3 +103,21 @@ Unavailable hardware counters or environment constraints are documented explicit
 - **Memory (`fused_comprehension_int` 50k)**: stock `py_traced_peak = 219,680 B` -> accel `1,101 B` (**199.5× reduction**)
 - **Status**: **Accepted** (baseline measurement integrity established).
 - **Next Action**: Pass 1 — P0 semantic and memory safety fixes (Section 2.1–2.5), reproducing every defect with failing native-executed tests before fixing.
+
+---
+
+## Pass 1.1 — P0 2.1: Exact Mixed `int`/`float` Comparisons & Mixed `min`/`max`
+
+- **Parent Commit**: `e2b302722735961001f5a3043cadb0125c812e87`
+- **Hypothesis / Defect**: `COMPARE_OP` in `tier3/lifter.py` promoted mixed `I64`/`F64` comparisons via `cast_i64_to_f64`, causing precision loss above `2**53` (reproduced natively: `eq_if(9007199254740993, 9007199254740992.0)` returned `True` with `hits=1`; mixed `min(9007199254740992, 9007199254740992.0)` returned `float` instead of `int`). Also fixed a Zig codegen bug on `bool` tuple returns (`orelse` on non-optional `*PyObject`).
+- **Affected Subsystem**: `src/zigaccel/tier3/lifter.py`, `src/zigaccel/tier3/codegen.py`, `src/zigaccel/tier3/optimizer.py`, `src/zigaccel/tier3/compiler.py`, `tests/test_p0_safety.py`
+- **Fix**:
+  - Added exact `i64_f64_*` and `f64_i64_*` IR comparison ops lowered to exact `pyCmpI64F64(a: i64, b: f64) ?std.math.Order` in Zig (handles `NaN`, `±inf`, `-0.0`, `±2**53 ± 1`, `i64` extremes without lossy `f64` conversion or deopt).
+  - Restricted builtin `min`/`max` lifting to homogeneous numeric types so concrete winner type and exact mixed comparison semantics stay in CPython.
+  - Fixed `bool` tuple return materialization in `codegen.py` and bumped manifest tag to `manifest-2`.
+- **Correctness Verification**:
+  - `tests/test_p0_safety.py`: tested all 6 operators × both operand orders × 288 boundary pairs (`2**53 ± 1`, `i64` min/max, `NaN`, `±inf`, `±0.0`, fractions) with verified native hits (`>= 288` hits per function) + mixed `min`/`max` concrete type parity.
+  - Full suite: **39 passed** (0 failed).
+- **Status**: **Accepted** (P0 semantic correctness fix).
+- **Next Action**: Pass 1.2 — P0 2.2 (borrowed pointers across GIL release & buffer contract) and P0 2.3 (descriptor bounds/overflow/cycle validation).
+

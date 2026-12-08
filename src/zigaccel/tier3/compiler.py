@@ -112,7 +112,7 @@ class ZigNativeCompiler:
                     return None
                 bindings.append((name, "builtin"))
         # Bump the format when changing the lifter, optimizer, codegen or native ABI.
-        identity = ("manifest-1", code.co_code, code.co_consts, code.co_names,
+        identity = ("manifest-2", code.co_code, code.co_consts, code.co_names,
                     code.co_varnames, code.co_flags, code.co_argcount, code.co_kwonlyargcount,
                     code.co_exceptiontable, arg_types, bindings,
                     sys.implementation.cache_tag, sysconfig.get_config_var("SOABI"),

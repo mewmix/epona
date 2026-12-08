@@ -145,6 +145,16 @@ inline fn pyIndex(idx: i64, len_u: usize) ?usize {
     if (adj < 0 or adj >= n) return null;
     return @intCast(adj);
 }
+
+inline fn pyCmpI64F64(a: i64, b: f64) ?std.math.Order {
+    if (std.math.isNan(b)) return null;
+    if (b < -9223372036854775808.0) return .gt;
+    if (b >= 9223372036854775808.0) return .lt;
+    const fl = @floor(b);
+    const fi: i64 = @intFromFloat(fl);
+    if (fl == b) return std.math.order(a, fi);
+    return if (a <= fi) .lt else .gt;
+}
 """
 
 
@@ -287,6 +297,26 @@ def _emit_body_switch(ir: IRFunction, lines: list[str], *, indent: str, is_recur
                     "bool_eq", "bool_ne"):
             sym = {"lt": "<", "le": "<=", "eq": "==", "ne": "!=", "gt": ">", "ge": ">="}[op.split("_")[1]]
             lines.append(f"{ind2}r_{d} = (r_{a[0]} {sym} r_{a[1]});")
+        elif op in ("i64_f64_lt", "i64_f64_le", "i64_f64_eq", "i64_f64_ne", "i64_f64_gt", "i64_f64_ge",
+                    "f64_i64_lt", "f64_i64_le", "f64_i64_eq", "f64_i64_ne", "f64_i64_gt", "f64_i64_ge"):
+            is_if = op.startswith("i64_f64_")
+            cmp_kind = op.rsplit("_", 1)[1]
+            # If f64_i64, swap order: (f OP i) <=> (i FLIPPED_OP f)
+            if not is_if:
+                cmp_kind = {"lt": "gt", "le": "ge", "gt": "lt", "ge": "le", "eq": "eq", "ne": "ne"}[cmp_kind]
+            ia, fb = (a[0], a[1]) if is_if else (a[1], a[0])
+            ord_expr = {
+                "lt": "ord_v == .lt",
+                "le": "ord_v != .gt",
+                "eq": "ord_v == .eq",
+                "ne": "ord_v != .eq",
+                "gt": "ord_v == .gt",
+                "ge": "ord_v != .lt",
+            }[cmp_kind]
+            nan_res = "true" if cmp_kind == "ne" else "false"
+            lines.append(
+                f"{ind2}r_{d} = if (pyCmpI64F64(r_{ia}, r_{fb})) |ord_v| ({ord_expr}) else {nan_res};"
+            )
         elif op == "math_sqrt":
             lines.append(f"{ind2}if (r_{a[0]} < 0.0) {{ deopt.* = true; break :sw; }}")
             lines.append(f"{ind2}r_{d} = @sqrt(r_{a[0]});")
@@ -601,12 +631,12 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
         lines.append(f"    const tup = PyTuple_New({len(ir.return_tuple_types)}) orelse return null;")
         for ti, tty in enumerate(ir.return_tuple_types):
             if tty == TypeKind.I64:
-                expr = f"PyLong_FromLongLong(@intCast(ret_tup_{ti}))"
+                lines.append(f"    const ti_{ti} = PyLong_FromLongLong(@intCast(ret_tup_{ti})) orelse {{ Py_DecRef(tup); return null; }};")
             elif tty == TypeKind.F64:
-                expr = f"PyFloat_FromDouble(ret_tup_{ti})"
+                lines.append(f"    const ti_{ti} = PyFloat_FromDouble(ret_tup_{ti}) orelse {{ Py_DecRef(tup); return null; }};")
             else:
-                expr = f"blk_b_{ti}: {{ const o: *PyObject = if (ret_tup_{ti}) &_Py_TrueStruct else &_Py_FalseStruct; Py_IncRef(o); break :blk_b_{ti} o; }}"
-            lines.append(f"    const ti_{ti} = {expr} orelse {{ Py_DecRef(tup); return null; }};")
+                lines.append(f"    const ti_{ti}: *PyObject = if (ret_tup_{ti}) &_Py_TrueStruct else &_Py_FalseStruct;")
+                lines.append(f"    Py_IncRef(ti_{ti});")
             lines.append(f"    _ = PyTuple_SetItem(tup, {ti}, ti_{ti});")
         lines.append("    return tup;")
     elif ir.return_type == TypeKind.I64:
