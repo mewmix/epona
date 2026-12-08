@@ -18,7 +18,7 @@ flowchart TD
     Hook -->|"Compile Trigger"| Lifter["Bytecode -> Typed IR/CFG Lifter"]
     Lifter --> Opt["Optimizer: Comprehension Fusion, Const-Fold, DCE, GIL Analysis"]
     Opt --> KM{"Matches Precompiled Kernel?"}
-    KM -->|"Yes"| Core["_epona_core.abi3.so"]
+    KM -->|"Yes"| Core["_epona_core"]
     KM -->|"No"| Codegen["Zig 0.14 Codegen + Version-Isolated Disk Cache"]
     Codegen --> Native
 
