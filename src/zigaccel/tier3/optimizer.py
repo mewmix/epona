@@ -188,7 +188,9 @@ def optimize_ir(ir: IRFunction) -> IRFunction:
     constant_fold(ir)
     dead_code_eliminate(ir)
 
-    ir.can_release_gil = (ir.has_loop or ir.is_recursive) and all(
+    if ir.inlined_calls:
+        ir.optimizations_applied.append(f"inline:scalar_leaf:{ir.inlined_calls}")
+    ir.can_release_gil = (ir.has_loop or ir.is_recursive) and not ir.dependencies and all(
         p.ty != TypeKind.BYTEARRAY for p in ir.params
     )
     if ir.can_release_gil:

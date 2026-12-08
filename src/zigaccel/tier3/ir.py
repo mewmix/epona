@@ -61,6 +61,9 @@ class IRFunction:
     return_type: TypeKind
     return_tuple_types: tuple[TypeKind, ...] = ()
     watched_globals: set[str] = field(default_factory=set)
+    # Captured during lifting, before compilation can release the GIL.
+    dependencies: list[tuple[Any, str | None, Any]] = field(default_factory=list)
+    inlined_calls: int = 0
     uses_builtins: bool = False
     has_loop: bool = False
     is_recursive: bool = False

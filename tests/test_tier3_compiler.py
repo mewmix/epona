@@ -111,7 +111,7 @@ def test_tier3_analyze_diagnostics():
     rep_good = zigaccel.analyze(good_fn, 100)
     assert rep_good["eligible"] is True
     assert rep_good["return_type"] == "f64"
-    assert rep_good["gil_free"] is True
+    assert rep_good["gil_free"] is False  # mutable math module attribute
 
     rep_bad = zigaccel.analyze(bad_fn, {"a": 1})
     assert rep_bad["eligible"] is False

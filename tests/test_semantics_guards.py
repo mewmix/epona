@@ -217,3 +217,43 @@ def test_float_divmod_native_results():
             got = pair(*ab)
             assert [v.hex() for v in got] == [v.hex() for v in ref]
         assert zigaccel.hook.code_stats(pair.__code__)["hits"] >= len(samples)
+
+
+def test_inlined_leaf_code_replacement_and_rebinding():
+    ns = {}
+    exec("def cost(x): return x * 3 + 1\n"
+         "def total(n):\n s = 0\n for i in range(n): s += cost(i)\n return s\n", ns)
+    total = ns["total"]
+    with zigaccel.install(loop_threshold=1) as rt:
+        assert total(100) == 14950
+        assert zigaccel.hook.code_stats(total.__code__)["hits"] == 1
+        assert any("inline:scalar_leaf:1" in f["optimizations"]
+                   for f in rt.stats()["tier3"]["functions"])
+        ns["cost"].__code__ = (lambda x: x - 2).__code__
+        assert total(100) == 4750
+        ns["cost"] = lambda x: 2
+        assert total(100) == 200
+
+
+def test_math_attribute_guard_and_trace_events(monkeypatch):
+    import sys
+
+    def root(x):
+        return math.sqrt(x)
+
+    with zigaccel.install(hot_threshold=1):
+        assert root(4.) == 2.
+        assert zigaccel.hook.code_stats(root.__code__)["hits"] == 1
+        seen = []
+        def trace(frame, event, arg):
+            if frame.f_code is root.__code__:
+                seen.append(event)
+            return trace
+        sys.settrace(trace)
+        try:
+            assert root(9.) == 3.
+        finally:
+            sys.settrace(None)
+        assert "call" in seen and "return" in seen
+        monkeypatch.setattr(math, "sqrt", lambda x: 42)
+        assert root(4.) == 42

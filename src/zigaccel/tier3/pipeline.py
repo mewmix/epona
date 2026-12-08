@@ -190,6 +190,7 @@ class Tier3Pipeline:
                 watched_global_keys=watched_globals,
                 watch_builtins=ir.uses_builtins,
                 closure_func=funcobj if code.co_freevars else None,
+                dependencies=tuple(ir.dependencies),
             )
             self._specialized_codes[id(code)] = code
             if cres.cache_hit:

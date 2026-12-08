@@ -265,6 +265,40 @@ def _find_reachable_blocks(
     return off_to_bid, blocks_raw
 
 
+def _inline_leaf(ir, block, fn, arguments):
+    """Splice a bounded straight-line scalar leaf into its caller's SSA values."""
+    code = fn.__code__
+    if (ir.inlined_calls >= 4 or len(code.co_code) > 96 or code.co_names
+            or code.co_freevars or code.co_cellvars or code.co_kwonlyargcount
+            or code.co_exceptiontable or len(arguments) != code.co_argcount
+            or any(not isinstance(a, _Reg) or not a.ty.is_numeric or a.is_char for a in arguments)):
+        raise LiftError("callee exceeds scalar leaf inlining budget")
+    leaf = lift_code_to_ir(code, tuple(a.ty for a in arguments), funcobj=fn)
+    body = leaf.blocks[leaf.entry_block]
+    if (len(leaf.blocks) != 1 or not body.term or body.term.op != "return"
+            or body.term.ret_reg is None or not leaf.return_type.is_numeric):
+        raise LiftError("callee requires non-scalar or branching lowering")
+    values = {}
+    slots = {i: arg.reg for i, arg in enumerate(arguments)}
+    arithmetic = {"i64_add", "i64_sub", "i64_mul", "i64_neg", "f64_add",
+                  "f64_sub", "f64_mul", "f64_div", "f64_neg", "cast_i64_to_f64"}
+    for ins in body.insts:
+        if ins.op == "store_slot":
+            slots[ins.args[0]] = values[ins.args[1]]
+        elif ins.op == "load_slot" and ins.args[0] in slots:
+            values[ins.dst] = slots[ins.args[0]]
+        elif ins.op in arithmetic or ins.op in ("const_i64", "const_f64"):
+            args = ins.args if ins.op.startswith("const_") else tuple(values[r] for r in ins.args)
+            dest = ir.new_reg(ins.ty)
+            block.insts.append(IRInst(ins.op, dst=dest, args=args, ty=ins.ty))
+            values[ins.dst] = dest
+        else:
+            raise LiftError("unsupported scalar leaf operation")
+    ir.dependencies.append((fn, None, code))
+    ir.inlined_calls += 1
+    return _Reg(values[body.term.ret_reg], leaf.return_type)
+
+
 def lift_code_to_ir(
     code: types.CodeType,
     arg_types: tuple[TypeKind, ...],
@@ -274,6 +308,8 @@ def lift_code_to_ir(
 ) -> IRFunction:
     if code.co_flags & (0x20 | 0x80 | 0x100 | 0x200 | 0x04 | 0x08):
         raise LiftError("generators, coroutines, *args, and **kwargs are not supported")
+    if code.co_kwonlyargcount or code.co_exceptiontable and "LIST_APPEND" not in {i.opname for i in dis.get_instructions(code)}:
+        raise LiftError("keyword-only arguments and exception handlers require CPython")
     if code.co_cellvars:
         raise LiftError("nested closure creation (co_cellvars) is not supported in Tier 3 yet")
     if len(arg_types) != code.co_argcount:
@@ -340,6 +376,8 @@ def lift_code_to_ir(
         ir.reg_types.clear()
         ir.next_reg = 0
         ir.watched_globals.clear()
+        ir.dependencies.clear()
+        ir.inlined_calls = 0
         ir.uses_builtins = False
         ir.has_loop = False
         ir.is_recursive = False
@@ -443,8 +481,11 @@ def lift_code_to_ir(
                     if cname not in closure_values:
                         raise LiftError(f"unknown closure cell '{cname}'")
                     cval = closure_values[cname]
-                    if isinstance(cval, types.FunctionType) and cval.__code__ is code:
+                    if cval is funcobj and type(cval) is types.FunctionType:
                         stack.append(_SelfFnRef())
+                    elif type(cval) is types.FunctionType:
+                        ir.dependencies.append((funcobj.__closure__[code.co_freevars.index(cname)], None, cval))
+                        stack.append(cval)
                     elif cval is math:
                         stack.append(_ModuleRef(cname, math))
                     elif isinstance(cval, types.BuiltinFunctionType) and cval.__module__ == "math" and cval.__name__ in _SUPPORTED_MATH_FUNCS:
@@ -572,8 +613,11 @@ def lift_code_to_ir(
                     if gname in f_globals:
                         ir.watched_globals.add(gname)
                         gval = f_globals[gname]
-                        if isinstance(gval, types.FunctionType) and gval.__code__ is code:
+                        if gval is funcobj and type(gval) is types.FunctionType:
                             stack.append(_SelfFnRef())
+                        elif type(gval) is types.FunctionType:
+                            ir.dependencies.append((f_globals, gname, gval))
+                            stack.append(gval)
                         elif gval is math:
                             stack.append(_ModuleRef(gname, math))
                         elif isinstance(gval, types.BuiltinFunctionType) and gval.__module__ == "math" and gval.__name__ in _SUPPORTED_MATH_FUNCS:
@@ -611,13 +655,22 @@ def lift_code_to_ir(
                     attr_name = str(ins.argval)
                     obj = stack.pop()
                     if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in _SUPPORTED_MATH_FUNCS:
+                        current = getattr(math, attr_name, None)
+                        if (type(current) is not types.BuiltinFunctionType
+                                or current.__module__ != "math" or current.__name__ != attr_name):
+                            raise LiftError("math function has been replaced")
+                        ir.dependencies.append((vars(math), attr_name, current))
                         if push_self_or_null:
                             stack.append(_Null())
                         stack.append(_MathFnRef(attr_name))
                         continue
                     if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in ("pi", "e", "tau"):
+                        value = getattr(math, attr_name, None)
+                        if type(value) is not float:
+                            raise LiftError("math constant has changed type")
+                        ir.dependencies.append((vars(math), attr_name, value))
                         r = ir.new_reg(TypeKind.F64)
-                        blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(float(getattr(math, attr_name)),)))
+                        blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(value,)))
                         stack.append(_Reg(r, TypeKind.F64))
                         continue
                     if isinstance(obj, _FreshListRef) and attr_name == "append":
@@ -876,6 +929,10 @@ def lift_code_to_ir(
                     top1 = stack.pop()
                     top2 = stack.pop()
                     callee = top1 if isinstance(top2, _Null) else top2
+
+                    if type(callee) is types.FunctionType:
+                        stack.append(_inline_leaf(ir, blk, callee, call_args))
+                        continue
 
                     if isinstance(callee, _SelfFnRef):
                         if nargs != len(ir.params):
