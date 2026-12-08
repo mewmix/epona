@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import os
 import time
 import types
 
@@ -10,6 +11,8 @@ from epona.config import AccelConfig
 from epona.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
 from epona.telemetry import CompilationRecord, Telemetry
 from functools import cached_property
+
+_PKG_ROOT_PREFIX = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
 
 class Tier3Pipeline:
@@ -32,8 +35,7 @@ class Tier3Pipeline:
         if any(mod_name == p or mod_name.startswith(p + ".") for p in self.config.excluded_module_prefixes):
             return True
         fn = code.co_filename or ""
-        pkg_root = str(__file__).rsplit("/tier3/", 1)[0]
-        if fn.startswith(pkg_root + "/"):
+        if fn.startswith(_PKG_ROOT_PREFIX):
             return True
         return False
 

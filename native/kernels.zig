@@ -35,15 +35,20 @@ pub extern fn za_long_from_limbs(module: Object, limbs: [*]const u64, count: usi
 pub extern fn za_get_readonly_buffer(obj: Object, out_ptr: *[*]const u8, out_len: *usize, out_view: *py.Py_buffer) c_int;
 pub extern fn za_get_f64_contiguous_buffer(obj: Object, out_ptr: *[*]const u8, out_len: *usize, out_view: *py.Py_buffer) c_int;
 pub extern fn za_release_buffer(view: *py.Py_buffer) void;
+pub extern fn za_set_value_error(msg: [*:0]const u8) Object;
+pub extern fn za_set_type_error(msg: [*:0]const u8) Object;
+pub extern fn za_set_memory_error(msg: [*:0]const u8) Object;
 
 pub fn valueError(msg: [:0]const u8) Object {
-    py.PyErr_SetString(py.PyExc_ValueError, msg.ptr);
-    return null;
+    return za_set_value_error(msg.ptr);
 }
 
 pub fn typeError(msg: [:0]const u8) Object {
-    py.PyErr_SetString(py.PyExc_TypeError, msg.ptr);
-    return null;
+    return za_set_type_error(msg.ptr);
+}
+
+pub fn memoryError(msg: [:0]const u8) Object {
+    return za_set_memory_error(msg.ptr);
 }
 
 /// Helper: extract exact Python int into i64 (rejecting bool and >64-bit ints).
@@ -407,8 +412,7 @@ export fn za_try_affine_map_f64(module: Object, list_obj: Object, scale: f64, bi
     var heap_buf: ?[]f64 = null;
     const vals: []f64 = if (n <= stack_buf.len) stack_buf[0..n] else blk: {
         heap_buf = alloc.alloc(f64, n) catch {
-            py.PyErr_SetString(py.PyExc_MemoryError, "out of memory");
-            return null;
+            return memoryError("out of memory");
         };
         break :blk heap_buf.?;
     };
@@ -442,8 +446,7 @@ export fn za_try_mean_var_f64(module: Object, list_obj: Object, ddof: c_int) Obj
     var heap_buf: ?[]f64 = null;
     const vals: []f64 = if (n <= stack_buf.len) stack_buf[0..n] else blk: {
         heap_buf = alloc.alloc(f64, n) catch {
-            py.PyErr_SetString(py.PyExc_MemoryError, "out of memory");
-            return null;
+            return memoryError("out of memory");
         };
         break :blk heap_buf.?;
     };

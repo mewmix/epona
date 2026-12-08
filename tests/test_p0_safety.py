@@ -413,30 +413,31 @@ def test_p0_2_5_reentrant_destructor_on_frame_pop_and_monitoring():
         assert target_fn(WithDtor()) == 123
         assert dtor_ran == [42]
 
-    # PEP 669 sys.monitoring bypass check
-    def mon_fn(n):
-        s = 0
-        for i in range(n):
-            s += i
-        return s
+    # PEP 669 sys.monitoring bypass check (introduced in CPython 3.12)
+    if hasattr(sys, "monitoring"):
+        def mon_fn(n):
+            s = 0
+            for i in range(n):
+                s += i
+            return s
 
-    with epona.install(loop_threshold=1):
-        assert mon_fn(100) == 4950
-        assert hook.code_stats(mon_fn.__code__)["hits"] == 1
-        seen_mon = []
-        tool_id = 4
-        sys.monitoring.use_tool_id(tool_id, "epona_test")
-        try:
-            sys.monitoring.register_callback(
-                tool_id,
-                sys.monitoring.events.PY_START,
-                lambda code, off: seen_mon.append(code.co_name),
-            )
-            sys.monitoring.set_events(tool_id, sys.monitoring.events.PY_START)
+        with epona.install(loop_threshold=1):
             assert mon_fn(100) == 4950
-        finally:
-            sys.monitoring.set_events(tool_id, 0)
-            sys.monitoring.free_tool_id(tool_id)
-        assert "mon_fn" in seen_mon
+            assert hook.code_stats(mon_fn.__code__)["hits"] == 1
+            seen_mon = []
+            tool_id = 4
+            sys.monitoring.use_tool_id(tool_id, "epona_test")
+            try:
+                sys.monitoring.register_callback(
+                    tool_id,
+                    sys.monitoring.events.PY_START,
+                    lambda code, off: seen_mon.append(code.co_name),
+                )
+                sys.monitoring.set_events(tool_id, sys.monitoring.events.PY_START)
+                assert mon_fn(100) == 4950
+            finally:
+                sys.monitoring.set_events(tool_id, 0)
+                sys.monitoring.free_tool_id(tool_id)
+            assert "mon_fn" in seen_mon
 
 

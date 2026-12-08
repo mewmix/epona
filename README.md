@@ -16,11 +16,16 @@ Built on [ape-zig-research](https://github.com/mewmix/ape-zig-research).
 
 ### Install a prebuilt wheel (no Zig toolchain)
 
-CI builds native CPython 3.12 wheels for Linux (manylinux 2.28, x86-64 and AArch64) and macOS (Intel and Apple Silicon). These targets must pass installed-wheel smoke tests before publishing. Windows, musllinux and other interpreter versions are not yet validated wheel targets.
+CI builds native wheels for ordinary GIL-enabled **CPython 3.11, 3.12, 3.13, 3.14, and 3.15** across:
+- **Linux**: `manylinux_2_28` and `musllinux_1_2` (`x86_64`, `aarch64`)
+- **macOS**: Intel (`x86_64`) and Apple Silicon (`arm64`)
+- **Windows**: `AMD64` and `ARM64`
+
+Every wheel target must pass compiler-free installed-wheel smoke tests before publishing. Free-threaded builds (`cp314t`/`cp315t`) and subinterpreters remain unsupported and are excluded from wheel publication.
 
 Open [GitHub Releases](https://github.com/mewmix/epona/releases) and choose the newest validated main prerelease. Each release includes exact, platform-specific installation commands, so no local Zig or C compiler is required.
 
-From your application project, use the matching wheel URL from the release notes:
+From your application project, use the matching wheel URL from the release notes (replacing `3.12` with any supported CPython 3.11–3.15 minor):
 
 ```bash
 uv run --python 3.12 --with "<wheel URL>" epona app.py
@@ -33,11 +38,11 @@ uv add "<wheel URL>"
 uv run epona app.py
 ```
 
-Replace the placeholder with the actual release asset URL. Wheels contain the native runtime; Zig is optional for new JIT specializations, not precompiled kernels or CPython fallback. After PyPI publishing is configured, development releases can also be installed with `uv add "epona==<release version>"` (explicit prerelease pin). No PyPI release is assumed yet.
+Replace the placeholder with the actual release asset URL. Wheels contain the native runtime (Tier 1, Tier 2, Tier 3 PEP 523 hook, and zero-JIT structural kernels); Zig is optional for new Tier 3 JIT specializations (installable via `epona[jit]` / `ziglang==0.14.1`). After PyPI publishing is configured, development releases can also be installed with `uv add "epona==<release version>"` (explicit prerelease pin). No PyPI release is assumed yet.
 
 ### Build from source
 
-Build from source with CPython 3.12 and Zig 0.14.1 on Linux (the reference development configuration):
+Build from source with GIL-enabled CPython 3.11–3.15 and Zig 0.14.1 (Linux, macOS, or Windows with MSVC build tools):
 
 ```bash
 git clone https://github.com/mewmix/epona.git
@@ -74,7 +79,7 @@ Direct script and module execution are already implemented. Inline code (`-c`) a
 | --- | --- |
 | 1 — Native kernels | Package/version-guarded substitution, SIMD kernels, buffer operations and native composition. |
 | 2 — Runtime schemas | Native descriptor arenas, JSON Schema and Pydantic adapters, binary layouts, lazy records and fused aggregation. |
-| 3 — Automatic specialization | CPython 3.12 PEP 523 eval-frame hook, typed bytecode IR/CFG, structural precompiled-kernel matching, guarded Zig compilation and persistent native artifact caching. |
+| 3 — Automatic specialization | CPython 3.11–3.15 PEP 523 eval-frame hook (`py_frame_adapter.h`), version-aware bytecode frontend, typed IR/CFG, structural precompiled-kernel matching, guarded Zig compilation and version-isolated persistent native artifact caching. |
 
 Tier 3 combines compact cold metadata, representation-aware polymorphic inline caches, per-namespace dependency epochs, bounded leaf inlining, sequence streaming and profitability-based compilation admission. Exact-type guards, checked arithmetic, dependency validation, and conservative fallback preserve CPython as semantic authority.
 
@@ -153,9 +158,9 @@ Equivalent explicit Tier 1/2 API comparisons: binary fused aggregation 5.10×, b
 
 ## Correctness and compatibility
 
-The campaign adds exact mixed int/float comparisons, buffer and GIL lifetime safeguards, descriptor validation, stale-compilation revalidation, frame ownership safeguards, runtime generations, representation-aware PICs, per-namespace dependency invalidation and bounded compilation profitability. The ledger records a sanitizer/ReleaseSafe checkpoint and 55 passing pytest tests at Pass 6; these are recorded results, not formal verification.
+The campaign adds exact mixed int/float comparisons, buffer and GIL lifetime safeguards, descriptor validation, stale-compilation revalidation, frame ownership and C-stack headroom safeguards, runtime generations, representation-aware PICs, per-namespace dependency invalidation and bounded compilation profitability. The ledger records ASan/UBSan checks (0 errors) and 76 passing pytest tests across CPython 3.11–3.15 on Linux (glibc and musl) and Windows; these are recorded empirical results, not formal verification.
 
-Tier 3 targets the CPython 3.12 frame layout. Do not assume compatibility with other interpreter versions, operating systems, subinterpreters or free-threaded builds without validation. Unsupported or unprofitable code falls back to CPython; cold compilation may outweigh short-lived workload gains.
+Full Tier 1, Tier 2, and Tier 3 support covers ordinary GIL-enabled **CPython 3.11, 3.12, 3.13, 3.14, and 3.15** on Linux (`manylinux_2_28` & `musllinux_1_2`, x86_64/aarch64), macOS (`x86_64`/`arm64`), and Windows (`AMD64`/`ARM64`). Free-threaded builds (`Py_GIL_DISABLED`, `cp314t`/`cp315t`) and subinterpreters remain explicitly unsupported until separately qualified. Unsupported or unprofitable code falls back to CPython; cold compilation may outweigh short-lived workload gains.
 
 ## Documentation & verification
 
@@ -178,18 +183,18 @@ uv pip install --python .venv/bin/python -e '.[dev]'
 
 ## CI and publishing
 
-Only pushes to `main` automatically run the release workflow. Feature branches and agent checkpoint commits do not trigger automatic CI; a manual workflow dispatch can validate a branch without publishing. Main builds must pass native tests, same-runner regression checks and all wheel smoke tests before releasing.
+Only pushes to `main` automatically run the release workflow. Feature branches and agent checkpoint commits do not trigger automatic CI; a manual workflow dispatch can validate a branch without publishing. Main builds must pass native tests, same-runner interleaved regression checks, Windows native+JIT verification, and all 40 wheel smoke tests before releasing.
 
 Each validated main build receives a unique PEP 440 development version (`0.1.0.devN`, where N is the workflow run number) embedded in wheel metadata and a matching GitHub prerelease tag (`v0.1.0.devN`). Reruns use the same version. The source base version is maintained in `pyproject.toml`; CI stamps only its disposable checkout and does not make recursive version-bump commits. Release notes include direct install commands for all built wheel targets.
 
 For optional PyPI publishing, configure the trusted publisher for owner `mewmix`, repository `epona`, workflow `wheels.yml`, environment `pypi`, restrict the environment to `main`, and set repository variable `PUBLISH_PYPI=true` only after confirming the package name is available. CI supplies unique versions automatically; published versions cannot be overwritten. CI artifacts are not public package releases.
 
-Hosted-runner regression checks compare stock-normalized runtime against the previous released main ancestor (falling back to the previous main commit before the first release) on the same runner, with explicit tolerances for noise; correctness and native-hit assertions remain mandatory. Review uploaded baseline/candidate JSON for failures. The historical ledger is not overwritten.
+Hosted-runner regression checks compare stock-normalized runtime across 3 interleaved baseline/candidate pairs against the previous released main ancestor (falling back to the previous main commit before the first release) on the same runner, with explicit tolerances for noise; correctness and native-hit assertions remain mandatory. Review uploaded baseline/candidate JSON for failures. The historical ledger is not overwritten.
 
 ## Interpreter portability
 
-Full Tier 3 support is currently CPython 3.12 only. The native core targets the 3.11 limited API, but additional interpreter versions require validation; the private frame hook and bytecode lifter must be adapted for each CPython minor. See the [portability campaign](docs/PORTABILITY_PLAN.md) for the 3.11–3.15, Windows and additional architecture roadmap.
+Full Tier 1, Tier 2, and Tier 3 support spans ordinary GIL-enabled **CPython 3.11–3.15** across Linux (`manylinux_2_28` & `musllinux_1_2`), macOS, and Windows (`AMD64` & `ARM64`). `_epona_core` is audited against `Py_LIMITED_API 0x030B0000` (`abi3audit`: 0 violations), `_epona_hook` isolates interpreter-version internals behind `native/py_frame_adapter.h`, and Tier 3 lowers bytecode via the target interpreter's own `dis` metadata in `src/epona/tier3/bytecode_frontend.py`. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) and [docs/PORTABILITY_PLAN.md](docs/PORTABILITY_PLAN.md) for the complete compatibility matrix, 5-version benchmark results, and remaining research targets (free-threaded CPython and subinterpreters).
 
 ## Development status
 
-Experimental native runtime under active optimization. Passes 0–6 are recorded; subsequent compiler/cache, IR, unboxing, inlining, schema and compatibility improvements remain in progress. Regenerate full-suite results after subsequent checkpoints before making release-wide performance claims.
+Experimental native runtime under active optimization. Passes 0–6 and the CPython 3.11–3.15 / multi-platform portability campaign are recorded in the [optimization ledger](benchmarks/empirical/OPTIMIZATION_LEDGER.md). Regenerate full-suite results after subsequent checkpoints before making release-wide performance claims.

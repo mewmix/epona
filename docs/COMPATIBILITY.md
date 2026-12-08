@@ -2,11 +2,31 @@
 
 ## Runtime & Platform Compatibility
 
-| Component | CPython 3.11 | CPython 3.12 | CPython 3.13+ | Linux x86_64 | macOS arm64/x86_64 | Zig Compiler Needed at Runtime? |
+All listed combinations target **ordinary GIL-enabled CPython** (`cp311`–`cp315`) and are qualified by full native builds, installed-wheel compiler-free smoke tests (`tests/wheel_smoke.py`), and native-hit verification.
+
+| Component | CPython 3.11 | CPython 3.12 | CPython 3.13 | CPython 3.14 | CPython 3.15 | Zig Compiler Needed at Runtime? |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `_epona_core.abi3.so` (Tier 1 + Tier 2) | Supported (`abi3`) | Verified | Supported (`abi3`) | Verified | Supported (`build_native.py`) | **No** (precompiled) |
-| `_epona_hook` (Tier 3 PEP 523 Hook) | Optional fallback | Verified | Needs 3.13 frame layout port | Verified | Supported (`-undefined dynamic_lookup`) | Only on Tier 3 JIT cold cache miss |
-| Tier 3 Disk Cache (Warm Load) | — | Verified | — | Verified | Supported | **No** (loads cached `.so`) |
+| `_epona_core` (Tier 1 + Tier 2, `Py_LIMITED_API 0x030B0000`, `abi3audit`: 0 violations) | Verified | Verified | Verified | Verified | Verified | **No** (precompiled) |
+| `_epona_hook` (Tier 3 PEP 523 Hook via `native/py_frame_adapter.h`) | Verified | Verified | Verified | Verified | Verified | Only on Tier 3 JIT cold cache miss |
+| Tier 3 Version-Aware Bytecode Frontend (`bytecode_frontend.py`) | Verified | Verified | Verified | Verified | Verified | Only on Tier 3 JIT cold cache miss |
+| Tier 3 Precompiled Structural Kernels (zero-JIT) | Verified | Verified | Verified | Verified | Verified | **No** |
+| Tier 3 Disk Cache (Warm Load, version/ABI-isolated `manifest-3`) | Verified | Verified | Verified | Verified | Verified | **No** (loads cached `.so`/`.dylib`/`.dll`) |
+
+### Qualified Wheel & OS Matrix (40 wheels per `main` release)
+
+| OS / Libc | Architecture | CPython Versions (GIL-enabled) | Wheel Tag Family | Tier 1/2 + Tier 3 Hook | Tier 3 Zig JIT |
+| --- | --- | --- | --- | :---: | :---: |
+| Linux (glibc) | `x86_64`, `aarch64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `manylinux_2_28` | Verified | Verified (`ziglang==0.14.1`) |
+| Linux (musl) | `x86_64`, `aarch64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `musllinux_1_2` | Verified | Verified (`ziglang==0.14.1`) |
+| macOS | `x86_64` (Intel), `arm64` (Apple Silicon) | 3.11, 3.12, 3.13, 3.14, 3.15 | `macosx` | Verified | Verified (`ziglang==0.14.1`) |
+| Windows | `AMD64`, `ARM64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `win_amd64`, `win_arm64` | Verified | Verified (libc-free `-windows-gnu` DLL + runtime `GetProcAddress`, no MSVC required at runtime) |
+
+### Explicitly Unsupported Targets
+
+- **Free-threaded CPython (`Py_GIL_DISABLED`, `cp314t` / `cp315t`)**: Explicitly rejected at build time (`native/build_native.py`, `#ifdef Py_GIL_DISABLED`) and excluded from wheel publication (`CIBW_SKIP: 'cp3*t-*'`) until per-interpreter ownership, synchronization, and concurrent mutation safety are separately qualified.
+- **Subinterpreters**: `_epona_hook` guards against non-installing interpreter states and falls back safely to CPython; per-interpreter isolated state is not yet supported.
+- **Alternative interpreters (PyPy, GraalPy)** and **CPython < 3.11**: Unsupported.
+- **Note on CPython 3.11**: CPython 3.11 lacks `PyDict_Watch` (uses `ma_version_tag` dict-version guards), lacks `sys.monitoring` (uses `sys.settrace`), and predates PEP 709 inlined list comprehensions (`collection_fused_comp_int_50k` runs in CPython on 3.11; fused loops execute natively on 3.12–3.15).
 
 ## Tier 1: Native Kernels & Compositions
 

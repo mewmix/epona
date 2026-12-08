@@ -197,11 +197,48 @@ def _stream_sequence_inputs(ir):
             and not any(op.startswith(("seq_get_", "seq_sum_", "range_init")) for op in ops))
 
 
+def simplify_empty_jumps(ir: IRFunction) -> bool:
+    """Thread edges past empty jump-only trampoline blocks (common on CPython 3.11)."""
+    trampoline: dict[int, int] = {}
+    for bid, blk in ir.blocks.items():
+        if (
+            bid != ir.entry_block
+            and not blk.insts
+            and blk.term is not None
+            and blk.term.op == "jump"
+            and len(blk.term.targets) == 1
+            and blk.term.targets[0] != bid
+        ):
+            trampoline[bid] = blk.term.targets[0]
+    if not trampoline:
+        return False
+
+    def resolve(tgt: int) -> int:
+        seen: set[int] = set()
+        cur = tgt
+        while cur in trampoline and cur not in seen:
+            seen.add(cur)
+            cur = trampoline[cur]
+        return cur
+
+    changed = False
+    for blk in ir.blocks.values():
+        if blk.term is not None and blk.term.targets:
+            new_targets = tuple(resolve(t) for t in blk.term.targets)
+            if new_targets != blk.term.targets:
+                blk.term.targets = new_targets
+                changed = True
+    if changed:
+        ir.optimizations_applied.append("cfg:simplify_jumps")
+    return changed
+
+
 def optimize_ir(ir: IRFunction) -> IRFunction:
     """Run all Tier 3 IR optimization & fusion passes."""
     fuse_list_sum_comprehensions(ir)
     constant_fold(ir)
     dead_code_eliminate(ir)
+    simplify_empty_jumps(ir)
 
     ir.stream_inputs = _stream_sequence_inputs(ir)
     if ir.stream_inputs:

@@ -12,10 +12,12 @@ Generates a self-contained `.zig` file exporting `epona_entry` with:
 
 from __future__ import annotations
 
+import sys
+
 from epona.tier3.ir import IRFunction, IRInst
 from epona.tier3.types import TypeKind
 
-_PREAMBLE = """const std = @import("std");
+_PREAMBLE_HEADER = """const std = @import("std");
 
 pub const PyObject = extern struct {
     ob_refcnt: isize,
@@ -23,7 +25,9 @@ pub const PyObject = extern struct {
 };
 pub const Obj = ?*PyObject;
 const SeqView = struct { obj: *PyObject, len: usize };
+"""
 
+_PREAMBLE_POSIX_API = """
 extern var PyLong_Type: u8;
 extern var PyFloat_Type: u8;
 extern var PyBool_Type: u8;
@@ -35,6 +39,18 @@ extern var PyUnicode_Type: u8;
 extern var _Py_NoneStruct: PyObject;
 extern var _Py_TrueStruct: PyObject;
 extern var _Py_FalseStruct: PyObject;
+
+inline fn pyTypeLong() *u8 { return &PyLong_Type; }
+inline fn pyTypeFloat() *u8 { return &PyFloat_Type; }
+inline fn pyTypeBool() *u8 { return &PyBool_Type; }
+inline fn pyTypeList() *u8 { return &PyList_Type; }
+inline fn pyTypeTuple() *u8 { return &PyTuple_Type; }
+inline fn pyTypeBytes() *u8 { return &PyBytes_Type; }
+inline fn pyTypeByteArray() *u8 { return &PyByteArray_Type; }
+inline fn pyTypeUnicode() *u8 { return &PyUnicode_Type; }
+inline fn pyNone() *PyObject { return &_Py_NoneStruct; }
+inline fn pyTrue() *PyObject { return &_Py_TrueStruct; }
+inline fn pyFalse() *PyObject { return &_Py_FalseStruct; }
 
 extern fn PyLong_FromLongLong(v: c_longlong) Obj;
 extern fn PyLong_AsLongLongAndOverflow(obj: *PyObject, overflow: *c_int) c_longlong;
@@ -59,13 +75,141 @@ extern fn Py_IncRef(obj: *PyObject) void;
 extern fn Py_DecRef(obj: *PyObject) void;
 extern fn PyErr_Occurred() Obj;
 extern fn PyErr_Clear() void;
+"""
 
+
+def _build_windows_api_preamble(py_major: int, py_minor: int) -> str:
+    dll = f"python{py_major}{py_minor}.dll"
+    dll_d = f"python{py_major}{py_minor}_d.dll"
+    return f"""
+const _win = struct {{
+    extern "kernel32" fn GetModuleHandleA(lpModuleName: ?[*:0]const u8) callconv(.winapi) ?*anyopaque;
+    extern "kernel32" fn GetProcAddress(hModule: *anyopaque, lpProcName: [*:0]const u8) callconv(.winapi) ?*anyopaque;
+
+    var ready: bool = false;
+    var p_PyLong_Type: *u8 = undefined;
+    var p_PyFloat_Type: *u8 = undefined;
+    var p_PyBool_Type: *u8 = undefined;
+    var p_PyList_Type: *u8 = undefined;
+    var p_PyTuple_Type: *u8 = undefined;
+    var p_PyBytes_Type: *u8 = undefined;
+    var p_PyByteArray_Type: *u8 = undefined;
+    var p_PyUnicode_Type: *u8 = undefined;
+    var p_NoneStruct: *PyObject = undefined;
+    var p_TrueStruct: *PyObject = undefined;
+    var p_FalseStruct: *PyObject = undefined;
+
+    var f_PyLong_FromLongLong: *const fn (c_longlong) callconv(.C) Obj = undefined;
+    var f_PyLong_AsLongLongAndOverflow: *const fn (*PyObject, *c_int) callconv(.C) c_longlong = undefined;
+    var f_PyLong_AsDouble: *const fn (*PyObject) callconv(.C) f64 = undefined;
+    var f_PyFloat_FromDouble: *const fn (f64) callconv(.C) Obj = undefined;
+    var f_PyFloat_AsDouble: *const fn (*PyObject) callconv(.C) f64 = undefined;
+    var f_PyList_Size: *const fn (*PyObject) callconv(.C) isize = undefined;
+    var f_PyList_GetItem: *const fn (*PyObject, isize) callconv(.C) Obj = undefined;
+    var f_PyList_New: *const fn (isize) callconv(.C) Obj = undefined;
+    var f_PyList_SetItem: *const fn (*PyObject, isize, *PyObject) callconv(.C) c_int = undefined;
+    var f_PyTuple_Size: *const fn (*PyObject) callconv(.C) isize = undefined;
+    var f_PyTuple_GetItem: *const fn (*PyObject, isize) callconv(.C) Obj = undefined;
+    var f_PyTuple_New: *const fn (isize) callconv(.C) Obj = undefined;
+    var f_PyTuple_SetItem: *const fn (*PyObject, isize, *PyObject) callconv(.C) c_int = undefined;
+    var f_PyBytes_AsStringAndSize: *const fn (*PyObject, *[*]const u8, *isize) callconv(.C) c_int = undefined;
+    var f_PyByteArray_AsString: *const fn (*PyObject) callconv(.C) [*]const u8 = undefined;
+    var f_PyByteArray_Size: *const fn (*PyObject) callconv(.C) isize = undefined;
+    var f_PyUnicode_AsUTF8AndSize: *const fn (*PyObject, *isize) callconv(.C) ?[*]const u8 = undefined;
+    var f_PyEval_SaveThread: *const fn () callconv(.C) ?*anyopaque = undefined;
+    var f_PyEval_RestoreThread: *const fn (?*anyopaque) callconv(.C) void = undefined;
+    var f_Py_IncRef: *const fn (*PyObject) callconv(.C) void = undefined;
+    var f_Py_DecRef: *const fn (*PyObject) callconv(.C) void = undefined;
+    var f_PyErr_Occurred: *const fn () callconv(.C) Obj = undefined;
+    var f_PyErr_Clear: *const fn () callconv(.C) void = undefined;
+
+    noinline fn init() bool {{
+        const h = GetModuleHandleA("{dll}") orelse GetModuleHandleA("{dll_d}") orelse GetModuleHandleA(null) orelse return false;
+        p_PyLong_Type = @ptrCast(GetProcAddress(h, "PyLong_Type") orelse return false);
+        p_PyFloat_Type = @ptrCast(GetProcAddress(h, "PyFloat_Type") orelse return false);
+        p_PyBool_Type = @ptrCast(GetProcAddress(h, "PyBool_Type") orelse return false);
+        p_PyList_Type = @ptrCast(GetProcAddress(h, "PyList_Type") orelse return false);
+        p_PyTuple_Type = @ptrCast(GetProcAddress(h, "PyTuple_Type") orelse return false);
+        p_PyBytes_Type = @ptrCast(GetProcAddress(h, "PyBytes_Type") orelse return false);
+        p_PyByteArray_Type = @ptrCast(GetProcAddress(h, "PyByteArray_Type") orelse return false);
+        p_PyUnicode_Type = @ptrCast(GetProcAddress(h, "PyUnicode_Type") orelse return false);
+        p_NoneStruct = @ptrCast(@alignCast(GetProcAddress(h, "_Py_NoneStruct") orelse return false));
+        p_TrueStruct = @ptrCast(@alignCast(GetProcAddress(h, "_Py_TrueStruct") orelse return false));
+        p_FalseStruct = @ptrCast(@alignCast(GetProcAddress(h, "_Py_FalseStruct") orelse return false));
+
+        f_PyLong_FromLongLong = @ptrCast(@alignCast(GetProcAddress(h, "PyLong_FromLongLong") orelse return false));
+        f_PyLong_AsLongLongAndOverflow = @ptrCast(@alignCast(GetProcAddress(h, "PyLong_AsLongLongAndOverflow") orelse return false));
+        f_PyLong_AsDouble = @ptrCast(@alignCast(GetProcAddress(h, "PyLong_AsDouble") orelse return false));
+        f_PyFloat_FromDouble = @ptrCast(@alignCast(GetProcAddress(h, "PyFloat_FromDouble") orelse return false));
+        f_PyFloat_AsDouble = @ptrCast(@alignCast(GetProcAddress(h, "PyFloat_AsDouble") orelse return false));
+        f_PyList_Size = @ptrCast(@alignCast(GetProcAddress(h, "PyList_Size") orelse return false));
+        f_PyList_GetItem = @ptrCast(@alignCast(GetProcAddress(h, "PyList_GetItem") orelse return false));
+        f_PyList_New = @ptrCast(@alignCast(GetProcAddress(h, "PyList_New") orelse return false));
+        f_PyList_SetItem = @ptrCast(@alignCast(GetProcAddress(h, "PyList_SetItem") orelse return false));
+        f_PyTuple_Size = @ptrCast(@alignCast(GetProcAddress(h, "PyTuple_Size") orelse return false));
+        f_PyTuple_GetItem = @ptrCast(@alignCast(GetProcAddress(h, "PyTuple_GetItem") orelse return false));
+        f_PyTuple_New = @ptrCast(@alignCast(GetProcAddress(h, "PyTuple_New") orelse return false));
+        f_PyTuple_SetItem = @ptrCast(@alignCast(GetProcAddress(h, "PyTuple_SetItem") orelse return false));
+        f_PyBytes_AsStringAndSize = @ptrCast(@alignCast(GetProcAddress(h, "PyBytes_AsStringAndSize") orelse return false));
+        f_PyByteArray_AsString = @ptrCast(@alignCast(GetProcAddress(h, "PyByteArray_AsString") orelse return false));
+        f_PyByteArray_Size = @ptrCast(@alignCast(GetProcAddress(h, "PyByteArray_Size") orelse return false));
+        f_PyUnicode_AsUTF8AndSize = @ptrCast(@alignCast(GetProcAddress(h, "PyUnicode_AsUTF8AndSize") orelse return false));
+        f_PyEval_SaveThread = @ptrCast(@alignCast(GetProcAddress(h, "PyEval_SaveThread") orelse return false));
+        f_PyEval_RestoreThread = @ptrCast(@alignCast(GetProcAddress(h, "PyEval_RestoreThread") orelse return false));
+        f_Py_IncRef = @ptrCast(@alignCast(GetProcAddress(h, "Py_IncRef") orelse return false));
+        f_Py_DecRef = @ptrCast(@alignCast(GetProcAddress(h, "Py_DecRef") orelse return false));
+        f_PyErr_Occurred = @ptrCast(@alignCast(GetProcAddress(h, "PyErr_Occurred") orelse return false));
+        f_PyErr_Clear = @ptrCast(@alignCast(GetProcAddress(h, "PyErr_Clear") orelse return false));
+        ready = true;
+        return true;
+    }}
+}};
+
+inline fn pyTypeLong() *u8 {{ return _win.p_PyLong_Type; }}
+inline fn pyTypeFloat() *u8 {{ return _win.p_PyFloat_Type; }}
+inline fn pyTypeBool() *u8 {{ return _win.p_PyBool_Type; }}
+inline fn pyTypeList() *u8 {{ return _win.p_PyList_Type; }}
+inline fn pyTypeTuple() *u8 {{ return _win.p_PyTuple_Type; }}
+inline fn pyTypeBytes() *u8 {{ return _win.p_PyBytes_Type; }}
+inline fn pyTypeByteArray() *u8 {{ return _win.p_PyByteArray_Type; }}
+inline fn pyTypeUnicode() *u8 {{ return _win.p_PyUnicode_Type; }}
+inline fn pyNone() *PyObject {{ return _win.p_NoneStruct; }}
+inline fn pyTrue() *PyObject {{ return _win.p_TrueStruct; }}
+inline fn pyFalse() *PyObject {{ return _win.p_FalseStruct; }}
+
+inline fn PyLong_FromLongLong(v: c_longlong) Obj {{ return _win.f_PyLong_FromLongLong(v); }}
+inline fn PyLong_AsLongLongAndOverflow(obj: *PyObject, overflow: *c_int) c_longlong {{ return _win.f_PyLong_AsLongLongAndOverflow(obj, overflow); }}
+inline fn PyLong_AsDouble(obj: *PyObject) f64 {{ return _win.f_PyLong_AsDouble(obj); }}
+inline fn PyFloat_FromDouble(v: f64) Obj {{ return _win.f_PyFloat_FromDouble(v); }}
+inline fn PyFloat_AsDouble(obj: *PyObject) f64 {{ return _win.f_PyFloat_AsDouble(obj); }}
+inline fn PyList_Size(obj: *PyObject) isize {{ return _win.f_PyList_Size(obj); }}
+inline fn PyList_GetItem(obj: *PyObject, idx: isize) Obj {{ return _win.f_PyList_GetItem(obj, idx); }}
+inline fn PyList_New(len: isize) Obj {{ return _win.f_PyList_New(len); }}
+inline fn PyList_SetItem(obj: *PyObject, idx: isize, item: *PyObject) c_int {{ return _win.f_PyList_SetItem(obj, idx, item); }}
+inline fn PyTuple_Size(obj: *PyObject) isize {{ return _win.f_PyTuple_Size(obj); }}
+inline fn PyTuple_GetItem(obj: *PyObject, idx: isize) Obj {{ return _win.f_PyTuple_GetItem(obj, idx); }}
+inline fn PyTuple_New(len: isize) Obj {{ return _win.f_PyTuple_New(len); }}
+inline fn PyTuple_SetItem(obj: *PyObject, idx: isize, item: *PyObject) c_int {{ return _win.f_PyTuple_SetItem(obj, idx, item); }}
+inline fn PyBytes_AsStringAndSize(obj: *PyObject, buf: *[*]const u8, len: *isize) c_int {{ return _win.f_PyBytes_AsStringAndSize(obj, buf, len); }}
+inline fn PyByteArray_AsString(obj: *PyObject) [*]const u8 {{ return _win.f_PyByteArray_AsString(obj); }}
+inline fn PyByteArray_Size(obj: *PyObject) isize {{ return _win.f_PyByteArray_Size(obj); }}
+inline fn PyUnicode_AsUTF8AndSize(obj: *PyObject, len: *isize) ?[*]const u8 {{ return _win.f_PyUnicode_AsUTF8AndSize(obj, len); }}
+inline fn PyEval_SaveThread() ?*anyopaque {{ return _win.f_PyEval_SaveThread(); }}
+inline fn PyEval_RestoreThread(tstate: ?*anyopaque) void {{ _win.f_PyEval_RestoreThread(tstate); }}
+inline fn Py_IncRef(obj: *PyObject) void {{ _win.f_Py_IncRef(obj); }}
+inline fn Py_DecRef(obj: *PyObject) void {{ _win.f_Py_DecRef(obj); }}
+inline fn PyErr_Occurred() Obj {{ return _win.f_PyErr_Occurred(); }}
+inline fn PyErr_Clear() void {{ _win.f_PyErr_Clear(); }}
+"""
+
+
+_PREAMBLE_HELPERS = """
 inline fn isExact(o: *PyObject, tp: *u8) bool {
     return o.ob_type == @as(*anyopaque, @ptrCast(tp));
 }
 
 inline fn unboxI64(o: *PyObject) ?i64 {
-    if (!isExact(o, &PyLong_Type)) return null;
+    if (!isExact(o, pyTypeLong())) return null;
     var ov: c_int = 0;
     const v = PyLong_AsLongLongAndOverflow(o, &ov);
     if (ov != 0) return null;
@@ -77,13 +221,13 @@ inline fn unboxI64(o: *PyObject) ?i64 {
 }
 
 inline fn unboxF64(o: *PyObject) ?f64 {
-    if (isExact(o, &PyFloat_Type)) return PyFloat_AsDouble(o);
+    if (isExact(o, pyTypeFloat())) return PyFloat_AsDouble(o);
     return null;
 }
 
 inline fn unboxBool(o: *PyObject) ?bool {
-    if (!isExact(o, &PyBool_Type)) return null;
-    return o == &_Py_TrueStruct;
+    if (!isExact(o, pyTypeBool())) return null;
+    return o == pyTrue();
 }
 
 inline fn pyFloorDiv(a: i64, b: i64) ?i64 {
@@ -473,9 +617,22 @@ def _emit_body_switch(ir: IRFunction, lines: list[str], *, indent: str, is_recur
     lines.append(f"{indent}}}")
 
 
-def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_release_min_work: int = 2048) -> str:
+def generate_zig_source(
+    ir: IRFunction,
+    *,
+    enable_gil_release: bool = True,
+    gil_release_min_work: int = 2048,
+    target_platform: str | None = None,
+) -> str:
     """Emit standalone Zig 0.14 source code for a specialized IRFunction."""
-    lines: list[str] = [_PREAMBLE]
+    plat = target_platform or sys.platform
+    is_win = plat == "win32"
+    api_preamble = (
+        _build_windows_api_preamble(sys.version_info[0], sys.version_info[1])
+        if is_win
+        else _PREAMBLE_POSIX_API
+    )
+    lines: list[str] = [_PREAMBLE_HEADER + api_preamble + _PREAMBLE_HELPERS]
     lines.append(f"// Specialized Tier 3 Zig kernel for {ir.qualname}")
 
     stream = ir.stream_inputs
@@ -492,8 +649,9 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
             [*(f"p_{p.slot_id}: {_zig_ty(p.ty)}" for p in ir.params), "depth: u32", "deopt: *bool"]
         )
         rty_z = _zig_ty(ir.return_type)
+        max_rec_depth = 400 if is_win else 900
         lines.append(f"fn za_inner({psig}) {rty_z} {{")
-        lines.append(f"    if (depth > 900) {{ deopt.* = true; return {_zig_default(ir.return_type)}; }}")
+        lines.append(f"    if (depth > {max_rec_depth}) {{ deopt.* = true; return {_zig_default(ir.return_type)}; }}")
         for p in ir.params:
             lines.append(f"    var s_{p.slot_id}: {_zig_ty(p.ty)} = p_{p.slot_id}; _ = &s_{p.slot_id};")
         for sid, slot in sorted(ir.slots.items()):
@@ -516,9 +674,14 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
     lines.append("    guard_failed: *c_int,")
     lines.append(") callconv(.C) Obj {")
     lines.append("    guard_failed.* = 0;")
+    if is_win:
+        lines.append("    if (!_win.ready) {")
+        lines.append("        if (!_win.init()) { guard_failed.* = 1; return null; }")
+        lines.append("    }")
     lines.append(f"    if (nargs != {len(ir.params)}) {{ guard_failed.* = 1; return null; }}")
     if needs_alloc:
-        lines.append("    const alloc = std.heap.c_allocator;")
+        alloc_expr = "std.heap.page_allocator" if is_win else "std.heap.c_allocator"
+        lines.append(f"    const alloc = {alloc_expr};")
 
     # 1. Unbox parameter slots with strict exact-type guards
     for i, p in enumerate(ir.params):
@@ -530,17 +693,17 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
         elif p.ty == TypeKind.BOOL:
             lines.append(f"    var s_{sid}: bool = unboxBool(args[{i}]) orelse {{ guard_failed.* = 1; return null; }};")
         elif p.ty == TypeKind.BYTES:
-            lines.append(f"    if (!isExact(args[{i}], &PyBytes_Type)) {{ guard_failed.* = 1; return null; }}")
+            lines.append(f"    if (!isExact(args[{i}], pyTypeBytes())) {{ guard_failed.* = 1; return null; }}")
             lines.append(f"    var bptr_{sid}: [*]const u8 = undefined;")
             lines.append(f"    var blen_{sid}: isize = 0;")
             lines.append(f"    if (PyBytes_AsStringAndSize(args[{i}], &bptr_{sid}, &blen_{sid}) < 0) {{ PyErr_Clear(); guard_failed.* = 1; return null; }}")
             lines.append(f"    var s_{sid}: []const u8 = bptr_{sid}[0..@intCast(blen_{sid})];")
         elif p.ty == TypeKind.BYTEARRAY:
-            lines.append(f"    if (!isExact(args[{i}], &PyByteArray_Type)) {{ guard_failed.* = 1; return null; }}")
+            lines.append(f"    if (!isExact(args[{i}], pyTypeByteArray())) {{ guard_failed.* = 1; return null; }}")
             lines.append(f"    const blen_{sid}: usize = @intCast(PyByteArray_Size(args[{i}]));")
             lines.append(f"    var s_{sid}: []const u8 = PyByteArray_AsString(args[{i}])[0..blen_{sid}];")
         elif p.ty == TypeKind.STR:
-            lines.append(f"    if (!isExact(args[{i}], &PyUnicode_Type)) {{ guard_failed.* = 1; return null; }}")
+            lines.append(f"    if (!isExact(args[{i}], pyTypeUnicode())) {{ guard_failed.* = 1; return null; }}")
             lines.append(f"    var slen_{sid}: isize = 0;")
             lines.append(f"    const sptr_{sid} = PyUnicode_AsUTF8AndSize(args[{i}], &slen_{sid}) orelse {{ PyErr_Clear(); guard_failed.* = 1; return null; }};")
             lines.append(f"    const s_{sid}_raw = sptr_{sid}[0..@intCast(slen_{sid})];")
@@ -549,12 +712,12 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
         elif p.ty in (TypeKind.LIST_I64, TypeKind.LIST_F64, TypeKind.TUPLE_I64, TypeKind.TUPLE_F64):
             is_list = p.ty in (TypeKind.LIST_I64, TypeKind.LIST_F64)
             is_i64 = p.ty in (TypeKind.LIST_I64, TypeKind.TUPLE_I64)
-            tp_sym = "PyList_Type" if is_list else "PyTuple_Type"
+            tp_fn = "pyTypeList()" if is_list else "pyTypeTuple()"
             sz_fn = "PyList_Size" if is_list else "PyTuple_Size"
             get_fn = "PyList_GetItem" if is_list else "PyTuple_GetItem"
             elem_z = "i64" if is_i64 else "f64"
             unbox_fn = "unboxI64" if is_i64 else "unboxF64"
-            lines.append(f"    if (!isExact(args[{i}], &{tp_sym})) {{ guard_failed.* = 1; return null; }}")
+            lines.append(f"    if (!isExact(args[{i}], {tp_fn})) {{ guard_failed.* = 1; return null; }}")
             lines.append(f"    const n_{sid}: usize = @intCast({sz_fn}(args[{i}]));")
             if stream:
                 lines.append(f"    var s_{sid} = SeqView{{ .obj = args[{i}], .len = n_{sid} }};")
@@ -635,7 +798,7 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
             elif tty == TypeKind.F64:
                 lines.append(f"    const ti_{ti} = PyFloat_FromDouble(ret_tup_{ti}) orelse {{ Py_DecRef(tup); return null; }};")
             else:
-                lines.append(f"    const ti_{ti}: *PyObject = if (ret_tup_{ti}) &_Py_TrueStruct else &_Py_FalseStruct;")
+                lines.append(f"    const ti_{ti}: *PyObject = if (ret_tup_{ti}) pyTrue() else pyFalse();")
                 lines.append(f"    Py_IncRef(ti_{ti});")
             lines.append(f"    _ = PyTuple_SetItem(tup, {ti}, ti_{ti});")
         lines.append("    return tup;")
@@ -644,12 +807,12 @@ def generate_zig_source(ir: IRFunction, *, enable_gil_release: bool = True, gil_
     elif ir.return_type == TypeKind.F64:
         lines.append("    return PyFloat_FromDouble(ret_val);")
     elif ir.return_type == TypeKind.BOOL:
-        lines.append("    const bobj: *PyObject = if (ret_val) &_Py_TrueStruct else &_Py_FalseStruct;")
+        lines.append("    const bobj: *PyObject = if (ret_val) pyTrue() else pyFalse();")
         lines.append("    Py_IncRef(bobj);")
         lines.append("    return bobj;")
     elif ir.return_type == TypeKind.NONE:
-        lines.append("    Py_IncRef(&_Py_NoneStruct);")
-        lines.append("    return &_Py_NoneStruct;")
+        lines.append("    Py_IncRef(pyNone());")
+        lines.append("    return pyNone();")
     elif ir.return_type in (TypeKind.LIST_I64, TypeKind.LIST_F64):
         box_fn = "PyLong_FromLongLong(@intCast(v))" if ir.return_type == TypeKind.LIST_I64 else "PyFloat_FromDouble(v)"
         lines.append("    const out = PyList_New(@intCast(ret_slice.len)) orelse return null;")

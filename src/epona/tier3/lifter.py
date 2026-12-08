@@ -1,4 +1,4 @@
-"""CPython 3.12 bytecode -> Typed CFG/SSA IR lifter.
+"""CPython 3.11-3.15 bytecode -> Typed CFG/SSA IR lifter.
 
 Works directly on any `types.CodeType` without requiring source files, decorators, or type annotations.
 Supports:
@@ -16,12 +16,21 @@ side effect raises `LiftError` with a diagnostic reason.
 from __future__ import annotations
 
 import builtins
-import dis
 import math
 import types
 from dataclasses import dataclass
 from typing import Any
 
+from epona.tier3.bytecode_frontend import (
+    CALL_NULL_BEFORE_CALLABLE,
+    END_FOR_POPS,
+    FOR_ITER_POPS_ON_EXIT,
+    ITER_STACK_SLOTS,
+    POP_ITER_POPS,
+    NormInst,
+    check_code_static_eligibility,
+    normalize_bytecode,
+)
 from epona.tier3.ir import IRBlock, IRFunction, IRInst, IRSlot, IRTerminator
 from epona.tier3.types import TypeKind, promote_numeric
 
@@ -35,72 +44,18 @@ class LiftError(Exception):
         self.category = category
 
 
-_SUPPORTED_OPCODES: frozenset[int] = frozenset(
-    dis.opmap[name]
-    for name in (
-        "RESUME", "NOP", "CACHE", "PRECALL", "COPY_FREE_VARS", "EXTENDED_ARG",
-        "LOAD_DEREF", "END_FOR", "PUSH_NULL", "POP_TOP", "COPY", "SWAP",
-        "LOAD_CONST", "LOAD_FAST", "LOAD_FAST_CHECK", "LOAD_FAST_AND_CLEAR",
-        "STORE_FAST", "LOAD_GLOBAL", "LOAD_ATTR", "BUILD_LIST", "LIST_APPEND",
-        "BUILD_TUPLE", "UNPACK_SEQUENCE", "BINARY_OP",
-        "UNARY_NEGATIVE", "UNARY_POSITIVE", "UNARY_INVERT", "UNARY_NOT",
-        "COMPARE_OP", "BINARY_SUBSCR", "STORE_SUBSCR", "CALL",
-        "GET_ITER", "FOR_ITER",
-        "JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT",
-        "POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE",
-        "RETURN_VALUE", "RETURN_CONST",
-    )
-    if name in dis.opmap
-)
-_INLINE_CACHES: tuple[int, ...] = tuple(
-    dis._inline_cache_entries[i] if i < len(dis._inline_cache_entries) else 0
-    for i in range(256)
-)
-
-
-_OP_LIST_APPEND = dis.opmap.get("LIST_APPEND", -1)
-
-
-def check_code_static_eligibility(code: types.CodeType) -> str | None:
-    """O(N_bytecode) static check for permanent code-level rejections (independent of arg types).
-
-    Returns a diagnostic rejection reason string if permanently ineligible, or None if potentially liftable.
-    """
-    if code.co_flags & (0x04 | 0x08 | 0x20 | 0x80 | 0x100 | 0x200):
-        return "unsupported code flags (varargs/kwargs/generator/coroutine)"
-    if code.co_kwonlyargcount != 0 or code.co_argcount > 8:
-        return "unsupported argument signature (kwonly or >8 args)"
-    if code.co_cellvars:
-        return "creating inner closure cells not supported"
-    bc = code.co_code
-    n = len(bc)
-    caches = _INLINE_CACHES
-    if code.co_exceptiontable:
-        # PEP 709 inlined comprehensions emit an unreachable exception cleanup block;
-        # allow if LIST_APPEND is present and defer full reachability check to lift_code_to_ir.
-        i = 0
-        has_list_append = False
-        while i < n:
-            op = bc[i]
-            if op == _OP_LIST_APPEND:
-                has_list_append = True
-                break
-            i += 2 + (caches[op] << 1)
-        if not has_list_append:
-            return "exception handling (try/except/with) not supported"
-        return None
-    i = 0
-    supported = _SUPPORTED_OPCODES
-    while i < n:
-        op = bc[i]
-        if op not in supported:
-            return f"unsupported bytecode opcode: {dis.opname[op]}"
-        i += 2 + (caches[op] << 1)
-    return None
+@dataclass(frozen=True)
+class _Null:
+    pass
 
 
 @dataclass(frozen=True)
-class _Null:
+class _IterExtra:
+    pass
+
+
+@dataclass(frozen=True)
+class _DeadForVal:
     pass
 
 
@@ -263,10 +218,17 @@ _CMP_MAP = {
 }
 
 
+@dataclass(frozen=True)
+class _MergeSlotRef:
+    slot_id: int
+    ty: TypeKind
+    is_char: bool = False
+
+
 def _find_reachable_blocks(
-    insts: list[dis.Instruction],
-) -> tuple[dict[int, int], list[list[dis.Instruction]]]:
-    by_off = {ins.offset: idx for idx, ins in enumerate(insts)}
+    insts: list[NormInst],
+) -> tuple[dict[int, int], dict[int, int], list[list[NormInst]], list[int]]:
+    by_off = {ins.offset: idx for idx, ins in enumerate(insts) if ins.offset >= 0}
     jump_ops = {
         "JUMP_FORWARD",
         "JUMP_BACKWARD",
@@ -316,28 +278,35 @@ def _find_reachable_blocks(
     sorted_leaders = sorted(i for i in leaders if i in visited_idx)
     leader_set = set(sorted_leaders)
     off_to_bid: dict[int, int] = {}
-    blocks_raw: list[list[dis.Instruction]] = []
+    idx_to_bid: dict[int, int] = {}
+    blocks_raw: list[list[NormInst]] = []
+    block_end_idx: list[int] = []
 
     for bid, start_idx in enumerate(sorted_leaders):
-        off_to_bid[insts[start_idx].offset] = bid
-        chunk: list[dis.Instruction] = []
+        if insts[start_idx].offset >= 0:
+            off_to_bid[insts[start_idx].offset] = bid
+        idx_to_bid[start_idx] = bid
+        chunk: list[NormInst] = []
         i = start_idx
+        last_i = start_idx
         while i < len(insts) and i in visited_idx:
             if i != start_idx and i in leader_set:
                 break
             chunk.append(insts[i])
+            last_i = i
             if insts[i].opname in term_ops:
                 break
             i += 1
         blocks_raw.append(chunk)
+        block_end_idx.append(last_i)
 
-    return off_to_bid, blocks_raw
+    return off_to_bid, idx_to_bid, blocks_raw, block_end_idx
 
 
 def _inline_leaf(ir, block, fn, arguments):
     """Splice a bounded straight-line scalar leaf into its caller's SSA values."""
     code = fn.__code__
-    if (ir.inlined_calls >= 4 or len(code.co_code) > 96 or code.co_names
+    if (ir.inlined_calls >= 4 or len(code.co_code) > 128 or code.co_names
             or code.co_freevars or code.co_cellvars or code.co_kwonlyargcount
             or code.co_exceptiontable or len(arguments) != code.co_argcount
             or any(not isinstance(a, _Reg) or not a.ty.is_numeric or a.is_char for a in arguments)):
@@ -381,7 +350,10 @@ def lift_code_to_ir(
 ) -> IRFunction:
     if code.co_flags & (0x20 | 0x80 | 0x100 | 0x200 | 0x04 | 0x08):
         raise LiftError("generators, coroutines, *args, and **kwargs are not supported")
-    if code.co_kwonlyargcount or code.co_exceptiontable and "LIST_APPEND" not in {i.opname for i in dis.get_instructions(code)}:
+    raw_insts = normalize_bytecode(code)
+    if code.co_kwonlyargcount or (
+        code.co_exceptiontable and not any(ins.opname == "LIST_APPEND" for ins in raw_insts)
+    ):
         raise LiftError("keyword-only arguments and exception handlers require CPython")
     if code.co_cellvars:
         raise LiftError("nested closure creation (co_cellvars) is not supported in Tier 3 yet")
@@ -394,7 +366,6 @@ def lift_code_to_ir(
     f_globals = f_globals or {}
     f_builtins = f_builtins or builtins.__dict__
 
-    raw_insts = list(dis.get_instructions(code))
     if not raw_insts:
         raise LiftError("empty bytecode")
 
@@ -411,8 +382,7 @@ def lift_code_to_ir(
                 closure_values[fname] = cell.cell_contents
             except ValueError:
                 raise LiftError(f"empty closure cell '{fname}'", stable=False)
-    off_to_idx = {ins.offset: i for i, ins in enumerate(raw_insts)}
-    off_to_bid, raw_blocks = _find_reachable_blocks(raw_insts)
+    off_to_bid, idx_to_bid, raw_blocks, block_end_idx = _find_reachable_blocks(raw_insts)
 
     ir = IRFunction(
         name=code.co_name,
@@ -432,9 +402,11 @@ def lift_code_to_ir(
 
     next_synth_slot_base = max(code.co_nlocals, len(code.co_varnames)) + 1
     inferred_return_type: TypeKind = TypeKind.UNKNOWN
+    merge_slot_specs: dict[tuple[int, int], TypeKind] = {}
 
-    # Multi-pass lifting handles local slot type promotion (i64 -> f64) and recursive return type inference
-    for _attempt in range(3):
+    # Multi-pass lifting handles local slot type promotion (i64 -> f64), stack merge slots,
+    # and recursive return type inference.
+    for _attempt in range(4):
         next_synth_slot = next_synth_slot_base
         next_iter_id = 0
         # Keep only parameter slots and previously promoted named local slots across retries
@@ -465,6 +437,11 @@ def lift_code_to_ir(
             next_synth_slot += 1
             ir.slots[sid] = IRSlot(slot_id=sid, name=name, ty=ty, is_fresh_list=is_fresh_list)
             return sid
+
+        merge_slot_ids: dict[tuple[int, int], int] = {
+            key: alloc_slot(f"_m_{key[0]}_{key[1]}", ty)
+            for key, ty in sorted(merge_slot_specs.items())
+        }
 
         def ensure_local_slot(idx: int, ty: TypeKind, *, is_fresh_list: bool = False) -> IRSlot:
             nonlocal need_retry
@@ -518,15 +495,50 @@ def lift_code_to_ir(
                 return r
             raise LiftError(f"truthiness not supported for type {val.ty.value}")
 
-        def push_edge(tgt_bid: int, stack_state: list[Any]) -> None:
+        def push_edge(src_blk: IRBlock, tgt_bid: int, stack_state: list[Any]) -> None:
+            nonlocal need_retry
+            normalized = list(stack_state)
+            for si, item in enumerate(normalized):
+                key = (tgt_bid, si)
+                if key in merge_slot_ids:
+                    if not isinstance(item, _Reg):
+                        raise LiftError(f"inconsistent stack merge value at bb{tgt_bid}[{si}]")
+                    sid = merge_slot_ids[key]
+                    slot = ir.slots[sid]
+                    if item.ty != slot.ty:
+                        pm = promote_numeric(slot.ty, item.ty)
+                        if pm is None:
+                            raise LiftError(f"incompatible stack merge types at bb{tgt_bid}[{si}]")
+                        if pm != slot.ty:
+                            merge_slot_specs[key] = pm
+                            need_retry = True
+                            continue
+                        item = emit_cast_if_needed(src_blk, item, slot.ty)
+                    src_blk.insts.append(IRInst("store_slot", args=(sid, item.reg)))
+                    normalized[si] = _MergeSlotRef(sid, slot.ty, item.is_char)
+
             if tgt_bid not in entry_stacks:
-                entry_stacks[tgt_bid] = list(stack_state)
+                entry_stacks[tgt_bid] = normalized
                 worklist.append(tgt_bid)
             else:
-                if len(entry_stacks[tgt_bid]) != len(stack_state):
+                prev_stack = entry_stacks[tgt_bid]
+                if len(prev_stack) != len(normalized):
                     raise LiftError(
-                        f"inconsistent stack depth at bb{tgt_bid}: {len(entry_stacks[tgt_bid])} vs {len(stack_state)}"
+                        f"inconsistent stack depth at bb{tgt_bid}: {len(prev_stack)} vs {len(normalized)}"
                     )
+                for si, (prev, cur) in enumerate(zip(prev_stack, normalized)):
+                    if prev == cur:
+                        continue
+                    if isinstance(prev, _Reg) and isinstance(cur, _Reg) and prev.is_char == cur.is_char:
+                        pm = prev.ty if prev.ty == cur.ty else promote_numeric(prev.ty, cur.ty)
+                        if pm is None:
+                            raise LiftError(f"incompatible stack merge types at bb{tgt_bid}[{si}]")
+                        merge_slot_specs[(tgt_bid, si)] = pm
+                        need_retry = True
+                    elif isinstance(prev, _MergeSlotRef) and isinstance(cur, _MergeSlotRef) and prev.slot_id == cur.slot_id:
+                        continue
+                    else:
+                        raise LiftError(f"inconsistent stack values at bb{tgt_bid}[{si}]: {prev!r} vs {cur!r}")
 
         def lift_block(bid: int) -> None:
             nonlocal next_iter_id, need_retry, inferred_return_type
@@ -535,6 +547,11 @@ def lift_code_to_ir(
             lifted_blocks.add(bid)
             blk = ir.blocks[bid]
             stack = list(entry_stacks[bid])
+            for si, item in enumerate(stack):
+                if isinstance(item, _MergeSlotRef):
+                    r = ir.new_reg(item.ty)
+                    blk.insts.append(IRInst("load_slot", dst=r, ty=item.ty, args=(item.slot_id,)))
+                    stack[si] = _Reg(r, item.ty, is_char=item.is_char)
             chunk = raw_blocks[bid]
 
             # Cold error-raising block (e.g. `if x < 0: raise ValueError(...)`):
@@ -586,8 +603,25 @@ def lift_code_to_ir(
                     continue
 
                 if op == "END_FOR":
-                    if stack and isinstance(stack[-1], _IterState):
+                    for _ in range(END_FOR_POPS):
+                        if not stack:
+                            raise LiftError("stack underflow on END_FOR")
                         stack.pop()
+                    continue
+
+                if op == "POP_ITER":
+                    for _ in range(POP_ITER_POPS):
+                        if not stack:
+                            raise LiftError("stack underflow on POP_ITER")
+                        stack.pop()
+                    continue
+
+                if op == "TO_BOOL":
+                    if not stack:
+                        raise LiftError("stack underflow on TO_BOOL")
+                    val = stack.pop()
+                    breg = emit_truthy(blk, val)
+                    stack.append(_Reg(breg, TypeKind.BOOL))
                     continue
 
                 if op == "PUSH_NULL":
@@ -682,38 +716,37 @@ def lift_code_to_ir(
                     continue
 
                 if op == "LOAD_GLOBAL":
-                    push_null = bool(ins.arg & 1)
+                    push_null = ins.push_null
                     gname = str(ins.argval)
-                    if push_null:
-                        stack.append(_Null())
+                    loaded: Any
                     if gname in f_globals:
                         ir.watched_globals.add(gname)
                         gval = f_globals[gname]
                         ir.lift_assumptions.append(("dict_val", f_globals, gname, gval))
                         if gval is funcobj and type(gval) is types.FunctionType:
-                            stack.append(_SelfFnRef())
+                            loaded = _SelfFnRef()
                         elif type(gval) is types.FunctionType:
                             ir.dependencies.append((f_globals, gname, gval))
-                            stack.append(gval)
+                            loaded = gval
                         elif gval is math:
-                            stack.append(_ModuleRef(gname, math))
+                            loaded = _ModuleRef(gname, math)
                         elif isinstance(gval, types.BuiltinFunctionType) and gval.__module__ == "math" and gval.__name__ in _SUPPORTED_MATH_FUNCS:
-                            stack.append(_MathFnRef(gval.__name__))
+                            loaded = _MathFnRef(gval.__name__)
                         elif isinstance(gval, types.BuiltinFunctionType) and gval.__name__ in _SUPPORTED_BUILTINS:
                             ir.uses_builtins = True
-                            stack.append(_BuiltinRef(gval.__name__))
+                            loaded = _BuiltinRef(gval.__name__)
                         elif type(gval) is int and -(1 << 63) <= gval <= (1 << 63) - 1:
                             r = ir.new_reg(TypeKind.I64)
                             blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(gval,)))
-                            stack.append(_Reg(r, TypeKind.I64))
+                            loaded = _Reg(r, TypeKind.I64)
                         elif type(gval) is float:
                             r = ir.new_reg(TypeKind.F64)
                             blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(gval,)))
-                            stack.append(_Reg(r, TypeKind.F64))
+                            loaded = _Reg(r, TypeKind.F64)
                         elif type(gval) is bool:
                             r = ir.new_reg(TypeKind.BOOL)
                             blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(gval,)))
-                            stack.append(_Reg(r, TypeKind.BOOL))
+                            loaded = _Reg(r, TypeKind.BOOL)
                         else:
                             raise LiftError(f"unsupported global '{gname}' of type {type(gval).__name__}", stable=False)
                     elif gname in f_builtins and gname in _SUPPORTED_BUILTINS:
@@ -723,15 +756,24 @@ def lift_code_to_ir(
                         if bval is getattr(builtins, gname, None):
                             ir.lift_assumptions.append(("dict_absent", f_globals, gname, None))
                             ir.lift_assumptions.append(("dict_val", f_builtins, gname, bval))
-                            stack.append(_BuiltinRef(gname))
+                            loaded = _BuiltinRef(gname)
                         else:
                             raise LiftError(f"builtin '{gname}' has been shadowed", stable=False)
                     else:
                         raise LiftError(f"unknown or unsupported global '{gname}'", stable=False)
+                    if push_null:
+                        if CALL_NULL_BEFORE_CALLABLE:
+                            stack.append(_Null())
+                            stack.append(loaded)
+                        else:
+                            stack.append(loaded)
+                            stack.append(_Null())
+                    else:
+                        stack.append(loaded)
                     continue
 
                 if op == "LOAD_ATTR":
-                    push_self_or_null = bool(ins.arg & 1)
+                    push_self_or_null = ins.push_null
                     attr_name = str(ins.argval)
                     obj = stack.pop()
                     if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in _SUPPORTED_MATH_FUNCS:
@@ -741,9 +783,16 @@ def lift_code_to_ir(
                             raise LiftError("math function has been replaced", stable=False)
                         ir.dependencies.append((vars(math), attr_name, current))
                         ir.lift_assumptions.append(("dict_val", vars(math), attr_name, current))
+                        ref = _MathFnRef(attr_name)
                         if push_self_or_null:
-                            stack.append(_Null())
-                        stack.append(_MathFnRef(attr_name))
+                            if CALL_NULL_BEFORE_CALLABLE:
+                                stack.append(_Null())
+                                stack.append(ref)
+                            else:
+                                stack.append(ref)
+                                stack.append(_Null())
+                        else:
+                            stack.append(ref)
                         continue
                     if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in ("pi", "e", "tau"):
                         value = getattr(math, attr_name, None)
@@ -756,9 +805,16 @@ def lift_code_to_ir(
                         stack.append(_Reg(r, TypeKind.F64))
                         continue
                     if isinstance(obj, _FreshListRef) and attr_name == "append":
+                        ref = _BoundAppendRef(obj.slot_id)
                         if push_self_or_null:
-                            stack.append(_Null())
-                        stack.append(_BoundAppendRef(obj.slot_id))
+                            if CALL_NULL_BEFORE_CALLABLE:
+                                stack.append(_Null())
+                                stack.append(ref)
+                            else:
+                                stack.append(ref)
+                                stack.append(_Null())
+                        else:
+                            stack.append(ref)
                         continue
                     raise LiftError(f"unsupported attribute access '.{attr_name}' on {obj!r}")
 
@@ -1212,6 +1268,13 @@ def lift_code_to_ir(
 
                 if op == "GET_ITER":
                     src = stack.pop()
+                    if isinstance(src, _IterState):
+                        # CPython 3.13 inlined list comprehensions emit a redundant GET_ITER
+                        # on an iterator already constructed before BUILD_LIST.
+                        stack.append(src)
+                        if ITER_STACK_SLOTS == 2:
+                            stack.append(_IterExtra())
+                        continue
                     iid = next_iter_id
                     next_iter_id += 1
                     ir.has_loop = True
@@ -1272,14 +1335,16 @@ def lift_code_to_ir(
                         stack.append(_IterState(iid, "enum", idx_s, stop_s, step_s, src.src.reg, src.src.ty))
                     else:
                         raise LiftError(f"GET_ITER unsupported iterable {src!r}")
+                    if ITER_STACK_SLOTS == 2:
+                        stack.append(_IterExtra())
                     continue
 
                 if op == "FOR_ITER":
-                    if not stack or not isinstance(stack[-1], _IterState):
+                    if len(stack) < ITER_STACK_SLOTS or not isinstance(stack[-ITER_STACK_SLOTS], _IterState):
                         raise LiftError("FOR_ITER without supported iterator")
-                    it = stack[-1]
+                    it = stack[-ITER_STACK_SLOTS]
                     exit_bid = off_to_bid[ins.argval]
-                    body_bid = off_to_bid[raw_insts[off_to_idx[ins.offset] + 1].offset]
+                    body_bid = idx_to_bid[block_end_idx[bid] + 1]
 
                     cond_r = ir.new_reg(TypeKind.BOOL)
                     if it.kind == "range":
@@ -1322,32 +1387,37 @@ def lift_code_to_ir(
                     else:
                         raise LiftError(f"unsupported iterator kind {it.kind}")
 
-                    blk.term = IRTerminator("branch", targets=(body_bid, exit_bid), cond_reg=cond_r)
                     body_stack = list(stack)
                     body_stack.append(yielded)
-                    push_edge(body_bid, body_stack)
-                    push_edge(exit_bid, list(stack))
+                    if FOR_ITER_POPS_ON_EXIT:
+                        exit_stack = list(stack[:-ITER_STACK_SLOTS])
+                    else:
+                        exit_stack = list(stack)
+                        exit_stack.append(_DeadForVal())
+                    push_edge(blk, body_bid, body_stack)
+                    push_edge(blk, exit_bid, exit_stack)
+                    blk.term = IRTerminator("branch", targets=(body_bid, exit_bid), cond_reg=cond_r)
                     return
 
                 if op in ("JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT"):
                     if op.startswith("JUMP_BACKWARD"):
                         ir.has_loop = True
                     tgt_bid = off_to_bid[ins.argval]
+                    push_edge(blk, tgt_bid, stack)
                     blk.term = IRTerminator("jump", targets=(tgt_bid,))
-                    push_edge(tgt_bid, stack)
                     return
 
                 if op in ("POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE"):
                     val = stack.pop()
                     cond_r = emit_truthy(blk, val)
                     tgt_bid = off_to_bid[ins.argval]
-                    fall_bid = off_to_bid[raw_insts[off_to_idx[ins.offset] + 1].offset]
+                    fall_bid = idx_to_bid[block_end_idx[bid] + 1]
+                    push_edge(blk, tgt_bid, stack)
+                    push_edge(blk, fall_bid, stack)
                     if op == "POP_JUMP_IF_TRUE":
                         blk.term = IRTerminator("branch", targets=(tgt_bid, fall_bid), cond_reg=cond_r)
                     else:
                         blk.term = IRTerminator("branch", targets=(fall_bid, tgt_bid), cond_reg=cond_r)
-                    push_edge(tgt_bid, stack)
-                    push_edge(fall_bid, stack)
                     return
 
                 if op == "RETURN_VALUE":
@@ -1399,9 +1469,10 @@ def lift_code_to_ir(
                         rt = promote_numeric(ir.return_type, val.ty)
                         if rt is None:
                             raise LiftError(f"inconsistent return types {ir.return_type.value} vs {val.ty.value}")
-                        ir.return_type = rt
-                        inferred_return_type = rt
-                        need_retry = True
+                        if rt != ir.return_type:
+                            ir.return_type = rt
+                            inferred_return_type = rt
+                            need_retry = True
                         val = emit_cast_if_needed(blk, val, rt)
                     blk.term = IRTerminator("return", ret_reg=val.reg, ret_ty=val.ty)
                     return
@@ -1412,37 +1483,45 @@ def lift_code_to_ir(
                     if tp is bool:
                         r = ir.new_reg(TypeKind.BOOL)
                         blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(val,)))
-                        rty = TypeKind.BOOL
+                        rval = _Reg(r, TypeKind.BOOL)
                     elif tp is int and -(1 << 63) <= val <= (1 << 63) - 1:
                         r = ir.new_reg(TypeKind.I64)
                         blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(val,)))
-                        rty = TypeKind.I64
+                        rval = _Reg(r, TypeKind.I64)
                     elif tp is float:
                         r = ir.new_reg(TypeKind.F64)
                         blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(val,)))
-                        rty = TypeKind.F64
+                        rval = _Reg(r, TypeKind.F64)
                     elif val is None:
                         r = ir.new_reg(TypeKind.NONE)
                         blk.insts.append(IRInst("const_none", dst=r, ty=TypeKind.NONE, args=()))
-                        rty = TypeKind.NONE
+                        rval = _Reg(r, TypeKind.NONE)
                     else:
                         raise LiftError(f"unsupported RETURN_CONST type {tp.__name__}")
                     if ir.return_type == TypeKind.UNKNOWN:
-                        ir.return_type = rty
+                        ir.return_type = rval.ty
                         if inferred_return_type == TypeKind.UNKNOWN:
-                            inferred_return_type = rty
-                    blk.term = IRTerminator("return", ret_reg=r, ret_ty=rty)
+                            inferred_return_type = rval.ty
+                    elif ir.return_type != rval.ty:
+                        rt = promote_numeric(ir.return_type, rval.ty)
+                        if rt is None:
+                            raise LiftError(f"inconsistent return types {ir.return_type.value} vs {rval.ty.value}")
+                        if rt != ir.return_type:
+                            ir.return_type = rt
+                            inferred_return_type = rt
+                            need_retry = True
+                        rval = emit_cast_if_needed(blk, rval, rt)
+                    blk.term = IRTerminator("return", ret_reg=rval.reg, ret_ty=rval.ty)
                     return
 
                 raise LiftError(f"unsupported bytecode opcode: {op}")
 
             if blk.term is None:
-                last_off = chunk[-1].offset
-                next_idx = off_to_idx[last_off] + 1
-                if next_idx < len(raw_insts):
-                    fall_bid = off_to_bid[raw_insts[next_idx].offset]
+                next_idx = block_end_idx[bid] + 1
+                if next_idx in idx_to_bid:
+                    fall_bid = idx_to_bid[next_idx]
+                    push_edge(blk, fall_bid, stack)
                     blk.term = IRTerminator("jump", targets=(fall_bid,))
-                    push_edge(fall_bid, stack)
                 else:
                     raise LiftError("block ended without terminator")
 

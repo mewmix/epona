@@ -18,7 +18,10 @@ import ctypes.util
 import json
 import math
 import random
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None  # type: ignore[assignment]
 import statistics
 import struct
 import subprocess
@@ -27,7 +30,11 @@ import tempfile
 import time
 import tracemalloc
 from pathlib import Path
-from typing import Any, Callable, TypedDict
+from typing import Any, Callable
+if sys.version_info < (3, 12):
+    from typing_extensions import TypedDict
+else:
+    from typing import TypedDict
 
 import haversine
 import jsonschema
@@ -69,6 +76,8 @@ def _native_heap_bytes() -> int | None:
 
 
 def _peak_rss_kib() -> int:
+    if resource is None:
+        return 0
     return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
@@ -465,7 +474,7 @@ def run_all() -> dict[str, Any]:
         ("pyperf_fib_recursive_30", "pure_compute", lambda: fib_rec(30), None, "code", fib_rec.__code__, True),
         ("bytes_fnv1a_51kb", "bytes_str", lambda: bytes_fnv1a(buf_51k), None, "code", bytes_fnv1a.__code__, True),
         ("ascii_digit_sum_38kb", "bytes_str", lambda: ascii_digit_sum(txt_38k), None, "code", ascii_digit_sum.__code__, True),
-        ("collection_fused_comp_int_50k", "collections", lambda: fused_comprehension_int(ints_50k), None, "code", fused_comprehension_int.__code__, True),
+        ("collection_fused_comp_int_50k", "collections", lambda: fused_comprehension_int(ints_50k), None, "code", fused_comprehension_int.__code__, sys.version_info >= (3, 12)),
         ("collection_dot_zip_50k", "collections", lambda: dot_zip(xs_50k, ys_50k), None, "code", dot_zip.__code__, True),
         ("stdlib_colorsys_rgb_to_hsv_50k", "thirdparty_unmodified", lambda: [colorsys.rgb_to_hsv(i / 50000, 0.4, 0.8) for i in range(50_000)], None, "code", colorsys.rgb_to_hsv.__code__, True),
         ("pkg_jsonschema_validate_1k", "thirdparty_unmodified", lambda: [js_validator.validate(r) for r in records_5k[:1000]], None, "tier2", "jsonschema.Draft202012Validator", True),
@@ -668,7 +677,8 @@ def run_all() -> dict[str, Any]:
         fused_comprehension_int([1, 2, -1])
         h0 = (hook.code_stats(fused_comprehension_int.__code__) or {}).get("hits", 0)
         mem_accel = _measure_memory(lambda: fused_comprehension_int(ints_50k))
-        assert (hook.code_stats(fused_comprehension_int.__code__) or {}).get("hits", 0) > h0
+        if sys.version_info >= (3, 12):
+            assert (hook.code_stats(fused_comprehension_int.__code__) or {}).get("hits", 0) > h0
 
     # 7. Multithreaded GIL-free scaling
     with epona.AcceleratorRuntime(cfg_warm):

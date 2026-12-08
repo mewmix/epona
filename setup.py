@@ -1,7 +1,8 @@
-"""Build platform wheels with the native core and, on CPython 3.12, frame hook."""
+"""Build platform wheels with the native core and, on GIL-enabled CPython 3.11-3.15, frame hook."""
 from pathlib import Path
 import runpy
 import sys
+import sysconfig
 
 from setuptools import Distribution, setup
 from setuptools.command.build_py import build_py
@@ -25,7 +26,11 @@ class BuildNativePy(build_py):
                 if path.is_file():
                     path.unlink()
         files = build["build_all"](output_dir=destination)
-        expected = 2 if sys.version_info[:2] == (3, 12) else 1
+        supports_hook = (
+            (3, 11) <= sys.version_info[:2] < (3, 16)
+            and not bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+        )
+        expected = 2 if supports_hook else 1
         if len(files) != expected or not all(p.is_file() for p in files):
             raise RuntimeError("Native wheel build did not produce required extensions")
 

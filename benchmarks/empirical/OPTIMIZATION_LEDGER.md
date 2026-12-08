@@ -284,3 +284,79 @@ Unavailable hardware counters or environment constraints are documented explicit
   - `benchmarks/sequence.py` N=100k, zero compile: early_exit_first 129.54 ns -> 120.22 ns (1.08×); middle 999.34 µs -> 280.58 µs (3.56×); last 1,962.91 µs -> 610.92 µs (3.21×); absent 2,018.70 µs -> 561.17 µs (3.60×); dense_full_scan_sum 4,807.86 µs -> 1,148.99 µs (4.18×).
   - Honest tradeoff: JIT path for dense_full_scan_sum reaches 732 µs (6.32×) but costs ~210 ms compile; abi3 kernel pays `PyList_GetItem`/`PyLong_AsLongLongAndOverflow` per element. Candidate for Pass 9 fast unboxing.
 - Verification: `pytest -q` 55/55 passed; native build zero warnings.
+
+---
+
+## Release Engineering & Portability Campaign (Phases 0–3)
+
+### Phase 0 — Release Infrastructure, Interleaved Regression Gating & `main` Release Verification
+
+- **Merged Checkpoint**: `0032207` on `main` (PR #3); verified published GitHub Release `v0.1.0.dev8` (run `48144583646`).
+- **Root Causes Addressed**:
+  1. Hosted `macos-15` ARM64 runner cancellation: traced to GitHub Actions macOS ARM64 queue/concurrency scheduling; validated clean rerun producing all 4 initial wheels (`manylinux_2_28` x86_64/aarch64, `macosx` x86_64/arm64) with PEP 440 metadata and generated `uv run` install commands.
+  2. Inconsistent `tier1_simd_parallel_unhex_5k` regression gate noise: cold `std.Thread.Pool` warmup and single-pair hosted-runner variance caused false positives. Added Tier 1/2 pool warmup and 3-pair interleaved baseline/candidate measurements in `benchmarks/regression_gate.py` + `.github/workflows/wheels.yml` while preserving strict regression detection and mandatory native-hit assertions.
+- **Verification**: Automatic CI remains `main`-only (`push: branches: [main]` + `workflow_dispatch`); compiler-free wheel installation verified via `tests/wheel_smoke.py`.
+
+### Phase 1 — CPython 3.11–3.15 Portability (Stable ABI Core, Frame Adapter & Bytecode Frontend)
+
+- **Checkpoint**: `b2d94f2496a131f459f1357b8815b5e3eb4c322c` on `feat/portability`.
+- **Affected Subsystems**:
+  - **Stable ABI Core (`native/module_core.c`, `native/kernels.zig`)**: Audited `_epona_core.abi3.so` with `abi3audit` against `Py_LIMITED_API 0x030B0000` — **0 ABI violations**. Routed `PyExc_ValueError`, `PyExc_TypeError`, and `PyExc_MemoryError` through C shims (`za_set_*_error`) so Zig never references Windows `dllimport` data symbols directly.
+  - **Narrow Frame Adapter (`native/py_frame_adapter.h`, `native/eval_hook.c`)**: Isolated CPython 3.11–3.15 internals (`f_code`/`f_executable`/`_PyStackRef`, `stacktop`/`stackpointer`, frame ownership & reentrant-destructor-safe teardown, `PyDict_Watch` on 3.12+ vs `ma_version_tag` on 3.11, `sys.monitoring` on 3.12+ vs `sys.settrace` on 3.11, code-extra APIs, `Py_BUILD_CORE_MODULE` for Windows `dllimport`, and `epona_c_stack_has_headroom` + `g_fallback_marker` stack-frame unwinding). Explicitly rejects free-threaded (`Py_GIL_DISABLED`) builds. Zero hot-path regression on 3.12 (`za_eval_frame` remains 113–115 instructions).
+  - **Version-Aware Bytecode Frontend (`src/epona/tier3/bytecode_frontend.py`, `lifter.py`, `optimizer.py`, `kernel_matcher.py`, `compiler.py`)**: Derives opcode, inline-cache, and stack-effect metadata from target CPython's `dis` module (`BYTECODE_FRONTEND_FINGERPRINT`); normalizes 3.11–3.15 bytecode idioms (`LOAD_COMMON_CONSTANT` on 3.15, `LOAD_SMALL_INT`, `LOAD_FAST_BORROW*`, `TO_BOOL`, `POP_ITER`, 2-slot 3.15 `GET_ITER`, 3.11 `LOAD_METHOD` / `FOR_ITER` exit pop, 3.13+ `[callable, NULL]` order); adds `simplify_empty_jumps(ir)` for 3.11 trampolines; enforces strict cross-version cache isolation in `manifest-3`.
+- **Correctness, Sanitizer & Compiler-Free Verification (Linux x86_64)**:
+  - Full `pytest -v`: **76/76 passed** on CPython 3.11.18, 3.12.16, 3.13.18, 3.14.10, and 3.15.2 (`ziglang==0.14.1`).
+  - `python -m ziglang test native/core_simd.zig`: passed.
+  - ASan + UBSan builds (`test_eval_hook.py`, `test_p0_safety.py`, `test_portability.py`): **27/27 passed, 0 sanitizer errors** on CPython 3.11.18, 3.13.18, 3.14.10, and 3.15.2.
+  - Compiler-free PEP 517 wheel install + stripped-`PATH` `tests/wheel_smoke.py` + `structural_precompiled_kernel_families_compiler_free`: **passed on all 5 CPython versions (3.11–3.15)**.
+  - 1 MB C-stack (`ulimit -s 1024`) `RecursionError` parity verified on CPython 3.11, 3.12, 3.14, and 3.15.
+
+#### Five-Version Empirical Benchmark Matrix (Linux x86_64, Zig 0.14.1, each version vs its own stock CPython)
+
+Randomized 7-round medians (`benchmarks/run_benchmarks.py`):
+
+| Metric / Workload | CPython 3.11.18 | CPython 3.12.16 | CPython 3.13.18 | CPython 3.14.10 | CPython 3.15.2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| **Geomean (transparent unmodified)** | **9.57×** | **10.95×** | **9.63×** | **9.01×** | **9.25×** |
+| Geomean (all workloads) | 4.68× | 5.15× | 4.94× | 4.65× | 4.77× |
+| Time-weighted native coverage | 61.0% | 56.2% | 59.0% | 56.7% | 57.0% |
+| Scalar guard delta (100k hits) | 42.7 ns | 55.1 ns | 47.9 ns | 62.9 ns | 65.3 ns |
+| Warm cache load (hit rate) | 225.49 ms (89%) | 13.36 ms (100%) | 12.87 ms (100%) | 13.38 ms (100%) | 13.08 ms (100%) |
+| `clbg_leibniz_pi_200k` | 36.92× | 41.55× | 34.36× | 34.80× | 31.87× |
+| `clbg_spectral_step_250` | 25.98× | 37.27× | 26.52× | 23.27× | 19.23× |
+| `sieve_primes_100k` | 31.93× | 21.96× | 22.52× | 15.72× | 18.63× |
+| `pyperf_fib_recursive_30` | 15.81× | 16.56× | 14.02× | 12.20× | 11.49× |
+| `bytes_fnv1a_51kb` | 92.75× | 119.21× | 95.47× | 101.35× | 102.12× |
+| `ascii_digit_sum_38kb` | 52.64× | 60.02× | 52.92× | 58.22× | 57.44× |
+| `collection_fused_comp_int_50k` | 1.06× (no PEP 709) | 2.92× | 3.25× | 2.93× | 3.06× |
+| `collection_dot_zip_50k` | 2.69× | 2.70× | 2.52× | 2.63× | 3.24× |
+| `stdlib_colorsys_rgb_to_hsv_50k` | 2.09× | 2.54× | 1.77× | 1.60× | 1.66× |
+| `pkg_jsonschema_validate_1k` | 35.35× | 34.15× | 27.33× | 26.01× | 28.45× |
+| `pkg_haversine_20k` | 1.27× | 1.13× | 1.26× | 1.13× | 1.26× |
+| `pkg_utm_from_latlon_5k` | 0.93× | 0.95× | 0.88× | 0.86× | 0.86× |
+| `tier1_simd_parallel_unhex_5k` | 1.37× | 1.50× | 2.41× | 2.15× | 2.26× |
+| `tier2_binary_fused_sum_5k` | 4.05× | 5.33× | 3.48× | 4.17× | 4.05× |
+
+*Note*: On CPython 3.11, `collection_fused_comp_int_50k` is not inlined (PEP 709 landed in 3.12), so it falls back to CPython (`0` native hits, `1.06×`) and `warm_cache_hit_rate` is `89%` (8/9 workloads). All other accelerated workloads record verified native hits on all 5 CPython versions.
+
+### Phase 2 & 3 — Windows x64/ARM64, `musllinux_1_2` & Full 40-Wheel CI Qualification
+
+- **Checkpoints**: `0a5c851`, `476d89e`, `a21a76a`, `d92b6cc`, `a94835d`, `3b09e8b` on `feat/portability`.
+- **Platform Abstractions & Optimizations**:
+  - `native/platform_compat.h`: abstracts `dlopen`/`dlsym`/`dlclose` (`LoadLibraryExA`/`GetProcAddress`/`FreeLibrary`), monotonic timing (`QueryPerformanceCounter`), and compiler attributes.
+  - `native/build_native.py`: Windows build compiles `core_entry.zig` via `zig build-obj -target <arch>-windows-msvc` and compiles/links C extensions via MSVC `cl.exe`/`link.exe` (`/O2 /std:c11`, atomic publication via `_atomic_publish`).
+  - **Windows Tier 3 Libc-Free Zig JIT (`src/epona/tier3/codegen.py`, `compiler.py`)**: resolves CPython C API symbols at runtime via `GetModuleHandleA("python3XX.dll")` + `GetProcAddress` (zero import-lib / Visual Studio runtime dependency), uses `std.heap.page_allocator`, omits `-lc`, and caps recursive depth at 400 to respect Windows's 1 MB thread stack.
+    - **Measured Windows JIT compile improvement**: empty-cache cold compile `67.37 s -> 6.41 s` (**10.5× faster**), warm compile `0.27 s`, emitted DLL size `174,592 B -> 7,680 B` (**22.7× smaller**); full Windows pytest suite dropped from `461.5 s -> 21.6 s` (**21.4× faster**).
+  - **Startup regression caught and eliminated**: CI regression gate caught a `+14.3 ms` startup regression caused by top-level `pathlib`/`typing` imports in `src/epona/tier3/pipeline.py`; replacing them with `os.path` restored startup overhead to `6.57 ms` (vs `6.64 ms` baseline).
+  - **`musllinux_1_2` qualification**: verified **76/76 passed** locally inside `quay.io/pypa/musllinux_1_2_x86_64` Docker container, plus `cibuildwheel` x86_64 and aarch64 builds + smoke tests across CPython 3.11–3.15.
+- **Full CI Qualification Run**: **`48162441691`** (`3b09e8b44976c2e00729dcea5e2145e751bbe1e1`, **10/10 jobs passed**):
+  - `Correctness and empirical regression`: **76/76 pytest passed**, `core_simd.zig` passed, 3-pair interleaved regression gate passed (`startup_overhead_ms` 6.57 ms vs 6.64 ms).
+  - `Windows native + JIT suite / Python 3.12`: `WIN: True True`, `core_simd.zig` passed, **76/76 pytest passed in 21.56s** (0 skipped).
+  - `Windows native + JIT suite / Python 3.14`: `WIN: True True`, `core_simd.zig` passed, **76/76 pytest passed in 21.02s** (0 skipped).
+  - `Wheel / ubuntu-24.04 / x86_64`: 10 wheels (`cp311`–`cp315` × `manylinux_2_28` + `musllinux_1_2`), all compiler-free smoke tests passed.
+  - `Wheel / ubuntu-24.04-arm / aarch64`: 10 wheels (`cp311`–`cp315` × `manylinux_2_28` + `musllinux_1_2`), all compiler-free smoke tests passed.
+  - `Wheel / macos-15-intel / x86_64`: 5 wheels (`cp311`–`cp315`), all compiler-free smoke tests passed.
+  - `Wheel / macos-15 / arm64`: 5 wheels (`cp311`–`cp315`), all compiler-free smoke tests passed.
+  - `Wheel / windows-2025 / AMD64`: 5 wheels (`cp311`–`cp315`), all compiler-free smoke tests passed.
+  - `Wheel / windows-11-arm / ARM64`: 5 wheels (`cp311`–`cp315`), all compiler-free smoke tests passed.
+- **Status**: **Accepted** — ready for PR and merge to `main` to publish the 40-wheel release.
