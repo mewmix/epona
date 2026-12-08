@@ -107,3 +107,56 @@ def test_closure_cell_mutation_guard():
         assert f(10) == 95
         for _ in range(10):
             assert f(4) == 35
+
+
+def test_compact_cold_metadata_and_telemetry_levels():
+    sizes = hook.meta_sizes()
+    assert sizes["code_meta_bytes"] <= 32
+    assert sizes["spec_state_bytes"] < 512
+
+    # Statically ineligible code shapes (varargs, generator) should not crash or allocate SpecState
+    def with_varargs(*args):
+        return len(args)
+
+    def gen_fn(n):
+        for i in range(n):
+            yield i
+
+    def add_one(x):
+        return x + 1
+
+    # telemetry_level=0: fast path skips counter increments while still executing natively
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=0):
+        assert with_varargs(1, 2, 3) == 3
+        assert list(gen_fn(3)) == [0, 1, 2]
+        for _ in range(10):
+            assert add_one(41) == 42
+        st0 = hook.code_stats(add_one.__code__)
+        assert st0["state"] == 1
+        assert st0["hits"] == 0
+        assert st0["total_native_ns"] == 0
+
+    # telemetry_level=1 (default): counters enabled, zero timing
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=1):
+        for _ in range(10):
+            assert add_one(41) == 42
+        st1 = hook.code_stats(add_one.__code__)
+        assert st1["hits"] >= 5
+        assert st1["total_native_ns"] == 0
+
+    # telemetry_level=2 (sampled timing: 1 in 64)
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=2):
+        for _ in range(150):
+            assert add_one(41) == 42
+        st2 = hook.code_stats(add_one.__code__)
+        assert st2["hits"] >= 140
+        assert st2["total_native_ns"] > 0
+
+    # telemetry_level=3 (detailed timing: every native hit)
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2, telemetry_level=3):
+        for _ in range(20):
+            assert add_one(41) == 42
+        st3 = hook.code_stats(add_one.__code__)
+        assert st3["hits"] >= 15
+        assert st3["total_native_ns"] > 0
+

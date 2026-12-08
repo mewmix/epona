@@ -40,8 +40,9 @@ class AccelConfig:
     enable_gil_release: bool = True
     gil_release_min_work: int = 2048
 
-    # Telemetry & diagnostics
+    # Telemetry & diagnostics (0=off, 1=counters, 2=sampled_timing, 3=detailed_timing)
     measure_native_time: bool = False
+    telemetry_level: int = 1
     profile_only: bool = False
     strict_verify: bool = False
     verbose: bool = False

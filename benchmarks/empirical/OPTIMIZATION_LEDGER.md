@@ -166,5 +166,31 @@ Unavailable hardware counters or environment constraints are documented explicit
 - **Status**: **Accepted** (all P0 2.1–2.5 safety defects resolved and verified).
 - **Next Action**: Pass 2 — PEP 523 cold metadata split (`CodeMeta` 24 B + zero-alloc ineligible sentinel + lazy `SpecState`), in-place `<opcode.h>` loop scan, monomorphic fast-path dispatch & cold-path outlining (`__attribute__((noinline, cold))`), and configurable telemetry levels (`AGENTS.md` Section 3).
 
+---
+
+## Pass 2 — PEP 523 Cold Metadata Split, In-Place Loop Scan & Monomorphic Fast Path
+
+- **Parent Commit**: `a9908ac72f7c240141126b95529b87bf6f5ceb52`
+- **Hypothesis**: Splitting `CodeExtra` (~568 B allocated eagerly for every observed Python code object) into a 24-byte `CodeMeta` + zero-allocation static `g_ineligible_sentinel` + lazily allocated 256-byte `SpecState` (inlining 1 `PicEntry`, allocating `poly[]` only when `pic_count > 1`), eliminating per-frame `__tls_get_addr@plt` via `g_active_callbacks == 0`, replacing hardcoded-opcode bytes allocation with cached in-place `_PyCode_CODE(code)` scanning, outlining cold paths, and supporting configurable telemetry levels (`0=off`, `1=counters`, `2=sampled 1/64`, `3=detailed`) will dramatically shrink cold memory footprint, reduce `za_eval_frame` instruction count by >30%, and cut active dispatch & unsupported-frame overhead.
+- **Affected Subsystem**: `native/eval_hook.c`, `src/zigaccel/config.py`, `src/zigaccel/tier3/pipeline.py`, `tests/test_eval_hook.py`
+- **Raw Before / After Measurements**:
+  | Metric | Baseline (Pass 0) | Pass 2 | Delta |
+  | --- | ---: | ---: | ---: |
+  | `za_eval_frame` static x86-64 insns (`objdump -d`) | 890 insns | **114 insns** | **-87.2%** |
+  | Cold metadata native heap (`500` cold codes, `mallinfo2`) | 288,000 B (576.0 B/code) | **16,736 B (33.5 B/code)** | **-94.2% (17.2× smaller)** |
+  | Struct sizes (`hook.meta_sizes()`) | ~568 B eager | `CodeMeta` **24 B**, `SpecState` **256 B**, `PicEntry` **104 B** | Zero-alloc ineligible sentinel (`0 B`) |
+  | Unsupported `dict_op` active overhead vs stock | +90.52 ns (1.407×) | **+78.12 ns (1.346×)** | Active-over-disabled: +26.9 ns -> **+7.9–11.6 ns** |
+  | Unsupported `str_fmt` active overhead vs stock | +96.80 ns (1.308×) | **+74.60 ns (1.235×)** | Active-over-disabled: +33.9 ns -> **+5.2 ns (min)** |
+  | Trivial monomorphic `noop_scalar` (`telemetry=1` vs stock) | +61.9 ns/call | **+46.6 ns/call** (`210.3 ns` vs `163.7 ns`) | **-24.7% dispatch overhead** |
+  | Telemetry timing overhead (`noop_scalar`, `lvl 0/1/2/3`) | — | `218.0 / 210.3 / 245.2 / 280.2 ns` | Sampled (`lvl=2`) cuts timing cost ~50% vs `lvl=3` |
+- **Note on Remaining Unsupported Overhead**: CPython 3.12 disables inlined Python-to-Python frame calls whenever a PEP 523 eval hook is installed (`installed_disabled` alone adds ~66 ns on `dict_op` and ~63–92 ns on `str_fmt`). Our active hook adds only ~5–12 ns on top of CPython's PEP 523 frame transition.
+- **Correctness Verification**:
+  - Added `test_compact_cold_metadata_and_telemetry_levels` in `tests/test_eval_hook.py`.
+  - Full `.venv/bin/python -m pytest -q`: **47/47 passed** (0 failed).
+- **Regressions**: None observed.
+- **Status**: **Accepted**.
+- **Next Action**: Pass 3 — Representation-aware PIC (`elem_kinds[8]` O(1) element-kind guard in `PicEntry`), structured `ZaGuardStatus` return codes, per-signature bounded rejection table (never blacklisting entire code object on single-signature failure), and zero-slice `observe_value_type` (`AGENTS.md` Section 4).
+
+
 
 

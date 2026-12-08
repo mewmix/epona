@@ -288,6 +288,7 @@ class Tier3Pipeline:
     def install(self) -> bool:
         if self._installed or not HOOK_AVAILABLE:
             return False
+        tlevel = 3 if self.config.measure_native_time else self.config.telemetry_level
         hook.install(
             compile_callback=None if self.config.profile_only else self._on_compile_trigger,
             profile_callback=self._on_profile_sample if self.config.profile_only else None,
@@ -296,6 +297,7 @@ class Tier3Pipeline:
             loop_threshold=self.config.loop_threshold,
             profile_only=self.config.profile_only,
             measure_time=self.config.measure_native_time,
+            telemetry_level=tlevel,
         )
         self._installed = True
         return True

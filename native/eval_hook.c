@@ -1,6 +1,7 @@
 #define PY_SSIZE_T_CLEAN
 #define Py_BUILD_CORE
 #include <Python.h>
+#include <opcode.h>
 #include <internal/pycore_frame.h>
 #include <internal/pycore_interp.h>
 #undef Py_BUILD_CORE
@@ -10,6 +11,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#ifdef Py_GIL_DISABLED
+#error "_zigaccel_hook does not support free-threaded CPython builds yet"
+#endif
 
 /* =========================================================================
  * Native compiled function ABI (shared with Zig Tier 3 codegen)
@@ -22,6 +27,7 @@ typedef PyObject *(*ZigNativeFn)(
 );
 
 #define MAX_PIC_ENTRIES 4
+#define MAX_CLOSURE_GUARDS 8
 
 typedef enum {
     STATE_COLD = 0,
@@ -30,28 +36,22 @@ typedef enum {
     STATE_COMPILING = 3,
 } CodeState;
 
+/* Compact PIC entry */
 typedef struct {
     ZigNativeFn native_fn;      /* Direct C-ABI function pointer from Zig .so */
-    PyObject *library;          /* Capsule owns the dlopen handle. */
-    PyObject *dependencies;
+    PyObject *library;          /* Capsule owns the dlopen handle */
+    PyObject *dependencies;     /* Optional tuple of runtime dependency checks */
     PyObject *py_callable;      /* Optional precompiled C callable (Tier 1/2 kernel) */
     PyObject *guard_types[8];   /* Strong refs to exact argument PyTypeObject*s */
-    int nargs;
-    int check_arg_types;
+    uint8_t nargs;
+    uint8_t check_arg_types;
 } PicEntry;
 
-#define MAX_CLOSURE_GUARDS 8
-
-#ifdef Py_GIL_DISABLED
-#error "_zigaccel_hook does not support free-threaded CPython builds yet"
-#endif
-
+/* Lazily allocated ONLY for code objects that actually specialize.
+ * Inlines one monomorphic PicEntry; allocates poly[] only if pic_count > 1. */
 typedef struct {
-    uint64_t generation;
-    uint32_t call_count;
-    uint8_t state;
     uint8_t pic_count;
-    uint8_t has_loop;
+    uint8_t poly_cap;           /* Capacity of poly[] (entries 1..pic_count-1) */
     uint8_t guard_mask;         /* bit 0: globals, bit 1: builtins, bit 2: types, bit 3: closure */
     uint8_t closure_guard_count;
     PyObject *expected_globals;   /* Borrowed pointer */
@@ -64,13 +64,51 @@ typedef struct {
     uint64_t hits;
     uint64_t guard_fails;
     uint64_t total_native_ns;
-    PicEntry pic[MAX_PIC_ENTRIES];
-} CodeExtra;
+    PicEntry mono;              /* Inline monomorphic specialization (zero indirection) */
+    PicEntry *poly;             /* NULL until polymorphic (>1 entries) */
+} SpecState;
+
+#define META_FLAG_HAS_LOOP     (1u << 0)
+#define META_FLAG_LOOP_CHECKED (1u << 1)
+
+/* Minimal 24-byte cold metadata attached via PyUnstable_Code_SetExtra. */
+typedef struct {
+    uint64_t generation;
+    uint32_t call_count;
+    uint8_t state;
+    uint8_t flags;
+    uint8_t retries;
+    uint8_t _pad;
+    SpecState *spec;            /* NULL for cold & rejected code! */
+} CodeMeta;
+
+/* Zero-allocation static sentinel for statically ineligible code shapes
+ * (<module>, generators, coroutines, *args/**kwargs, >8 args). */
+static CodeMeta g_ineligible_sentinel = {
+    .generation = UINT64_MAX,
+    .call_count = 0,
+    .state = STATE_BLACKLISTED,
+    .flags = 0,
+    .retries = 0,
+    ._pad = 0,
+    .spec = NULL,
+};
 
 #define GUARD_BIT_GLOBALS  (1u << 0)
 #define GUARD_BIT_BUILTINS (1u << 1)
 #define GUARD_BIT_TYPES    (1u << 2)
 #define GUARD_BIT_CLOSURE  (1u << 3)
+
+/* Telemetry levels:
+ *   0 = off (skip counter/timing traffic on fast path)
+ *   1 = counters only (default; zero clock_gettime calls)
+ *   2 = sampled timing (1 in 64 native hits timed via clock_gettime)
+ *   3 = detailed timing (every native hit timed via clock_gettime)
+ */
+#define TELEMETRY_OFF      0
+#define TELEMETRY_COUNTERS 1
+#define TELEMETRY_SAMPLED  2
+#define TELEMETRY_DETAILED 3
 
 /* =========================================================================
  * Global Hook State & Fine-Grained Event-Driven Watchers (CPython 3.12)
@@ -84,14 +122,24 @@ static uint64_t g_runtime_generation = 1;
 static uint32_t g_hot_threshold = 16;
 static uint32_t g_loop_threshold = 2;
 static int g_profile_only = 0;
-static int g_measure_time = 0;
+static int g_telemetry_level = TELEMETRY_COUNTERS;
 
 static PyObject *g_compile_callback = NULL;
 static PyObject *g_profile_callback = NULL;
 static PyObject *g_fallback_sentinel = NULL;
 static PyObject *g_watched_global_keys = NULL; /* Python set of watched global names */
 
+static int g_active_callbacks = 0;
 static _Thread_local int tls_in_hook_callback = 0;
+
+static __attribute__((noinline, cold)) int is_in_hook_callback_slow(void) {
+    return tls_in_hook_callback;
+}
+
+static inline int in_hook_callback(void) {
+    if (__builtin_expect(g_active_callbacks == 0, 1)) return 0;
+    return is_in_hook_callback_slow();
+}
 
 static int g_dict_watcher_id = -1;
 static int g_type_watcher_id = -1;
@@ -106,6 +154,10 @@ static uint64_t g_total_native_hits = 0;
 static uint64_t g_total_guard_fails = 0;
 static uint64_t g_total_invalidations = 0;
 static uint64_t g_total_compile_triggers = 0;
+
+static inline PicEntry *spec_pic_entry(SpecState *spec, int idx) {
+    return (idx == 0) ? &spec->mono : &spec->poly[idx - 1];
+}
 
 static void close_library(PyObject *capsule) {
     void *ptr = PyCapsule_GetPointer(capsule, "zigaccel.library");
@@ -137,15 +189,27 @@ static void clear_entry(PicEntry *entry) {
     entry->check_arg_types = 0;
 }
 
-static void reset_code_extra(CodeExtra *extra) {
-    for (int i = 0; i < extra->pic_count; i++) {
-        clear_entry(&extra->pic[i]);
+static void free_spec_state(SpecState *spec) {
+    if (!spec) return;
+    for (int i = 0; i < spec->pic_count; i++) {
+        clear_entry(spec_pic_entry(spec, i));
     }
-    uint8_t has_loop = extra->has_loop;
-    memset(extra, 0, sizeof(*extra));
-    extra->generation = g_runtime_generation;
-    extra->has_loop = has_loop;
-    extra->state = STATE_COLD;
+    free(spec->poly);
+    free(spec);
+}
+
+static void reset_code_meta(CodeMeta *meta) {
+    if (!meta || meta == &g_ineligible_sentinel) return;
+    if (meta->spec) {
+        free_spec_state(meta->spec);
+        meta->spec = NULL;
+    }
+    uint8_t flags = meta->flags;
+    meta->generation = g_runtime_generation;
+    meta->call_count = 0;
+    meta->state = STATE_COLD;
+    meta->flags = flags;
+    meta->retries = 0;
 }
 
 static inline uint64_t now_ns(void) {
@@ -166,8 +230,6 @@ static int dict_watch_callback(PyDict_WatchEvent event, PyObject *dict, PyObject
         g_total_invalidations++;
         return 0;
     }
-    /* Fine-grained global key filtering: only invalidate when a watched global key changes
-     * (or dict is cleared/cloned/deallocated). Unrelated module-level loop variables never thrash! */
     if (event == PyDict_EVENT_CLEARED || event == PyDict_EVENT_CLONED ||
         event == PyDict_EVENT_DEALLOCATED || key == NULL) {
         g_globals_version++;
@@ -196,35 +258,31 @@ static int type_watch_callback(PyTypeObject *type) {
 }
 
 static void code_extra_free(void *ptr) {
-    CodeExtra *ex = (CodeExtra *)ptr;
-    if (!ex) return;
-    for (int i = 0; i < ex->pic_count; i++) {
-        clear_entry(&ex->pic[i]);
+    if (!ptr || ptr == (void *)&g_ineligible_sentinel) return;
+    CodeMeta *meta = (CodeMeta *)ptr;
+    if (meta->spec) {
+        free_spec_state(meta->spec);
     }
-    free(ex);
+    free(meta);
 }
 
-/* Reentrant-destructor-safe frame pop: extract all owned references and pop
- * tstate->datastack_top BEFORE running any Py_DECREF (which may invoke Python __del__). */
-static inline void clear_and_pop_frame(PyThreadState *tstate, _PyInterpreterFrame *frame) {
-    PyObject *stack_buf[24];
+/* Slow path for clearing frames with >8 locals or heap f_locals/frame_obj. */
+static __attribute__((noinline, cold)) void clear_and_pop_frame_slow(
+    PyThreadState *tstate,
+    _PyInterpreterFrame *frame
+) {
     int top = frame->stacktop;
-    int cap = 24;
-    PyObject **refs = stack_buf;
     int need = (top > 0 ? top : 0) + 4;
-    if (need > cap) {
-        refs = (PyObject **)malloc((size_t)need * sizeof(PyObject *));
-        if (!refs) {
-            /* OOM fallback: pop carefully in place */
-            for (int i = 0; i < top; i++) Py_CLEAR(frame->localsplus[i]);
-            frame->stacktop = 0;
-            Py_CLEAR(frame->f_funcobj);
-            Py_CLEAR(frame->f_locals);
-            Py_CLEAR(frame->frame_obj);
-            Py_DECREF(frame->f_code);
-            tstate->datastack_top = (PyObject **)frame;
-            return;
-        }
+    PyObject **refs = (PyObject **)malloc((size_t)need * sizeof(PyObject *));
+    if (!refs) {
+        for (int i = 0; i < top; i++) Py_CLEAR(frame->localsplus[i]);
+        frame->stacktop = 0;
+        Py_CLEAR(frame->f_funcobj);
+        Py_CLEAR(frame->f_locals);
+        Py_CLEAR(frame->frame_obj);
+        Py_DECREF(frame->f_code);
+        tstate->datastack_top = (PyObject **)frame;
+        return;
     }
     int count = 0;
     for (int i = 0; i < top; i++) {
@@ -242,33 +300,62 @@ static inline void clear_and_pop_frame(PyThreadState *tstate, _PyInterpreterFram
     frame->f_code = NULL;
     if (fcode) refs[count++] = fcode;
 
+    tstate->datastack_top = (PyObject **)frame;
+    for (int i = 0; i < count; i++) {
+        Py_DECREF(refs[i]);
+    }
+    free(refs);
+}
+
+/* Reentrant-destructor-safe frame pop: pops datastack_top BEFORE any Py_DECREF.
+ * Outlined so za_eval_frame avoids stack-canary setup and loop unroll bloat. */
+static __attribute__((noinline)) void clear_and_pop_frame(PyThreadState *tstate, _PyInterpreterFrame *frame) {
+    int top = frame->stacktop;
+    if (__builtin_expect(top > 12 || frame->f_locals != NULL || frame->frame_obj != NULL, 0)) {
+        clear_and_pop_frame_slow(tstate, frame);
+        return;
+    }
+    PyObject *refs[12];
+    int count = 0;
+    for (int i = 0; i < top; i++) {
+        PyObject *v = frame->localsplus[i];
+        if (v != NULL) {
+            refs[count++] = v;
+            frame->localsplus[i] = NULL;
+        }
+    }
+    frame->stacktop = 0;
+    PyObject *funcobj = frame->f_funcobj;
+    PyObject *fcode = (PyObject *)frame->f_code;
+    frame->f_funcobj = NULL;
+    frame->f_code = NULL;
+
     /* Pop interpreter datastack BEFORE any destructor can push new frames! */
     tstate->datastack_top = (PyObject **)frame;
 
     for (int i = 0; i < count; i++) {
         Py_DECREF(refs[i]);
     }
-    if (refs != stack_buf) {
-        free(refs);
-    }
+    Py_XDECREF(funcobj);
+    Py_XDECREF(fcode);
 }
 
 static inline int can_pop_frame_fast(PyThreadState *tstate, _PyInterpreterFrame *frame) {
-    if (frame->owner != FRAME_OWNED_BY_THREAD) return 0;
-    if (frame->frame_obj != NULL) return 0;
-    if (tstate->datastack_chunk == NULL) return 0;
-    return ((PyObject **)frame > &tstate->datastack_chunk->data[0]) &&
+    return frame->owner == FRAME_OWNED_BY_THREAD &&
+           frame->frame_obj == NULL &&
+           tstate->datastack_chunk != NULL &&
+           ((PyObject **)frame > &tstate->datastack_chunk->data[0]) &&
            ((PyObject **)frame < tstate->datastack_top);
 }
 
-static inline int code_is_eligible_shape(PyCodeObject *code) {
+static int code_is_eligible_shape(PyCodeObject *code) {
     if (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE)) {
         return 0;
     }
     if (code->co_flags & (CO_VARARGS | CO_VARKEYWORDS)) {
         return 0;
     }
-    if (code->co_argcount > 8) {
+    if (code->co_argcount > 8 || code->co_kwonlyargcount != 0) {
         return 0;
     }
     if (code->co_name && PyUnicode_Check(code->co_name)) {
@@ -281,56 +368,53 @@ static inline int code_is_eligible_shape(PyCodeObject *code) {
     return 1;
 }
 
-static inline int code_likely_has_loop(PyCodeObject *code) {
-    PyObject *co_code = PyCode_GetCode(code);
-    if (!co_code) {
-        PyErr_Clear();
-        return 0;
-    }
-    Py_ssize_t n = PyBytes_GET_SIZE(co_code);
-    const unsigned char *b = (const unsigned char *)PyBytes_AS_STRING(co_code);
-    int has_loop = 0;
-    /* CPython 3.12: JUMP_BACKWARD=140, FOR_ITER=93 */
-    for (Py_ssize_t i = 0; i + 1 < n; i += 2) {
-        if (b[i] == 140 || b[i] == 93) {
-            has_loop = 1;
-            break;
+/* Zero-allocation in-place bytecode scan using version-correct CPython 3.12 opcode.h constants. */
+static int code_likely_has_loop(PyCodeObject *code) {
+    Py_ssize_t n = Py_SIZE(code);
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        uint8_t op = units[i].op.code;
+        if (op == JUMP_BACKWARD || op == JUMP_BACKWARD_NO_INTERRUPT ||
+            op == FOR_ITER || op == FOR_ITER_LIST || op == FOR_ITER_TUPLE ||
+            op == FOR_ITER_RANGE || op == FOR_ITER_GEN ||
+            op == INSTRUMENTED_JUMP_BACKWARD || op == INSTRUMENTED_FOR_ITER) {
+            return 1;
         }
     }
-    Py_DECREF(co_code);
-    return has_loop;
+    return 0;
 }
 
-static inline int guards_valid(const CodeExtra *extra, const _PyInterpreterFrame *frame) {
-    if ((extra->guard_mask & GUARD_BIT_GLOBALS) != 0) {
-        if (extra->expected_globals != frame->f_globals ||
-            extra->expected_globals_ver != g_globals_version) {
+static __attribute__((noinline)) int guards_valid_slow(const SpecState *spec, const _PyInterpreterFrame *frame) {
+    uint8_t mask = spec->guard_mask;
+    if ((mask & GUARD_BIT_GLOBALS) != 0) {
+        if (spec->expected_globals != frame->f_globals ||
+            spec->expected_globals_ver != g_globals_version) {
             return 0;
         }
     }
-    if ((extra->guard_mask & GUARD_BIT_BUILTINS) != 0) {
-        if (extra->expected_builtins != frame->f_builtins ||
-            extra->expected_builtins_ver != g_builtins_version) {
+    if ((mask & GUARD_BIT_BUILTINS) != 0) {
+        if (spec->expected_builtins != frame->f_builtins ||
+            spec->expected_builtins_ver != g_builtins_version) {
             return 0;
         }
     }
-    if ((extra->guard_mask & GUARD_BIT_TYPES) != 0) {
-        if (extra->expected_types_ver != g_types_version) {
+    if ((mask & GUARD_BIT_TYPES) != 0) {
+        if (spec->expected_types_ver != g_types_version) {
             return 0;
         }
     }
-    if ((extra->guard_mask & GUARD_BIT_CLOSURE) != 0) {
-        if (extra->expected_funcobj != frame->f_funcobj || !PyFunction_Check(frame->f_funcobj)) {
+    if ((mask & GUARD_BIT_CLOSURE) != 0) {
+        if (spec->expected_funcobj != frame->f_funcobj || !PyFunction_Check(frame->f_funcobj)) {
             return 0;
         }
         PyObject *closure = PyFunction_GetClosure(frame->f_funcobj);
         if (!closure || !PyTuple_Check(closure) ||
-            PyTuple_GET_SIZE(closure) < extra->closure_guard_count) {
+            PyTuple_GET_SIZE(closure) < spec->closure_guard_count) {
             return 0;
         }
-        for (int i = 0; i < extra->closure_guard_count; i++) {
+        for (int i = 0; i < spec->closure_guard_count; i++) {
             PyObject *cell = PyTuple_GET_ITEM(closure, i);
-            if (!PyCell_Check(cell) || PyCell_GET(cell) != extra->expected_cell_vals[i]) {
+            if (!PyCell_Check(cell) || PyCell_GET(cell) != spec->expected_cell_vals[i]) {
                 return 0;
             }
         }
@@ -338,165 +422,119 @@ static inline int guards_valid(const CodeExtra *extra, const _PyInterpreterFrame
     return 1;
 }
 
-static inline int monitoring_active(PyThreadState *tstate, PyCodeObject *code) {
-    static const _Py_GlobalMonitors disabled_global = {0};
-    static const _Py_LocalMonitors disabled_local = {0};
-    return memcmp(&tstate->interp->monitors, &disabled_global, sizeof(disabled_global)) ||
-        (code->_co_monitoring && memcmp(&code->_co_monitoring->local_monitors,
-                                        &disabled_local, sizeof(disabled_local)));
+static inline int guards_valid(const SpecState *spec, const _PyInterpreterFrame *frame) {
+    if (__builtin_expect(spec->guard_mask == 0, 1)) return 1;
+    return guards_valid_slow(spec, frame);
 }
 
-static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag) {
-    if (!g_hook_enabled || throwflag || tls_in_hook_callback || frame->f_code == NULL ||
-        tstate->interp != g_installed_interp ||
-        tstate->c_tracefunc || tstate->c_profilefunc || monitoring_active(tstate, frame->f_code)) {
-        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+/* Branch-minimal monitoring check: two 8-byte unaligned loads covering 15 monitor bytes. */
+static inline int monitoring_active(PyThreadState *tstate, PyCodeObject *code) {
+    const uint8_t *g = tstate->interp->monitors.tools;
+    uint64_t lo, hi;
+    memcpy(&lo, g, 8);
+    memcpy(&hi, g + sizeof(tstate->interp->monitors.tools) - 8, 8);
+    if (__builtin_expect((lo | hi) != 0, 0)) return 1;
+    if (__builtin_expect(code->_co_monitoring != NULL, 0)) {
+        const uint8_t *l = code->_co_monitoring->local_monitors.tools;
+        uint64_t llo, lhi;
+        memcpy(&llo, l, 8);
+        memcpy(&lhi, l + sizeof(code->_co_monitoring->local_monitors.tools) - 8, 8);
+        if ((llo | lhi) != 0) return 1;
     }
+    return 0;
+}
 
-    PyCodeObject *code = frame->f_code;
-    CodeExtra *extra = NULL;
-    if (PyUnstable_Code_GetExtra((PyObject *)code, g_extra_idx, (void **)&extra) < 0) {
-        PyErr_Clear();
-        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
-    }
+static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag);
 
-    if (extra != NULL && extra->generation != g_runtime_generation) {
-        reset_code_extra(extra);
-    }
+/* Outlined cold compile trigger helper */
+static __attribute__((noinline, cold)) PyObject *za_trigger_compile(
+    PyThreadState *tstate,
+    _PyInterpreterFrame *frame,
+    int throwflag,
+    PyCodeObject *code,
+    CodeMeta *meta
+) {
+    meta->state = STATE_COMPILING;
+    g_total_compile_triggers++;
+    g_active_callbacks++;
+    tls_in_hook_callback = 1;
 
-    if (extra != NULL && extra->state == STATE_BLACKLISTED) {
-        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
-    }
-
-    g_total_eval_calls++;
-
-    /* Fast path: specialized native function! */
-    if (extra != NULL && extra->state == STATE_SPECIALIZED) {
-        if (can_pop_frame_fast(tstate, frame) && guards_valid(extra, frame)) {
-            PyObject *const *locals = frame->localsplus;
-            int stacktop = frame->stacktop;
-            int pic_type_matched = 0;
-            for (int p = 0; p < extra->pic_count; p++) {
-                PicEntry *ent = &extra->pic[p];
-                int nargs = ent->nargs;
-                if (nargs < 0 || nargs > 8 || stacktop < nargs) continue;
-                int has_null = 0;
-                for (int a = 0; a < nargs; a++) {
-                    if (locals[a] == NULL) {
-                        has_null = 1;
-                        break;
-                    }
-                }
-                if (has_null) continue;
-                if (ent->check_arg_types) {
-                    int match = 1;
-                    for (int a = 0; a < nargs; a++) {
-                        if (ent->guard_types[a] != NULL &&
-                            (PyObject *)Py_TYPE(locals[a]) != ent->guard_types[a]) {
-                            match = 0;
-                            break;
-                        }
-                    }
-                    if (!match) continue;
-                }
-                if (!dependencies_valid(ent->dependencies)) continue;
-                pic_type_matched = 1;
-
-                uint64_t t0 = g_measure_time ? now_ns() : 0;
-                PyObject *res = NULL;
-                int guard_failed = 0;
-
-                /* Snapshot entry fields locally before invoking native/callable (safe against concurrent invalidation). */
-                ZigNativeFn native_fn = ent->native_fn;
-                PyObject *library = (native_fn != NULL && ent->library != NULL) ? Py_NewRef(ent->library) : NULL;
-                PyObject *callable = (native_fn == NULL && ent->py_callable != NULL) ? Py_NewRef(ent->py_callable) : NULL;
-
-                if (native_fn != NULL) {
-                    res = native_fn(locals, nargs, frame->f_globals, &guard_failed);
-                    Py_XDECREF(library);
-                } else if (callable != NULL) {
-                    res = PyObject_Vectorcall(callable, locals, (size_t)nargs, NULL);
-                    Py_DECREF(callable);
-                    if (res != NULL && g_fallback_sentinel != NULL && res == g_fallback_sentinel) {
-                        Py_DECREF(res);
-                        res = NULL;
-                        guard_failed = 1;
-                    }
-                } else {
-                    guard_failed = 1;
-                }
-
-                if (!guard_failed) {
-                    extra->hits++;
-                    g_total_native_hits++;
-                    if (g_measure_time) {
-                        extra->total_native_ns += (now_ns() - t0);
-                    }
-                    clear_and_pop_frame(tstate, frame);
-                    return res;
-                }
-                if (PyErr_Occurred()) {
-                    clear_and_pop_frame(tstate, frame);
-                    return NULL;
-                }
-            }
-            /* All PIC entries missed or deopted cleanly before side effects */
-            extra->guard_fails++;
-            g_total_guard_fails++;
-            if (!pic_type_matched && extra->pic_count < MAX_PIC_ENTRIES &&
-                g_compile_callback != NULL && !g_profile_only && extra->guard_fails <= 8) {
-                goto trigger_compile;
-            }
-            return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
-        } else {
-            /* Version guard invalidated (watched global/builtin/type mutated!) */
-            extra->guard_fails++;
-            g_total_guard_fails++;
-            if (g_compile_callback != NULL && !g_profile_only && extra->guard_fails <= 16) {
-                /* Clear stale PIC entries before recompiling */
-                for (int i = 0; i < extra->pic_count; i++) {
-                    clear_entry(&extra->pic[i]);
-                }
-                extra->pic_count = 0;
-                extra->state = STATE_COLD;
-                extra->call_count = g_hot_threshold;
-                goto trigger_compile;
-            }
-            return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    int nargs = code->co_argcount;
+    PyObject *args_tup = PyTuple_New(nargs);
+    if (args_tup) {
+        for (int i = 0; i < nargs; i++) {
+            PyObject *v = frame->localsplus[i];
+            if (!v) v = Py_None;
+            Py_INCREF(v);
+            PyTuple_SET_ITEM(args_tup, i, v);
         }
+        PyObject *cb_res = PyObject_CallFunctionObjArgs(
+            g_compile_callback,
+            (PyObject *)code,
+            args_tup,
+            frame->f_globals ? frame->f_globals : Py_None,
+            frame->f_builtins ? frame->f_builtins : Py_None,
+            frame->f_funcobj ? frame->f_funcobj : Py_None,
+            NULL
+        );
+        Py_XDECREF(cb_res);
+        if (PyErr_Occurred()) PyErr_Clear();
+        Py_DECREF(args_tup);
     }
 
-    if (extra == NULL) {
+    tls_in_hook_callback = 0;
+    g_active_callbacks--;
+    if (meta->state == STATE_COMPILING) {
+        meta->state = STATE_BLACKLISTED;
+    }
+    if (meta->state == STATE_SPECIALIZED) {
+        return za_eval_frame(tstate, frame, throwflag);
+    }
+    return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+}
+
+/* Outlined cold path for uninitialized, cold, profile-only, or stale-generation code */
+static __attribute__((noinline, cold)) PyObject *za_eval_cold(
+    PyThreadState *tstate,
+    _PyInterpreterFrame *frame,
+    int throwflag,
+    PyCodeObject *code,
+    CodeMeta *meta
+) {
+    if (meta == NULL) {
         if (!code_is_eligible_shape(code)) {
-            CodeExtra *bl = (CodeExtra *)calloc(1, sizeof(CodeExtra));
-            if (bl) {
-                bl->generation = g_runtime_generation;
-                bl->state = STATE_BLACKLISTED;
-                if (PyUnstable_Code_SetExtra((PyObject *)code, g_extra_idx, bl) < 0) {
-                    PyErr_Clear();
-                    free(bl);
-                }
+            if (PyUnstable_Code_SetExtra((PyObject *)code, g_extra_idx, &g_ineligible_sentinel) < 0) {
+                PyErr_Clear();
             }
             return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
         }
-        extra = (CodeExtra *)calloc(1, sizeof(CodeExtra));
-        if (!extra) {
+        meta = (CodeMeta *)calloc(1, sizeof(CodeMeta));
+        if (!meta) {
             return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
         }
-        extra->generation = g_runtime_generation;
-        extra->state = STATE_COLD;
-        extra->has_loop = (uint8_t)code_likely_has_loop(code);
-        if (PyUnstable_Code_SetExtra((PyObject *)code, g_extra_idx, extra) < 0) {
+        meta->generation = g_runtime_generation;
+        meta->state = STATE_COLD;
+        if (PyUnstable_Code_SetExtra((PyObject *)code, g_extra_idx, meta) < 0) {
             PyErr_Clear();
-            free(extra);
+            free(meta);
             return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
         }
+    } else if (meta->generation != g_runtime_generation) {
+        reset_code_meta(meta);
     }
 
-    extra->call_count++;
+    if (meta->state == STATE_BLACKLISTED) {
+        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    }
+
+    if (g_telemetry_level >= TELEMETRY_COUNTERS) {
+        g_total_eval_calls++;
+    }
+    meta->call_count++;
 
     if (g_profile_only) {
-        if (g_profile_callback != NULL && (extra->call_count == 1 || extra->call_count == g_hot_threshold)) {
+        if (g_profile_callback != NULL && (meta->call_count == 1 || meta->call_count == g_hot_threshold)) {
+            g_active_callbacks++;
             tls_in_hook_callback = 1;
             int nargs = code->co_argcount;
             PyObject *arg_types = PyTuple_New(nargs);
@@ -515,50 +553,254 @@ static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame
                 Py_DECREF(arg_types);
             }
             tls_in_hook_callback = 0;
+            g_active_callbacks--;
         }
         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
     }
 
-    uint32_t thresh = extra->has_loop ? g_loop_threshold : g_hot_threshold;
-    if (extra->state == STATE_COLD && extra->call_count >= thresh && g_compile_callback != NULL) {
-trigger_compile:
-        extra->state = STATE_COMPILING;
-        g_total_compile_triggers++;
-        tls_in_hook_callback = 1;
-
-        int nargs = code->co_argcount;
-        PyObject *args_tup = PyTuple_New(nargs);
-        if (args_tup) {
-            for (int i = 0; i < nargs; i++) {
-                PyObject *v = frame->localsplus[i];
-                if (!v) v = Py_None;
-                Py_INCREF(v);
-                PyTuple_SET_ITEM(args_tup, i, v);
+    if (meta->state == STATE_COLD && g_compile_callback != NULL) {
+        if (meta->call_count >= g_loop_threshold && !(meta->flags & META_FLAG_LOOP_CHECKED)) {
+            meta->flags |= META_FLAG_LOOP_CHECKED;
+            if (code_likely_has_loop(code)) {
+                meta->flags |= META_FLAG_HAS_LOOP;
             }
-            PyObject *cb_res = PyObject_CallFunctionObjArgs(
-                g_compile_callback,
-                (PyObject *)code,
-                args_tup,
-                frame->f_globals ? frame->f_globals : Py_None,
-                frame->f_builtins ? frame->f_builtins : Py_None,
-                frame->f_funcobj ? frame->f_funcobj : Py_None,
-                NULL
-            );
-            Py_XDECREF(cb_res);
-            if (PyErr_Occurred()) PyErr_Clear();
-            Py_DECREF(args_tup);
         }
-
-        tls_in_hook_callback = 0;
-        if (extra->state == STATE_COMPILING) {
-            extra->state = STATE_BLACKLISTED;
-        }
-        if (extra->state == STATE_SPECIALIZED) {
-            return za_eval_frame(tstate, frame, throwflag);
+        uint32_t thresh = (meta->flags & META_FLAG_HAS_LOOP) ? g_loop_threshold : g_hot_threshold;
+        if (meta->call_count >= thresh) {
+            return za_trigger_compile(tstate, frame, throwflag, code, meta);
         }
     }
 
     return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+}
+
+/* Outlined polymorphic dispatch, guard-fail fallback, and invalidation recompile */
+static __attribute__((noinline, cold)) PyObject *za_eval_poly_or_miss(
+    PyThreadState *tstate,
+    _PyInterpreterFrame *frame,
+    int throwflag,
+    PyCodeObject *code,
+    CodeMeta *meta,
+    SpecState *spec,
+    int start_idx,
+    int pic_type_matched_in,
+    int env_valid
+) {
+    if (env_valid) {
+        PyObject *const *locals = frame->localsplus;
+        int stacktop = frame->stacktop;
+        int pic_type_matched = pic_type_matched_in;
+        for (int p = start_idx; p < spec->pic_count; p++) {
+            PicEntry *ent = spec_pic_entry(spec, p);
+            int nargs = ent->nargs;
+            if (nargs > 8 || stacktop < nargs) continue;
+            int ok = 1;
+            if (ent->check_arg_types) {
+                for (int a = 0; a < nargs; a++) {
+                    PyObject *lv = locals[a];
+                    if (lv == NULL || (ent->guard_types[a] != NULL &&
+                                       (PyObject *)Py_TYPE(lv) != ent->guard_types[a])) {
+                        ok = 0;
+                        break;
+                    }
+                }
+            } else {
+                for (int a = 0; a < nargs; a++) {
+                    if (locals[a] == NULL) { ok = 0; break; }
+                }
+            }
+            if (!ok) continue;
+            if (ent->dependencies != NULL && !dependencies_valid(ent->dependencies)) continue;
+            pic_type_matched = 1;
+
+            int do_time = (g_telemetry_level == TELEMETRY_DETAILED) ||
+                          (g_telemetry_level == TELEMETRY_SAMPLED && ((spec->hits & 63u) == 0));
+            uint64_t t0 = do_time ? now_ns() : 0;
+            PyObject *res = NULL;
+            int guard_failed = 0;
+
+            ZigNativeFn native_fn = ent->native_fn;
+            PyObject *library = (native_fn != NULL && ent->library != NULL) ? Py_NewRef(ent->library) : NULL;
+            PyObject *callable = (native_fn == NULL && ent->py_callable != NULL) ? Py_NewRef(ent->py_callable) : NULL;
+
+            if (native_fn != NULL) {
+                res = native_fn(locals, nargs, frame->f_globals, &guard_failed);
+                Py_XDECREF(library);
+            } else if (callable != NULL) {
+                res = PyObject_Vectorcall(callable, locals, (size_t)nargs, NULL);
+                Py_DECREF(callable);
+                if (res != NULL && g_fallback_sentinel != NULL && res == g_fallback_sentinel) {
+                    Py_DECREF(res);
+                    res = NULL;
+                    guard_failed = 1;
+                }
+            } else {
+                guard_failed = 1;
+            }
+
+            if (!guard_failed) {
+                if (g_telemetry_level >= TELEMETRY_COUNTERS) {
+                    spec->hits++;
+                    g_total_native_hits++;
+                    if (do_time) {
+                        uint64_t dt = now_ns() - t0;
+                        spec->total_native_ns += (g_telemetry_level == TELEMETRY_SAMPLED) ? (dt << 6) : dt;
+                    }
+                }
+                clear_and_pop_frame(tstate, frame);
+                return res;
+            }
+            if (PyErr_Occurred()) {
+                clear_and_pop_frame(tstate, frame);
+                return NULL;
+            }
+        }
+        spec->guard_fails++;
+        g_total_guard_fails++;
+        if (!pic_type_matched && spec->pic_count < MAX_PIC_ENTRIES &&
+            g_compile_callback != NULL && !g_profile_only && spec->guard_fails <= 8) {
+            return za_trigger_compile(tstate, frame, throwflag, code, meta);
+        }
+        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    }
+
+    spec->guard_fails++;
+    g_total_guard_fails++;
+    if (can_pop_frame_fast(tstate, frame) && !guards_valid(spec, frame) &&
+        g_compile_callback != NULL && !g_profile_only && spec->guard_fails <= 16) {
+        for (int i = 0; i < spec->pic_count; i++) {
+            clear_entry(spec_pic_entry(spec, i));
+        }
+        spec->pic_count = 0;
+        meta->state = STATE_COLD;
+        meta->call_count = g_hot_threshold;
+        return za_trigger_compile(tstate, frame, throwflag, code, meta);
+    }
+    return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+}
+
+/* Dedicated monomorphic native dispatcher: keeps za_eval_frame razor-thin and
+ * free of stack-canary / native-call register pressure on unsupported frames. */
+static __attribute__((noinline)) PyObject *za_dispatch_mono(
+    PyThreadState *tstate,
+    _PyInterpreterFrame *frame,
+    int throwflag,
+    PyCodeObject *code,
+    CodeMeta *meta
+) {
+    if (g_telemetry_level >= TELEMETRY_COUNTERS) {
+        g_total_eval_calls++;
+    }
+
+    SpecState *spec = meta->spec;
+    if (__builtin_expect(!can_pop_frame_fast(tstate, frame) || !guards_valid(spec, frame), 0)) {
+        return za_eval_poly_or_miss(tstate, frame, throwflag, code, meta, spec, 0, 0, 0);
+    }
+
+    PicEntry *ent = &spec->mono;
+    int nargs = ent->nargs;
+    PyObject *const *locals = frame->localsplus;
+    if (__builtin_expect(frame->stacktop < nargs, 0)) {
+        return za_eval_poly_or_miss(tstate, frame, throwflag, code, meta, spec, 1, 0, 1);
+    }
+    if (ent->check_arg_types) {
+        for (int a = 0; a < nargs; a++) {
+            PyObject *lv = locals[a];
+            if (__builtin_expect(lv == NULL || (ent->guard_types[a] != NULL &&
+                                                (PyObject *)Py_TYPE(lv) != ent->guard_types[a]), 0)) {
+                return za_eval_poly_or_miss(tstate, frame, throwflag, code, meta, spec, 1, 0, 1);
+            }
+        }
+    } else {
+        for (int a = 0; a < nargs; a++) {
+            if (__builtin_expect(locals[a] == NULL, 0)) {
+                return za_eval_poly_or_miss(tstate, frame, throwflag, code, meta, spec, 1, 0, 1);
+            }
+        }
+    }
+    if (__builtin_expect(ent->dependencies != NULL && !dependencies_valid(ent->dependencies), 0)) {
+        return za_eval_poly_or_miss(tstate, frame, throwflag, code, meta, spec, 1, 0, 1);
+    }
+
+    int do_time = (g_telemetry_level >= TELEMETRY_SAMPLED) &&
+                  (g_telemetry_level == TELEMETRY_DETAILED || ((spec->hits & 63u) == 0));
+    uint64_t t0 = __builtin_expect(do_time, 0) ? now_ns() : 0;
+    PyObject *res = NULL;
+    int guard_failed = 0;
+
+    ZigNativeFn native_fn = ent->native_fn;
+    if (__builtin_expect(native_fn != NULL, 1)) {
+        PyObject *library = Py_NewRef(ent->library);
+        res = native_fn(locals, nargs, frame->f_globals, &guard_failed);
+        Py_DECREF(library);
+    } else if (ent->py_callable != NULL) {
+        PyObject *callable = Py_NewRef(ent->py_callable);
+        res = PyObject_Vectorcall(callable, locals, (size_t)nargs, NULL);
+        Py_DECREF(callable);
+        if (res != NULL && g_fallback_sentinel != NULL && res == g_fallback_sentinel) {
+            Py_DECREF(res);
+            res = NULL;
+            guard_failed = 1;
+        }
+    } else {
+        guard_failed = 1;
+    }
+
+    if (__builtin_expect(!guard_failed, 1)) {
+        if (g_telemetry_level >= TELEMETRY_COUNTERS) {
+            spec->hits++;
+            g_total_native_hits++;
+            if (__builtin_expect(do_time, 0)) {
+                uint64_t dt = now_ns() - t0;
+                spec->total_native_ns += (g_telemetry_level == TELEMETRY_SAMPLED) ? (dt << 6) : dt;
+            }
+        }
+        clear_and_pop_frame(tstate, frame);
+        return res;
+    }
+    if (__builtin_expect(PyErr_Occurred() != NULL, 0)) {
+        clear_and_pop_frame(tstate, frame);
+        return NULL;
+    }
+    return za_eval_poly_or_miss(tstate, frame, throwflag, code, meta, spec, 1, 1, 1);
+}
+
+/* Razor-thin PEP 523 eval-frame gate: zero TLS PLT call, zero stack canary,
+ * immediate tail-call to _PyEval_EvalFrameDefault on unsupported/blacklisted frames. */
+static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag) {
+    if (__builtin_expect(
+            !g_hook_enabled || throwflag || in_hook_callback() ||
+            tstate->c_tracefunc != NULL || tstate->c_profilefunc != NULL ||
+            tstate->interp != g_installed_interp || frame->f_code == NULL, 0)) {
+        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    }
+
+    PyCodeObject *code = frame->f_code;
+    if (__builtin_expect(monitoring_active(tstate, code), 0)) {
+        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    }
+
+    CodeMeta *meta = NULL;
+    if (__builtin_expect(code->co_extra != NULL, 1)) {
+        if (__builtin_expect(PyUnstable_Code_GetExtra((PyObject *)code, g_extra_idx, (void **)&meta) < 0, 0)) {
+            PyErr_Clear();
+            return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+        }
+    }
+
+    if (__builtin_expect(meta == &g_ineligible_sentinel, 0)) {
+        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    }
+    if (__builtin_expect(meta == NULL || meta->generation != g_runtime_generation, 0)) {
+        return za_eval_cold(tstate, frame, throwflag, code, meta);
+    }
+    if (meta->state == STATE_BLACKLISTED) {
+        return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+    }
+    if (__builtin_expect(meta->state == STATE_SPECIALIZED, 1)) {
+        return za_dispatch_mono(tstate, frame, throwflag, code, meta);
+    }
+    return za_eval_cold(tstate, frame, throwflag, code, meta);
 }
 
 /* =========================================================================
@@ -664,11 +906,61 @@ static int validate_attach_target(PyCodeObject *code, PyObject *globals_dict, Py
     return 0;
 }
 
+static CodeMeta *ensure_meta_for_write(PyObject *code_obj) {
+    CodeMeta *meta = NULL;
+    if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&meta) < 0) return NULL;
+    if (!meta || meta == &g_ineligible_sentinel) {
+        meta = (CodeMeta *)calloc(1, sizeof(CodeMeta));
+        if (!meta) {
+            PyErr_NoMemory();
+            return NULL;
+        }
+        meta->generation = g_runtime_generation;
+        if (PyUnstable_Code_SetExtra(code_obj, g_extra_idx, meta) < 0) {
+            free(meta);
+            return NULL;
+        }
+    } else if (meta->generation != g_runtime_generation) {
+        reset_code_meta(meta);
+    }
+    return meta;
+}
+
+static PicEntry *alloc_pic_slot(SpecState *spec) {
+    if (spec->pic_count == 0) {
+        spec->pic_count = 1;
+        return &spec->mono;
+    }
+    if (spec->pic_count >= MAX_PIC_ENTRIES) {
+        PicEntry *ent = spec_pic_entry(spec, MAX_PIC_ENTRIES - 1);
+        clear_entry(ent);
+        return ent;
+    }
+    int poly_idx = spec->pic_count - 1;
+    if (poly_idx >= spec->poly_cap) {
+        int new_cap = MAX_PIC_ENTRIES - 1;
+        PicEntry *new_poly = (PicEntry *)calloc((size_t)new_cap, sizeof(PicEntry));
+        if (!new_poly) {
+            PyErr_NoMemory();
+            return NULL;
+        }
+        if (spec->poly) {
+            memcpy(new_poly, spec->poly, (size_t)spec->poly_cap * sizeof(PicEntry));
+            free(spec->poly);
+        }
+        spec->poly = new_poly;
+        spec->poly_cap = (uint8_t)new_cap;
+    }
+    spec->pic_count++;
+    return &spec->poly[poly_idx];
+}
+
 static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     (void)self;
     static char *kwlist[] = {
         "compile_callback", "profile_callback", "fallback_sentinel",
-        "hot_threshold", "loop_threshold", "profile_only", "measure_time", NULL
+        "hot_threshold", "loop_threshold", "profile_only", "measure_time",
+        "telemetry_level", NULL
     };
     PyObject *compile_cb = Py_None;
     PyObject *profile_cb = Py_None;
@@ -677,11 +969,12 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     unsigned int loop_thresh = 2;
     int profile_only = 0;
     int measure_time = 0;
+    int telemetry_level = -1;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "|OOOIIpp", kwlist,
+            args, kwargs, "|OOOIIppi", kwlist,
             &compile_cb, &profile_cb, &fb_sentinel,
-            &hot_thresh, &loop_thresh, &profile_only, &measure_time)) {
+            &hot_thresh, &loop_thresh, &profile_only, &measure_time, &telemetry_level)) {
         return NULL;
     }
 
@@ -714,7 +1007,11 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     g_hot_threshold = hot_thresh;
     g_loop_threshold = loop_thresh;
     g_profile_only = profile_only;
-    g_measure_time = measure_time;
+    if (telemetry_level >= TELEMETRY_OFF && telemetry_level <= TELEMETRY_DETAILED) {
+        g_telemetry_level = telemetry_level;
+    } else {
+        g_telemetry_level = measure_time ? TELEMETRY_DETAILED : TELEMETRY_COUNTERS;
+    }
     g_installed_interp = interp;
     g_runtime_generation++;
 
@@ -795,21 +1092,6 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
             }
         }
     }
-    uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types);
-
-    CodeExtra *extra = NULL;
-    if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&extra) < 0) return NULL;
-    if (!extra) {
-        extra = (CodeExtra *)calloc(1, sizeof(CodeExtra));
-        if (!extra) return PyErr_NoMemory();
-        extra->generation = g_runtime_generation;
-        if (PyUnstable_Code_SetExtra(code_obj, g_extra_idx, extra) < 0) {
-            free(extra);
-            return NULL;
-        }
-    } else if (extra->generation != g_runtime_generation) {
-        reset_code_extra(extra);
-    }
 
     void *handle = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
     if (!handle) {
@@ -829,36 +1111,47 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
         return NULL;
     }
 
+    uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types);
+    CodeMeta *meta = ensure_meta_for_write(code_obj);
+    if (!meta) {
+        Py_DECREF(library);
+        return NULL;
+    }
+    if (!meta->spec) {
+        meta->spec = (SpecState *)calloc(1, sizeof(SpecState));
+        if (!meta->spec) {
+            Py_DECREF(library);
+            return PyErr_NoMemory();
+        }
+    }
+    SpecState *spec = meta->spec;
+
     if (closure_func != Py_None && PyFunction_Check(closure_func)) {
         PyObject *closure = PyFunction_GetClosure(closure_func);
         if (closure && PyTuple_Check(closure)) {
             Py_ssize_t nc = PyTuple_GET_SIZE(closure);
             if (nc > 0 && nc <= MAX_CLOSURE_GUARDS) {
-                extra->expected_funcobj = closure_func;
-                extra->closure_guard_count = (uint8_t)nc;
+                spec->expected_funcobj = closure_func;
+                spec->closure_guard_count = (uint8_t)nc;
                 for (Py_ssize_t i = 0; i < nc; i++) {
                     PyObject *cell = PyTuple_GET_ITEM(closure, i);
-                    extra->expected_cell_vals[i] = PyCell_Check(cell) ? PyCell_GET(cell) : NULL;
+                    spec->expected_cell_vals[i] = PyCell_Check(cell) ? PyCell_GET(cell) : NULL;
                 }
                 mask |= GUARD_BIT_CLOSURE;
             }
         }
     }
 
-    int slot = extra->pic_count;
-    if (slot >= MAX_PIC_ENTRIES) {
-        slot = MAX_PIC_ENTRIES - 1;
-        clear_entry(&extra->pic[slot]);
-    } else {
-        extra->pic_count++;
+    PicEntry *ent = alloc_pic_slot(spec);
+    if (!ent) {
+        Py_DECREF(library);
+        return NULL;
     }
-
-    PicEntry *ent = &extra->pic[slot];
     memset(ent, 0, sizeof(*ent));
     ent->native_fn = (ZigNativeFn)sym;
     ent->library = library;
     ent->dependencies = dependencies && PyTuple_GET_SIZE(dependencies) ? Py_NewRef(dependencies) : NULL;
-    ent->nargs = ((PyCodeObject *)code_obj)->co_argcount;
+    ent->nargs = (uint8_t)((PyCodeObject *)code_obj)->co_argcount;
     if (arg_types != Py_None && PyTuple_Check(arg_types)) {
         Py_ssize_t nt = PyTuple_GET_SIZE(arg_types);
         ent->check_arg_types = 1;
@@ -868,13 +1161,13 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
         }
     }
 
-    extra->guard_mask |= mask;
-    extra->expected_globals = globals_dict;
-    extra->expected_builtins = builtins_dict;
-    extra->expected_globals_ver = g_globals_version;
-    extra->expected_builtins_ver = g_builtins_version;
-    extra->expected_types_ver = g_types_version;
-    extra->state = STATE_SPECIALIZED;
+    spec->guard_mask |= mask;
+    spec->expected_globals = globals_dict;
+    spec->expected_builtins = builtins_dict;
+    spec->expected_globals_ver = g_globals_version;
+    spec->expected_builtins_ver = g_builtins_version;
+    spec->expected_types_ver = g_types_version;
+    meta->state = STATE_SPECIALIZED;
     Py_RETURN_NONE;
 }
 
@@ -910,33 +1203,19 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     }
 
     uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types);
-
-    CodeExtra *extra = NULL;
-    if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&extra) < 0) return NULL;
-    if (!extra) {
-        extra = (CodeExtra *)calloc(1, sizeof(CodeExtra));
-        if (!extra) return PyErr_NoMemory();
-        extra->generation = g_runtime_generation;
-        if (PyUnstable_Code_SetExtra(code_obj, g_extra_idx, extra) < 0) {
-            free(extra);
-            return NULL;
-        }
-    } else if (extra->generation != g_runtime_generation) {
-        reset_code_extra(extra);
+    CodeMeta *meta = ensure_meta_for_write(code_obj);
+    if (!meta) return NULL;
+    if (!meta->spec) {
+        meta->spec = (SpecState *)calloc(1, sizeof(SpecState));
+        if (!meta->spec) return PyErr_NoMemory();
     }
+    SpecState *spec = meta->spec;
 
-    int slot = extra->pic_count;
-    if (slot >= MAX_PIC_ENTRIES) {
-        slot = MAX_PIC_ENTRIES - 1;
-        clear_entry(&extra->pic[slot]);
-    } else {
-        extra->pic_count++;
-    }
-
-    PicEntry *ent = &extra->pic[slot];
+    PicEntry *ent = alloc_pic_slot(spec);
+    if (!ent) return NULL;
     memset(ent, 0, sizeof(*ent));
     ent->py_callable = Py_NewRef(callable);
-    ent->nargs = ((PyCodeObject *)code_obj)->co_argcount;
+    ent->nargs = (uint8_t)((PyCodeObject *)code_obj)->co_argcount;
     if (arg_types != Py_None && PyTuple_Check(arg_types)) {
         Py_ssize_t nt = PyTuple_GET_SIZE(arg_types);
         ent->check_arg_types = 1;
@@ -946,13 +1225,13 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
         }
     }
 
-    extra->guard_mask |= mask;
-    extra->expected_globals = globals_dict;
-    extra->expected_builtins = builtins_dict;
-    extra->expected_globals_ver = g_globals_version;
-    extra->expected_builtins_ver = g_builtins_version;
-    extra->expected_types_ver = g_types_version;
-    extra->state = STATE_SPECIALIZED;
+    spec->guard_mask |= mask;
+    spec->expected_globals = globals_dict;
+    spec->expected_builtins = builtins_dict;
+    spec->expected_globals_ver = g_globals_version;
+    spec->expected_builtins_ver = g_builtins_version;
+    spec->expected_types_ver = g_types_version;
+    meta->state = STATE_SPECIALIZED;
     Py_RETURN_NONE;
 }
 
@@ -963,20 +1242,13 @@ static PyObject *py_blacklist_code(PyObject *self, PyObject *code_obj) {
         return NULL;
     }
     if (g_extra_idx < 0) Py_RETURN_NONE;
-    CodeExtra *extra = NULL;
-    if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&extra) < 0) return NULL;
-    if (!extra) {
-        extra = (CodeExtra *)calloc(1, sizeof(CodeExtra));
-        if (!extra) return PyErr_NoMemory();
-        extra->generation = g_runtime_generation;
-        if (PyUnstable_Code_SetExtra(code_obj, g_extra_idx, extra) < 0) {
-            free(extra);
-            return NULL;
-        }
-    } else if (extra->generation != g_runtime_generation) {
-        reset_code_extra(extra);
+    CodeMeta *meta = ensure_meta_for_write(code_obj);
+    if (!meta) return NULL;
+    if (meta->spec) {
+        free_spec_state(meta->spec);
+        meta->spec = NULL;
     }
-    extra->state = STATE_BLACKLISTED;
+    meta->state = STATE_BLACKLISTED;
     Py_RETURN_NONE;
 }
 
@@ -987,10 +1259,10 @@ static PyObject *py_reset_code(PyObject *self, PyObject *code_obj) {
         return NULL;
     }
     if (g_extra_idx < 0) Py_RETURN_NONE;
-    CodeExtra *extra = NULL;
-    if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&extra) < 0) return NULL;
-    if (extra) {
-        reset_code_extra(extra);
+    CodeMeta *meta = NULL;
+    if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&meta) < 0) return NULL;
+    if (meta && meta != &g_ineligible_sentinel) {
+        reset_code_meta(meta);
     }
     Py_RETURN_NONE;
 }
@@ -1002,24 +1274,35 @@ static PyObject *py_code_stats(PyObject *self, PyObject *code_obj) {
         return NULL;
     }
     if (g_extra_idx < 0) Py_RETURN_NONE;
-    CodeExtra *extra = NULL;
-    if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&extra) < 0) return NULL;
-    if (!extra) Py_RETURN_NONE;
+    CodeMeta *meta = NULL;
+    if (PyUnstable_Code_GetExtra(code_obj, g_extra_idx, (void **)&meta) < 0) return NULL;
+    if (!meta) Py_RETURN_NONE;
+    SpecState *spec = meta->spec;
     return Py_BuildValue(
         "{s:I, s:I, s:I, s:K, s:K, s:K}",
-        "call_count", extra->call_count,
-        "state", (unsigned int)extra->state,
-        "pic_count", (unsigned int)extra->pic_count,
-        "hits", (unsigned long long)extra->hits,
-        "guard_fails", (unsigned long long)extra->guard_fails,
-        "total_native_ns", (unsigned long long)extra->total_native_ns
+        "call_count", meta->call_count,
+        "state", (unsigned int)meta->state,
+        "pic_count", (unsigned int)(spec ? spec->pic_count : 0),
+        "hits", (unsigned long long)(spec ? spec->hits : 0),
+        "guard_fails", (unsigned long long)(spec ? spec->guard_fails : 0),
+        "total_native_ns", (unsigned long long)(spec ? spec->total_native_ns : 0)
+    );
+}
+
+static PyObject *py_meta_sizes(PyObject *self, PyObject *Py_UNUSED(ignored)) {
+    (void)self;
+    return Py_BuildValue(
+        "{s:n, s:n, s:n}",
+        "code_meta_bytes", (Py_ssize_t)sizeof(CodeMeta),
+        "spec_state_bytes", (Py_ssize_t)sizeof(SpecState),
+        "pic_entry_bytes", (Py_ssize_t)sizeof(PicEntry)
     );
 }
 
 static PyObject *py_get_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     (void)self;
     return Py_BuildValue(
-        "{s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:i}",
+        "{s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:i, s:i}",
         "eval_calls", (unsigned long long)g_total_eval_calls,
         "native_hits", (unsigned long long)g_total_native_hits,
         "guard_fails", (unsigned long long)g_total_guard_fails,
@@ -1028,7 +1311,8 @@ static PyObject *py_get_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
         "globals_version", (unsigned long long)g_globals_version,
         "builtins_version", (unsigned long long)g_builtins_version,
         "types_version", (unsigned long long)g_types_version,
-        "enabled", g_hook_enabled
+        "enabled", g_hook_enabled,
+        "telemetry_level", g_telemetry_level
     );
 }
 
@@ -1051,6 +1335,7 @@ static PyMethodDef hook_methods[] = {
     {"blacklist_code", py_blacklist_code, METH_O, "Mark code object as ineligible."},
     {"reset_code", py_reset_code, METH_O, "Reset specialization metadata."},
     {"code_stats", py_code_stats, METH_O, "Return per-code-object telemetry."},
+    {"meta_sizes", py_meta_sizes, METH_NOARGS, "Return C metadata structure sizes in bytes."},
     {"get_stats", py_get_stats, METH_NOARGS, "Return global eval-hook telemetry."},
     {"reset_stats", py_reset_stats, METH_NOARGS, "Reset global counters."},
     {NULL, NULL, 0, NULL}
@@ -1059,7 +1344,7 @@ static PyMethodDef hook_methods[] = {
 static struct PyModuleDef hook_module = {
     PyModuleDef_HEAD_INIT,
     .m_name = "_zigaccel_hook",
-    .m_doc = "CPython 3.12 PEP 523 eval-frame hook, fine-grained watchers, and PIC dispatcher.",
+    .m_doc = "CPython 3.12 PEP 523 eval-frame hook, fine-grained watchers, and compact monomorphic/PIC dispatcher.",
     .m_size = -1,
     .m_methods = hook_methods,
 };
