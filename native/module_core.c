@@ -245,6 +245,16 @@ extern PyObject *za_try_mean_var_f64(PyObject *, PyObject *, int);
 extern PyObject *za_try_buffer_dot_f64(PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_parallel_unhex_batch(PyObject *, PyObject *, int);
 extern PyObject *za_validate_ascii_str(PyObject *, PyObject *, int);
+extern PyObject *za_try_sum_i64_seq(PyObject *, PyObject *, int64_t);
+extern PyObject *za_try_sum_f64_loop(PyObject *, PyObject *, double);
+extern PyObject *za_try_dot_i64_loop(PyObject *, PyObject *, PyObject *, int64_t);
+extern PyObject *za_try_dot_f64_loop(PyObject *, PyObject *, PyObject *, double);
+extern PyObject *za_try_first_index_cmp_i64(PyObject *, PyObject *, int, int64_t, int64_t, int64_t);
+extern PyObject *za_try_count_cmp_i64(PyObject *, PyObject *, int, int64_t, int64_t, int64_t);
+extern PyObject *za_try_count_cmp_f64(PyObject *, PyObject *, int, double, int64_t, int64_t);
+extern PyObject *za_try_minmax_i64_seq(PyObject *, PyObject *, int);
+extern PyObject *za_try_minmax_f64_seq(PyObject *, PyObject *, int);
+extern PyObject *za_try_count_byte_exact(PyObject *, PyObject *, PyObject *, int64_t);
 extern void za_deinit_pools(void);
 
 extern PyObject *za_schema_check(
@@ -1113,6 +1123,181 @@ static PyObject *py_schema_filter_sum_f64(PyObject *m, PyObject *args) {
     return za_schema_filter_sum_f64(m, lst, fk, op, thr, sk);
 }
 
+static PyObject *py_try_sum_i64_seq(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL; long long init_v = 0;
+    if (!PyArg_ParseTuple(args, "O|L", &seq, &init_v)) return NULL;
+    return za_try_sum_i64_seq(m, seq, (int64_t)init_v);
+}
+
+static PyObject *py_try_sum_f64_loop(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL; double init_v = 0.0;
+    if (!PyArg_ParseTuple(args, "O|d", &seq, &init_v)) return NULL;
+    return za_try_sum_f64_loop(m, seq, init_v);
+}
+
+static PyObject *py_try_dot_i64_loop(PyObject *m, PyObject *args) {
+    PyObject *xs = NULL, *ys = NULL; long long init_v = 0;
+    if (!PyArg_ParseTuple(args, "OO|L", &xs, &ys, &init_v)) return NULL;
+    return za_try_dot_i64_loop(m, xs, ys, (int64_t)init_v);
+}
+
+static PyObject *py_try_dot_f64_loop(PyObject *m, PyObject *args) {
+    PyObject *xs = NULL, *ys = NULL; double init_v = 0.0;
+    if (!PyArg_ParseTuple(args, "OO|d", &xs, &ys, &init_v)) return NULL;
+    return za_try_dot_f64_loop(m, xs, ys, init_v);
+}
+
+static PyObject *py_try_first_index_cmp_i64(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL; int cmp_op = 0; long long thr = 0, start_v = 0, def_v = -1;
+    if (!PyArg_ParseTuple(args, "OiLLL", &seq, &cmp_op, &thr, &start_v, &def_v)) return NULL;
+    return za_try_first_index_cmp_i64(m, seq, cmp_op, (int64_t)thr, (int64_t)start_v, (int64_t)def_v);
+}
+
+static PyObject *py_try_count_cmp_i64(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL; int cmp_op = 0; long long thr = 0, init_v = 0, step_v = 1;
+    if (!PyArg_ParseTuple(args, "OiLLL", &seq, &cmp_op, &thr, &init_v, &step_v)) return NULL;
+    return za_try_count_cmp_i64(m, seq, cmp_op, (int64_t)thr, (int64_t)init_v, (int64_t)step_v);
+}
+
+static PyObject *py_try_count_cmp_f64(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL; int cmp_op = 0; double thr = 0.0; long long init_v = 0, step_v = 1;
+    if (!PyArg_ParseTuple(args, "OidLL", &seq, &cmp_op, &thr, &init_v, &step_v)) return NULL;
+    return za_try_count_cmp_f64(m, seq, cmp_op, thr, (int64_t)init_v, (int64_t)step_v);
+}
+
+static PyObject *py_try_minmax_i64_seq(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL; int is_max = 0;
+    if (!PyArg_ParseTuple(args, "Op", &seq, &is_max)) return NULL;
+    return za_try_minmax_i64_seq(m, seq, is_max);
+}
+
+static PyObject *py_try_minmax_f64_seq(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL; int is_max = 0;
+    if (!PyArg_ParseTuple(args, "Op", &seq, &is_max)) return NULL;
+    return za_try_minmax_f64_seq(m, seq, is_max);
+}
+
+static PyObject *py_try_count_byte_exact(PyObject *m, PyObject *args) {
+    PyObject *data = NULL, *needle = NULL; long long init_v = 0;
+    if (!PyArg_ParseTuple(args, "OO|L", &data, &needle, &init_v)) return NULL;
+    return za_try_count_byte_exact(m, data, needle, (int64_t)init_v);
+}
+
+/* =========================================================================
+ * Direct C-ABI ZigNativeFn Wrappers (zero PyObject_Vectorcall dispatch!)
+ * ========================================================================= */
+static PyObject *g_core_module_ref = NULL;
+
+static inline PyObject *abi_finish(PyObject *res, int *guard_failed) {
+    if (res != NULL && g_core_module_ref != NULL) {
+        ModuleState *st = PyModule_GetState(g_core_module_ref);
+        if (st && res == st->guard_fallback) {
+            Py_DECREF(res);
+            *guard_failed = 1;
+            return NULL;
+        }
+    }
+    return res;
+}
+
+static PyObject *abi_sum_i64_seq_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_sum_i64_seq(g_core_module_ref, args[0], 0), guard_failed);
+}
+
+static PyObject *abi_sum_f64_loop_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_sum_f64_loop(g_core_module_ref, args[0], 0.0), guard_failed);
+}
+
+static PyObject *abi_dot_i64_loop_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 2 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_dot_i64_loop(g_core_module_ref, args[0], args[1], 0), guard_failed);
+}
+
+static PyObject *abi_dot_f64_loop_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 2 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_dot_f64_loop(g_core_module_ref, args[0], args[1], 0.0), guard_failed);
+}
+
+static PyObject *abi_min_i64_seq(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_minmax_i64_seq(g_core_module_ref, args[0], 0), guard_failed);
+}
+
+static PyObject *abi_max_i64_seq(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_minmax_i64_seq(g_core_module_ref, args[0], 1), guard_failed);
+}
+
+static PyObject *abi_min_f64_seq(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_minmax_f64_seq(g_core_module_ref, args[0], 0), guard_failed);
+}
+
+static PyObject *abi_max_f64_seq(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_minmax_f64_seq(g_core_module_ref, args[0], 1), guard_failed);
+}
+
+static PyObject *abi_count_byte_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 2 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_count_byte_exact(g_core_module_ref, args[0], args[1], 0), guard_failed);
+}
+
+static PyObject *abi_byte_freq(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_byte_freq(g_core_module_ref, args[0]), guard_failed);
+}
+
+static void release_direct_kernel_capsule(PyObject *cap) {
+    PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
+    Py_XDECREF(ctx);
+}
+
+static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
+    if (!PyUnicode_Check(arg)) {
+        PyErr_SetString(PyExc_TypeError, "kernel name must be str");
+        return NULL;
+    }
+    Py_ssize_t nlen = 0;
+    const char *name = PyUnicode_AsUTF8AndSize(arg, &nlen);
+    if (!name) return NULL;
+    (void)nlen;
+    void *fn = NULL;
+    if (strcmp(name, "sum_i64_seq_0") == 0) fn = (void *)abi_sum_i64_seq_0;
+    else if (strcmp(name, "sum_f64_loop_0") == 0) fn = (void *)abi_sum_f64_loop_0;
+    else if (strcmp(name, "dot_i64_loop_0") == 0) fn = (void *)abi_dot_i64_loop_0;
+    else if (strcmp(name, "dot_f64_loop_0") == 0) fn = (void *)abi_dot_f64_loop_0;
+    else if (strcmp(name, "min_i64_seq") == 0) fn = (void *)abi_min_i64_seq;
+    else if (strcmp(name, "max_i64_seq") == 0) fn = (void *)abi_max_i64_seq;
+    else if (strcmp(name, "min_f64_seq") == 0) fn = (void *)abi_min_f64_seq;
+    else if (strcmp(name, "max_f64_seq") == 0) fn = (void *)abi_max_f64_seq;
+    else if (strcmp(name, "count_byte_0") == 0) fn = (void *)abi_count_byte_0;
+    else if (strcmp(name, "byte_freq") == 0) fn = (void *)abi_byte_freq;
+    else Py_RETURN_NONE;
+
+    PyObject *cap = PyCapsule_New(fn, "zigaccel.native_fn", release_direct_kernel_capsule);
+    if (!cap) return NULL;
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
 static PyMethodDef module_methods[] = {
     {"compile_schema", py_compile_schema, METH_VARARGS, "Compile recursive runtime schema descriptor."},
     {"compile_binary_schema", py_compile_binary_schema, METH_VARARGS, "Compile generalized binary layout descriptor."},
@@ -1123,7 +1308,18 @@ static PyMethodDef module_methods[] = {
     {"try_xor_bytes", py_try_xor_bytes, METH_VARARGS, "SIMD repeating-key XOR (GIL-released for large buffers)."},
     {"try_byte_freq", za_try_byte_freq, METH_O, "256-bucket byte frequency histogram."},
     {"try_sum_list", za_try_sum_list, METH_O, "Guarded homogeneous list sum (i64 overflow-checked / exact f64)."},
+    {"try_sum_i64_seq", py_try_sum_i64_seq, METH_VARARGS, "Guarded list/tuple i64 sum loop."},
+    {"try_sum_f64_loop", py_try_sum_f64_loop, METH_VARARGS, "Guarded list/tuple left-to-right f64 sum loop."},
     {"try_dot_list", py_try_dot_list, METH_VARARGS, "Guarded list dot product."},
+    {"try_dot_i64_loop", py_try_dot_i64_loop, METH_VARARGS, "Guarded list/tuple i64 dot loop."},
+    {"try_dot_f64_loop", py_try_dot_f64_loop, METH_VARARGS, "Guarded list/tuple f64 dot loop."},
+    {"try_first_index_cmp_i64", py_try_first_index_cmp_i64, METH_VARARGS, "Streaming early-exit enumerate search."},
+    {"try_count_cmp_i64", py_try_count_cmp_i64, METH_VARARGS, "Streaming i64 predicate count."},
+    {"try_count_cmp_f64", py_try_count_cmp_f64, METH_VARARGS, "Streaming f64 predicate count."},
+    {"try_minmax_i64_seq", py_try_minmax_i64_seq, METH_VARARGS, "Guarded list/tuple i64 min/max."},
+    {"try_minmax_f64_seq", py_try_minmax_f64_seq, METH_VARARGS, "Guarded list/tuple f64 min/max (NaN-exact)."},
+    {"try_count_byte_exact", py_try_count_byte_exact, METH_VARARGS, "SIMD exact byte equality count."},
+    {"get_direct_kernel", py_get_direct_kernel, METH_O, "Return direct C-ABI ZigNativeFn PyCapsule for precompiled kernel."},
     {"try_fused_filter_affine_sum", py_try_fused_filter_affine_sum, METH_VARARGS, "Fused float filter+affine+sum."},
     {"try_fused_filter_affine_sum_i64", py_try_fused_filter_affine_sum_i64, METH_VARARGS, "Fused int filter+affine+sum."},
     {"try_affine_map_f64", py_try_affine_map_f64, METH_VARARGS, "Fused affine list transform."},
@@ -1137,6 +1333,7 @@ static PyMethodDef module_methods[] = {
 
 static int module_exec(PyObject *module) {
     ModuleState *st = PyModule_GetState(module);
+    g_core_module_ref = module;
     st->shift_64 = PyLong_FromLong(64);
     st->guard_fallback = PyObject_CallNoArgs((PyObject *)&PyBaseObject_Type);
     st->str_dict = PyUnicode_InternFromString("__dict__");
@@ -1169,6 +1366,9 @@ static int module_exec(PyObject *module) {
 }
 
 static void module_free(void *module_ptr) {
+    if (g_core_module_ref == (PyObject *)module_ptr) {
+        g_core_module_ref = NULL;
+    }
     ModuleState *st = PyModule_GetState((PyObject *)module_ptr);
     if (st) {
         Py_CLEAR(st->shift_64);

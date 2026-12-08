@@ -82,7 +82,8 @@ def test_tier3_automatic_loops_fusion_and_arrays(tmp_path):
             assert fib(15) == ref[5]
 
         st = rt.stats()["tier3"]
-        assert st["zig_compiled"] >= 5
+        assert st["zig_compiled"] + st["kernel_matches"] == 6
+        assert st["kernel_matches"] >= 2
         assert zigaccel.hook.code_stats(dot_zip.__code__)["hits"] > 0
         fused_recs = [f for f in st["functions"] if f["qualname"].endswith("fused_comp")]
         assert fused_recs and "fusion:elim_intermediate_list" in fused_recs[0]["optimizations"]
@@ -159,3 +160,103 @@ def test_early_cache_load_needs_neither_zig_nor_lifting(tmp_path, monkeypatch):
         assert zigaccel.hook.code_stats(triangle.__code__)["hits"] == 1
         assert any(f["qualname"].endswith("triangle") and f["cache_hit"]
                    for f in rt.stats()["tier3"]["functions"])
+
+
+def test_structural_precompiled_kernel_families_compiler_free():
+    """All verified structural kernel families must match and execute natively with enable_zig_jit=False."""
+    def sum_builtin(xs):
+        return sum(xs)
+
+    def sum_loop_i(xs):
+        s = 0
+        for x in xs:
+            s += x
+        return s
+
+    def sum_loop_f(xs):
+        s = 0.0
+        for x in xs:
+            s += x
+        return s
+
+    def dot_i(xs, ys):
+        acc = 0
+        for a, b in zip(xs, ys):
+            acc += a * b
+        return acc
+
+    def dot_f(xs, ys):
+        acc = 0.0
+        for a, b in zip(xs, ys):
+            acc += a * b
+        return acc
+
+    def fused_affine_i(xs):
+        return sum([x * 3 - 1 for x in xs if x > 0])
+
+    def first_neg(xs):
+        for i, x in enumerate(xs):
+            if x < 0:
+                return i
+        return -1
+
+    def count_pos(xs):
+        c = 0
+        for x in xs:
+            if x > 0:
+                c += 1
+        return c
+
+    def count_byte(data, needle):
+        c = 0
+        for b in data:
+            if b == needle:
+                c += 1
+        return c
+
+    # Non-matching function with extra computation MUST NOT falsely match a kernel
+    def sum_plus_extra(xs):
+        s = 0
+        for x in xs:
+            s += x
+        return s + 1
+
+    ints = list(range(-50, 150))
+    floats = [float(i) * 0.25 for i in range(-50, 150)]
+    data = bytes(range(256)) * 8
+
+    # Compute exact left-to-right float sum reference in stock Python
+    ref_sum_f = sum_loop_f(floats)
+    ref_dot_f = dot_f(floats, floats)
+
+    with zigaccel.install(
+        enable_tier1=False, enable_tier2=False, enable_zig_jit=False, hot_threshold=4, loop_threshold=2
+    ) as rt:
+        for _ in range(6):
+            assert sum_builtin(ints) == sum(ints)
+            assert sum_loop_i(ints) == sum(ints)
+            assert sum_loop_f(floats) == ref_sum_f
+            assert dot_i(ints, ints) == sum(a * b for a, b in zip(ints, ints))
+            assert dot_f(floats, floats) == ref_dot_f
+            assert fused_affine_i(ints) == sum(x * 3 - 1 for x in ints if x > 0)
+            assert first_neg([1, 2, -5, 4]) == 2
+            assert first_neg([1, 2, 3, 4]) == -1
+            assert count_pos(ints) == sum(1 for x in ints if x > 0)
+            assert count_byte(data, 65) == data.count(65)
+            assert count_byte(data, 999) == 0
+            assert sum_plus_extra(ints) == sum(ints) + 1
+
+        st = rt.stats()["tier3"]
+        assert st["zig_compiled"] == 0
+        assert st["kernel_matches"] >= 9
+        for fn in (sum_builtin, sum_loop_i, sum_loop_f, dot_i, dot_f, fused_affine_i, first_neg, count_pos, count_byte):
+            assert zigaccel.hook.code_stats(fn.__code__)["hits"] >= 3, f"{fn.__name__} did not hit natively!"
+        # Partial match MUST NOT attach
+        assert zigaccel.hook.code_stats(sum_plus_extra.__code__)["hits"] == 0
+
+        # Edge-case fallback parity: overflow, early-exit before invalid tail, mixed types
+        assert sum_loop_i([10**30, 1]) == 10**30 + 1
+        assert first_neg([-1, "not_an_int"]) == 0
+        with pytest.raises(TypeError):
+            first_neg([1, "not_an_int"])
+

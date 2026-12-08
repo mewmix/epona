@@ -1833,6 +1833,80 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     Py_RETURN_NONE;
 }
 
+static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObject *kwargs) {
+    (void)self;
+    static char *kwlist[] = {
+        "code", "capsule", "globals_dict", "builtins_dict",
+        "arg_types", "watched_global_keys", "watch_builtins", "watched_types",
+        "elem_kinds", NULL
+    };
+    PyObject *code_obj = NULL;
+    PyObject *capsule = NULL;
+    PyObject *globals_dict = NULL;
+    PyObject *builtins_dict = NULL;
+    PyObject *arg_types = Py_None;
+    PyObject *watched_global_keys = Py_None;
+    int watch_builtins = 0;
+    PyObject *watched_types = Py_None;
+    PyObject *elem_kinds_obj = Py_None;
+
+    if (!PyArg_ParseTupleAndKeywords(
+            args, kwargs, "O!OOO|OOpOO", kwlist,
+            &PyCode_Type, &code_obj, &capsule,
+            &globals_dict, &builtins_dict,
+            &arg_types, &watched_global_keys, &watch_builtins, &watched_types, &elem_kinds_obj)) {
+        return NULL;
+    }
+
+    if (!PyCapsule_IsValid(capsule, "zigaccel.native_fn")) {
+        PyErr_SetString(PyExc_TypeError, "capsule must be a valid 'zigaccel.native_fn' PyCapsule");
+        return NULL;
+    }
+    void *fn = PyCapsule_GetPointer(capsule, "zigaccel.native_fn");
+    if (!fn) return NULL;
+    if (validate_attach_target((PyCodeObject *)code_obj, globals_dict, builtins_dict, arg_types) < 0) {
+        return NULL;
+    }
+    uint8_t parsed_ek[8];
+    uint8_t check_ek = 0;
+    if (parse_elem_kinds(elem_kinds_obj, ((PyCodeObject *)code_obj)->co_argcount, parsed_ek, &check_ek) < 0) {
+        return NULL;
+    }
+
+    DictEpoch *ge = NULL;
+    DictEpoch *be = NULL;
+    uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types, &ge, &be);
+    CodeMeta *meta = ensure_meta_for_write(code_obj);
+    if (!meta) return NULL;
+    if (!meta->spec) {
+        meta->spec = (SpecState *)calloc(1, sizeof(SpecState));
+        if (!meta->spec) return PyErr_NoMemory();
+    }
+    SpecState *spec = meta->spec;
+
+    int nargs = ((PyCodeObject *)code_obj)->co_argcount;
+    PicEntry *ent = find_or_alloc_pic_slot(spec, nargs, arg_types, parsed_ek, check_ek);
+    if (!ent) return NULL;
+    memset(ent, 0, sizeof(*ent));
+    ent->native_fn = (ZigNativeFn)fn;
+    ent->library = Py_NewRef(capsule);
+    ent->nargs = (uint8_t)nargs;
+    ent->check_elem_kinds = check_ek;
+    memcpy(ent->elem_kinds, parsed_ek, 8);
+    if (arg_types != Py_None && PyTuple_Check(arg_types)) {
+        Py_ssize_t nt = PyTuple_GET_SIZE(arg_types);
+        ent->check_arg_types = 1;
+        for (Py_ssize_t i = 0; i < nt && i < 8; i++) {
+            PyObject *t = PyTuple_GET_ITEM(arg_types, i);
+            ent->guard_types[i] = (t == Py_None) ? NULL : Py_NewRef(t);
+        }
+    }
+
+    bind_spec_epochs(spec, mask, globals_dict, builtins_dict, ge, be);
+    meta->state = STATE_SPECIALIZED;
+    Py_RETURN_NONE;
+}
+
 static PyObject *py_reject_signature(PyObject *self, PyObject *args) {
     (void)self;
     PyObject *code_obj = NULL;
@@ -1988,6 +2062,7 @@ static PyMethodDef hook_methods[] = {
     {"uninstall", py_uninstall, METH_NOARGS, "Uninstall PEP 523 eval-frame hook."},
     {"set_enabled", py_set_enabled, METH_O, "Enable or pause eval-frame hook."},
     {"attach_native", (PyCFunction)py_attach_native, METH_VARARGS | METH_KEYWORDS, "Attach compiled Zig native function."},
+    {"attach_native_capsule", (PyCFunction)py_attach_native_capsule, METH_VARARGS | METH_KEYWORDS, "Attach direct C-ABI ZigNativeFn PyCapsule."},
     {"attach_callable", (PyCFunction)py_attach_callable, METH_VARARGS | METH_KEYWORDS, "Attach fast C callable."},
     {"reject_signature", py_reject_signature, METH_VARARGS, "Reject one observed argument signature without blacklisting code."},
     {"blacklist_code", py_blacklist_code, METH_O, "Mark code object as permanently ineligible."},

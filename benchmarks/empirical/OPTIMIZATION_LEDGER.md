@@ -271,3 +271,16 @@ Unavailable hardware counters or environment constraints are documented explicit
 
 
 
+
+## Pass 6 — Structural precompiled kernel registry & direct C-ABI capsule dispatch (AGENTS.md §8)
+
+- Parent: `e08660c971b9cc3c132ec0e3e252a0bfabeec178`
+- Hypothesis: common hot-loop shapes can be matched structurally (complete CFG) and dispatched to precompiled abi3 Zig kernels with zero JIT compile latency.
+- Files: `native/kernels.zig`, `native/module_core.c`, `native/eval_hook.c`, `src/zigaccel/tier3/kernel_matcher.py`, `src/zigaccel/tier3/pipeline.py`, `tests/test_tier3_compiler.py`.
+- Kernel families (6): `sum(xs)`, sum loop i64/f64, `zip` dot i64/f64, filtered affine sum / predicate count, early-exit `enumerate` search, SIMD `count_byte`. Direct `ZigNativeFn` capsules via `core.get_direct_kernel` + `hook.attach_native_capsule`.
+- Measurements (CPython 3.12.16, 2 vCPU):
+  - `count_byte` 51.2 KB, `enable_zig_jit=False`: 1.068 ms -> 0.0014 ms (771.7×), `zig_compiled=0`.
+  - `dispatch_4elem` callable vs capsule: 323.6 ns -> 323.5 ns (parity for 1-arg; capsule avoids arg parsing for multi-arg kernels).
+  - `benchmarks/sequence.py` N=100k, zero compile: early_exit_first 129.54 ns -> 120.22 ns (1.08×); middle 999.34 µs -> 280.58 µs (3.56×); last 1,962.91 µs -> 610.92 µs (3.21×); absent 2,018.70 µs -> 561.17 µs (3.60×); dense_full_scan_sum 4,807.86 µs -> 1,148.99 µs (4.18×).
+  - Honest tradeoff: JIT path for dense_full_scan_sum reaches 732 µs (6.32×) but costs ~210 ms compile; abi3 kernel pays `PyList_GetItem`/`PyLong_AsLongLongAndOverflow` per element. Candidate for Pass 9 fast unboxing.
+- Verification: `pytest -q` 55/55 passed; native build zero warnings.

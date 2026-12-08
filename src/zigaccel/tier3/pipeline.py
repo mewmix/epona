@@ -244,17 +244,31 @@ class Tier3Pipeline:
         if matched is not None:
             if not assumptions_still_valid():
                 return
-            kname, kfn = matched
-            hook.attach_callable(
-                code,
-                kfn,
-                f_globals if isinstance(f_globals, dict) else {},
-                f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
-                arg_types=guard_types,
-                watched_global_keys=watched_globals,
-                watch_builtins=ir.uses_builtins,
-                elem_kinds=elem_kinds,
-            )
+            kname, kobj = matched
+            fg = f_globals if isinstance(f_globals, dict) else {}
+            fb = f_builtins if isinstance(f_builtins, dict) else builtins.__dict__
+            if not callable(kobj) and hasattr(hook, "attach_native_capsule"):
+                hook.attach_native_capsule(
+                    code,
+                    kobj,
+                    fg,
+                    fb,
+                    arg_types=guard_types,
+                    watched_global_keys=watched_globals,
+                    watch_builtins=ir.uses_builtins,
+                    elem_kinds=elem_kinds,
+                )
+            else:
+                hook.attach_callable(
+                    code,
+                    kobj,
+                    fg,
+                    fb,
+                    arg_types=guard_types,
+                    watched_global_keys=watched_globals,
+                    watch_builtins=ir.uses_builtins,
+                    elem_kinds=elem_kinds,
+                )
             self._specialized_codes[id(code)] = code
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
             self.telemetry.tier3_kernel_matches += 1
