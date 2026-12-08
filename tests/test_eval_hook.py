@@ -160,3 +160,111 @@ def test_compact_cold_metadata_and_telemetry_levels():
         assert st3["hits"] >= 15
         assert st3["total_native_ns"] > 0
 
+
+def test_representation_aware_pic_alternating_list_and_tuple():
+    """LIST_I64 and LIST_F64 (and TUPLE_I64/TUPLE_F64) must coexist in PIC without suppressing compilation."""
+    def sum_seq(xs):
+        acc = 0
+        for x in xs:
+            acc = acc + x
+        return acc
+
+    ints = [1, 2, 3, 4, 5]
+    floats = [1.5, 2.5, 3.5, 4.5]
+    t_ints = (10, 20, 30)
+    t_floats = (0.5, 1.5, 2.5)
+
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+        # Specialize list[int] first
+        for _ in range(5):
+            assert sum_seq(ints) == 15
+            assert type(sum_seq(ints)) is int
+        # Now call with list[float]: outer type `list` matches, but elem_kind differs!
+        # Must NOT suppress specialization -> must add 2nd PIC entry!
+        for _ in range(5):
+            assert sum_seq(floats) == 12.0
+            assert type(sum_seq(floats)) is float
+        st_mid = hook.code_stats(sum_seq.__code__)
+        assert st_mid["pic_count"] == 2
+        gf_mid = st_mid["guard_fails"]
+
+        # Alternating calls must hit natively with ZERO additional guard_fails!
+        for _ in range(20):
+            assert sum_seq(ints) == 15
+            assert sum_seq(floats) == 12.0
+        st_alt = hook.code_stats(sum_seq.__code__)
+        assert st_alt["guard_fails"] == gf_mid
+        assert st_alt["hits"] >= st_mid["hits"] + 40
+
+        # Empty list must fall back safely with exact int 0
+        res_empty = sum_seq([])
+        assert res_empty == 0 and type(res_empty) is int
+
+        # Tuple int & float also specialize up to MAX_PIC_ENTRIES=4
+        for _ in range(5):
+            assert sum_seq(t_ints) == 60
+            assert sum_seq(t_floats) == 4.5
+        st_all = hook.code_stats(sum_seq.__code__)
+        assert st_all["pic_count"] == 4
+
+        # Heterogeneous input triggers clean value deopt -> Python TypeError
+        with pytest.raises(TypeError):
+            sum_seq([1, "bad"])
+
+
+def test_signature_rejection_never_poisons_code_and_pic_promotion():
+    """Unsupported initial signatures (empty, dict, bigint, mixed) must NOT blacklist the code object."""
+    def double_val(x):
+        return x + x
+
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+        hook.reset_stats()
+        # Hammer with unsupported dict, bigint, and mixed list first (well past hot_threshold!)
+        for _ in range(10):
+            assert double_val([1, "a"]) == [1, "a", 1, "a"]
+        for _ in range(10):
+            assert double_val(10**30) == 2 * (10**30)
+        for _ in range(10):
+            assert double_val([]) == []
+        st_rej = hook.code_stats(double_val.__code__)
+        assert st_rej["state"] != 2  # MUST NOT be STATE_BLACKLISTED!
+        assert st_rej["rejected_sigs"] >= 2
+
+        # Now call with supported int -> MUST specialize and hit natively!
+        for _ in range(10):
+            assert double_val(21) == 42
+        st_int = hook.code_stats(double_val.__code__)
+        assert st_int["state"] == 1
+        assert st_int["pic_count"] == 1
+        assert st_int["hits"] >= 8
+
+        # Now call heavily with float -> must add 2nd PIC entry AND promote to mono!
+        for _ in range(50):
+            assert double_val(2.5) == 5.0
+        st_f = hook.code_stats(double_val.__code__)
+        assert st_f["pic_count"] == 2
+        assert st_f["hits"] >= 55
+        gstats = hook.get_stats()
+        assert gstats["pic_promotions"] >= 1
+
+
+def test_observe_value_type_zero_slice_allocation():
+    import tracemalloc
+    from zigaccel.tier3.types import TypeKind, observe_value_type
+
+    big_list = list(range(10000))
+    big_tuple = tuple(float(i) for i in range(10000))
+    assert observe_value_type(big_list) == TypeKind.LIST_I64
+    assert observe_value_type(big_tuple) == TypeKind.TUPLE_F64
+
+    tracemalloc.start()
+    s0 = tracemalloc.take_snapshot()
+    for _ in range(200):
+        assert observe_value_type(big_list) == TypeKind.LIST_I64
+        assert observe_value_type(big_tuple) == TypeKind.TUPLE_F64
+    cur, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    # Zero slice allocations -> peak Python allocation during 400 observations is tiny (< 4 KiB)
+    assert peak < 4096
+
+

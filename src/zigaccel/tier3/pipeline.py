@@ -73,6 +73,24 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
+        from zigaccel.tier3.lifter import check_code_static_eligibility
+
+        static_reject = check_code_static_eligibility(code)
+        if static_reject is not None:
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=(),
+                    reason=f"[permanent_code] {static_reject}",
+                )
+            )
+            hook.blacklist_code(code)
+            return
+
         from zigaccel.tier3.types import TypeKind, observe_value_type
 
         observed = tuple(observe_value_type(a) for a in sample_args)
@@ -87,14 +105,15 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
-                    reason="unsupported or unstable argument types",
+                    reason="[observed_type] unsupported or unstable argument types",
                 )
             )
-            hook.blacklist_code(code)
+            hook.reject_signature(code, sample_args)
             return
 
         t0 = time.perf_counter()
         guard_types = tuple(t.py_guard_type for t in observed)
+        elem_kinds = tuple(t.elem_guard_code for t in observed)
         manifest = self.compiler.manifest_path(code, arg_type_names, f_globals, f_builtins)
         cached = self.compiler.read_manifest(manifest)
 
@@ -103,7 +122,8 @@ class Tier3Pipeline:
                                arg_types=guard_types, watched_global_keys=keys,
                                watch_builtins=uses_builtins,
                                closure_func=funcobj if code.co_freevars else None,
-                               dependencies=tuple(dependencies))
+                               dependencies=tuple(dependencies),
+                               elem_kinds=elem_kinds)
             self._specialized_codes[id(code)] = code
             elapsed = (time.perf_counter() - t0) * 1000
             self.telemetry.tier3_cache_hits += int(hit)
@@ -121,7 +141,7 @@ class Tier3Pipeline:
                     qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
                     tier="rejected", arg_types=arg_type_names, cache_hit=True,
                     compile_ms=(time.perf_counter() - t0) * 1000, reason=cached["rejection"]))
-                hook.blacklist_code(code)
+                hook.reject_signature(code, sample_args)
                 return
             try:
                 attach(manifest.parent / cached["artifact"], cached["keys"],
@@ -149,6 +169,7 @@ class Tier3Pipeline:
                     self.compiler.save_rejection(manifest, str(err))
                 except OSError:
                     pass
+            cat = getattr(err, "category", "observed_type")
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -158,10 +179,13 @@ class Tier3Pipeline:
                     tier="rejected",
                     arg_types=arg_type_names,
                     compile_ms=(time.perf_counter() - t0) * 1000,
-                    reason=str(err),
+                    reason=f"[{cat}] {err}",
                 )
             )
-            hook.blacklist_code(code)
+            if cat == "permanent_code":
+                hook.blacklist_code(code)
+            else:
+                hook.reject_signature(code, sample_args)
             return
         except Exception as err:
             self.telemetry.tier3_rejected += 1
@@ -172,10 +196,10 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
-                    reason=f"lift error: {err}",
+                    reason=f"[transient_lift] lift error: {err}",
                 )
             )
-            hook.blacklist_code(code)
+            hook.reject_signature(code, sample_args)
             return
 
         watched_globals = tuple(sorted(ir.watched_globals)) if ir.watched_globals else None
@@ -229,6 +253,7 @@ class Tier3Pipeline:
                 arg_types=guard_types,
                 watched_global_keys=watched_globals,
                 watch_builtins=ir.uses_builtins,
+                elem_kinds=elem_kinds,
             )
             self._specialized_codes[id(code)] = code
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -251,7 +276,17 @@ class Tier3Pipeline:
         # Fast path 2: Standalone Zig codegen + content-addressed native `.so` cache!
         if not self.config.enable_zig_jit or not self.compiler.available:
             self.telemetry.tier3_rejected += 1
-            hook.blacklist_code(code)
+            self.telemetry.tier3_compilations.append(
+                CompilationRecord(
+                    qualname=full_name,
+                    filename=code.co_filename,
+                    lineno=code.co_firstlineno,
+                    tier="rejected",
+                    arg_types=arg_type_names,
+                    reason="[missing_compiler] Zig JIT disabled or compiler unavailable",
+                )
+            )
+            hook.reject_signature(code, sample_args)
             return
 
         try:
@@ -280,10 +315,10 @@ class Tier3Pipeline:
                     tier="rejected",
                     arg_types=arg_type_names,
                     compile_ms=(time.perf_counter() - t0) * 1000,
-                    reason=f"codegen/compile error: {err}",
+                    reason=f"[transient_compile] codegen/compile error: {err}",
                 )
             )
-            hook.blacklist_code(code)
+            hook.reject_signature(code, sample_args)
 
     def install(self) -> bool:
         if self._installed or not HOOK_AVAILABLE:

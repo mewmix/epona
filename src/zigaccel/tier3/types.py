@@ -69,6 +69,16 @@ class TypeKind(Enum):
         }.get(self)
 
 
+    @property
+    def elem_guard_code(self) -> int:
+        """O(1) container element representation tag for C PIC dispatch (0=any, 1=int, 2=float)."""
+        if self in (TypeKind.LIST_I64, TypeKind.TUPLE_I64):
+            return 1
+        if self in (TypeKind.LIST_F64, TypeKind.TUPLE_F64):
+            return 2
+        return 0
+
+
 @dataclass(frozen=True)
 class ValueType:
     kind: TypeKind
@@ -82,7 +92,7 @@ _I64_MAX = (1 << 63) - 1
 
 
 def observe_value_type(val: Any, *, max_sample: int = 16) -> TypeKind:
-    """Infer concrete ValueType from a live Python object with strict exact-type checks."""
+    """Infer concrete ValueType from a live Python object with strict exact-type checks (zero slice allocs)."""
     tp = type(val)
     if tp is bool:
         return TypeKind.BOOL
@@ -104,25 +114,26 @@ def observe_value_type(val: Any, *, max_sample: int = 16) -> TypeKind:
         return TypeKind.RANGE
     if val is None:
         return TypeKind.NONE
-    if tp is list:
+    if tp is list or tp is tuple:
         n = len(val)
         if n == 0:
             return TypeKind.UNKNOWN
-        sample = val[:max_sample] if n > max_sample else val
-        if all(type(x) is int and _I64_MIN <= x <= _I64_MAX for x in sample):
-            return TypeKind.LIST_I64
-        if all(type(x) is float for x in sample):
-            return TypeKind.LIST_F64
-        return TypeKind.UNKNOWN
-    if tp is tuple:
-        n = len(val)
-        if n == 0:
-            return TypeKind.UNKNOWN
-        sample = val[:max_sample] if n > max_sample else val
-        if all(type(x) is int and _I64_MIN <= x <= _I64_MAX for x in sample):
-            return TypeKind.TUPLE_I64
-        if all(type(x) is float for x in sample):
-            return TypeKind.TUPLE_F64
+        x0 = val[0]
+        t0 = type(x0)
+        limit = n if n < max_sample else max_sample
+        if t0 is int:
+            if not (_I64_MIN <= x0 <= _I64_MAX):
+                return TypeKind.UNKNOWN
+            for i in range(1, limit):
+                xi = val[i]
+                if type(xi) is not int or not (_I64_MIN <= xi <= _I64_MAX):
+                    return TypeKind.UNKNOWN
+            return TypeKind.LIST_I64 if tp is list else TypeKind.TUPLE_I64
+        if t0 is float:
+            for i in range(1, limit):
+                if type(val[i]) is not float:
+                    return TypeKind.UNKNOWN
+            return TypeKind.LIST_F64 if tp is list else TypeKind.TUPLE_F64
         return TypeKind.UNKNOWN
     return TypeKind.UNKNOWN
 

@@ -191,6 +191,28 @@ Unavailable hardware counters or environment constraints are documented explicit
 - **Status**: **Accepted**.
 - **Next Action**: Pass 3 — Representation-aware PIC (`elem_kinds[8]` O(1) element-kind guard in `PicEntry`), structured `ZaGuardStatus` return codes, per-signature bounded rejection table (never blacklisting entire code object on single-signature failure), and zero-slice `observe_value_type` (`AGENTS.md` Section 4).
 
+---
+
+## Pass 3 — Representation-Aware PIC, Structured Rejection Taxonomy & Zero-Slice Observation
+
+- **Parent Commit**: `dae324c7f7c4bbacab53ef2baa9e75ee4d817a2c`
+- **Hypothesis**: Adding an O(1) container element-representation guard (`elem_kinds[8]` peeking index 0 on non-empty exact `list`/`tuple`) in `PicEntry`, distinguishing `ZaGuardStatus` outcomes (`OK`, `TYPE_MISMATCH`, `REPR_MISMATCH`, `VALUE_DEOPT`, `DEP_INVALID`, `FRAME_INELIGIBLE`, `EXCEPTION`), promoting hot polymorphic entries into the inline `mono` slot with LFU eviction, separating permanent code-level rejections (`check_code_static_eligibility`) from per-signature rejections (`hook.reject_signature` with 8-slot C hash cache), and eliminating slice allocations in `observe_value_type` will allow `list[i64]`/`list[f64]` and `tuple[i64]`/`tuple[f64]` to coexist at full native speed without blacklisting functions on transient/unsupported signatures.
+- **Affected Subsystem**: `native/eval_hook.c`, `src/zigaccel/tier3/types.py`, `src/zigaccel/tier3/lifter.py`, `src/zigaccel/tier3/pipeline.py`, `tests/test_eval_hook.py`
+- **Raw Before / After Measurements**:
+  | Metric | Before (Pass 2) | Pass 3 | Delta |
+  | --- | ---: | ---: | ---: |
+  | Alternating `list[int]`/`list[float]` (`sum_seq`, 500 pairs × 2k) | `pic_count=1`, 500 `guard_fails` (float suppressed) | **`pic_count=2`, `1,000` hits, `0` guard fails**, `78.76 ms -> 16.90 ms` (**4.66×**) | Full native specialization of both representations |
+  | Unsupported initial signature (`[]`, `[1,"a"]`, `10**30`) then `int` | Permanently blacklisted (`0` hits) | **Specializes `int` & `float` (`pic_count=2`, `pic_promotions>=1`)** | Zero cross-signature poisoning |
+  | `observe_value_type` on 10k-element list/tuple (400 calls) | Allocates `val[:16]` slice per call | **Zero slice allocations** (`tracemalloc` peak < 4 KiB) | Eliminated allocation churn |
+  | `za_eval_frame` static insns / `CodeMeta` size | 114 insns / 24 B | **114 insns / 24 B** (`SpecState` 336 B, `PicEntry` 120 B) | Zero regression on cold/unsupported gate |
+- **Correctness Verification**:
+  - Added 3 new tests in `tests/test_eval_hook.py`: `test_representation_aware_pic_alternating_list_and_tuple`, `test_signature_rejection_never_poisons_code_and_pic_promotion`, `test_observe_value_type_zero_slice_allocation`.
+  - Full `.venv/bin/python -m pytest -q`: **50/50 passed** (0 failed).
+- **Regressions**: None (`za_eval_frame` unchanged at 114 insns; `CodeMeta` unchanged at 24 B).
+- **Status**: **Accepted**.
+- **Next Action**: Pass 4 — Precise per-namespace dependency invalidation (`AGENTS.md` Section 5): replace coarse global `g_globals_version`/`g_watched_global_keys` with per-dict `(dict_ptr, epoch, watched_keys)` tracking cleaned up safely on `PyDict_EVENT_DEALLOCATED` so mutating module A's global causes 0 invalidations in module B.
+
+
 
 
 

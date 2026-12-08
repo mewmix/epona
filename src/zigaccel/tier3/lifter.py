@@ -29,9 +29,74 @@ from zigaccel.tier3.types import TypeKind, promote_numeric
 class LiftError(Exception):
     """Raised when a code object cannot be safely specialized into Typed IR."""
 
-    def __init__(self, message: str, *, stable: bool = True) -> None:
+    def __init__(self, message: str, *, stable: bool = True, category: str = "observed_type") -> None:
         super().__init__(message)
         self.stable = stable
+        self.category = category
+
+
+_SUPPORTED_OPCODES: frozenset[int] = frozenset(
+    dis.opmap[name]
+    for name in (
+        "RESUME", "NOP", "CACHE", "PRECALL", "COPY_FREE_VARS", "EXTENDED_ARG",
+        "LOAD_DEREF", "END_FOR", "PUSH_NULL", "POP_TOP", "COPY", "SWAP",
+        "LOAD_CONST", "LOAD_FAST", "LOAD_FAST_CHECK", "LOAD_FAST_AND_CLEAR",
+        "STORE_FAST", "LOAD_GLOBAL", "LOAD_ATTR", "BUILD_LIST", "LIST_APPEND",
+        "BUILD_TUPLE", "UNPACK_SEQUENCE", "BINARY_OP",
+        "UNARY_NEGATIVE", "UNARY_POSITIVE", "UNARY_INVERT", "UNARY_NOT",
+        "COMPARE_OP", "BINARY_SUBSCR", "STORE_SUBSCR", "CALL",
+        "GET_ITER", "FOR_ITER",
+        "JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT",
+        "POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE",
+        "RETURN_VALUE", "RETURN_CONST",
+    )
+    if name in dis.opmap
+)
+_INLINE_CACHES: tuple[int, ...] = tuple(
+    dis._inline_cache_entries[i] if i < len(dis._inline_cache_entries) else 0
+    for i in range(256)
+)
+
+
+_OP_LIST_APPEND = dis.opmap.get("LIST_APPEND", -1)
+
+
+def check_code_static_eligibility(code: types.CodeType) -> str | None:
+    """O(N_bytecode) static check for permanent code-level rejections (independent of arg types).
+
+    Returns a diagnostic rejection reason string if permanently ineligible, or None if potentially liftable.
+    """
+    if code.co_flags & (0x04 | 0x08 | 0x20 | 0x80 | 0x100 | 0x200):
+        return "unsupported code flags (varargs/kwargs/generator/coroutine)"
+    if code.co_kwonlyargcount != 0 or code.co_argcount > 8:
+        return "unsupported argument signature (kwonly or >8 args)"
+    if code.co_cellvars:
+        return "creating inner closure cells not supported"
+    bc = code.co_code
+    n = len(bc)
+    caches = _INLINE_CACHES
+    if code.co_exceptiontable:
+        # PEP 709 inlined comprehensions emit an unreachable exception cleanup block;
+        # allow if LIST_APPEND is present and defer full reachability check to lift_code_to_ir.
+        i = 0
+        has_list_append = False
+        while i < n:
+            op = bc[i]
+            if op == _OP_LIST_APPEND:
+                has_list_append = True
+                break
+            i += 2 + (caches[op] << 1)
+        if not has_list_append:
+            return "exception handling (try/except/with) not supported"
+        return None
+    i = 0
+    supported = _SUPPORTED_OPCODES
+    while i < n:
+        op = bc[i]
+        if op not in supported:
+            return f"unsupported bytecode opcode: {dis.opname[op]}"
+        i += 2 + (caches[op] << 1)
+    return None
 
 
 @dataclass(frozen=True)
