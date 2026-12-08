@@ -4,17 +4,15 @@ from __future__ import annotations
 
 import builtins
 import os
-from pathlib import Path
 import time
 import types
-from typing import Any
 
 from epona.config import AccelConfig
 from epona.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
 from epona.telemetry import CompilationRecord, Telemetry
 from functools import cached_property
 
-_PKG_ROOT_PREFIX = str(Path(__file__).resolve().parents[1]) + os.sep
+_PKG_ROOT_PREFIX = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
 
 class Tier3Pipeline:

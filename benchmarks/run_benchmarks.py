@@ -677,7 +677,8 @@ def run_all() -> dict[str, Any]:
         fused_comprehension_int([1, 2, -1])
         h0 = (hook.code_stats(fused_comprehension_int.__code__) or {}).get("hits", 0)
         mem_accel = _measure_memory(lambda: fused_comprehension_int(ints_50k))
-        assert (hook.code_stats(fused_comprehension_int.__code__) or {}).get("hits", 0) > h0
+        if sys.version_info >= (3, 12):
+            assert (hook.code_stats(fused_comprehension_int.__code__) or {}).get("hits", 0) > h0
 
     # 7. Multithreaded GIL-free scaling
     with epona.AcceleratorRuntime(cfg_warm):

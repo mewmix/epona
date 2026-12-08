@@ -83,6 +83,8 @@ def _build_windows(
     include_dir: str,
     build_hook: bool,
 ) -> list[Path]:
+    from setuptools._distutils.ccompiler import new_compiler
+
     plat = sysconfig.get_platform().lower()
     win_arch = "aarch64" if "arm64" in plat else "x86_64"
     zig_target = f"{win_arch}-windows-msvc"
@@ -111,27 +113,31 @@ def _build_windows(
         check=True,
     )
 
+    compiler = new_compiler(compiler="msvc")
+    compiler.initialize()
+
+    # Compile module_core.c with native MSVC C11 and link with Zig core_obj.
+    # /FORCE:MULTIPLE deduplicates MSVC weak CRT symbols (e.g. _Avx2WmemEnabledWeakValue)
+    # emitted by Zig's @cImport alongside MSVC headers.
+    core_c_objs = compiler.compile(
+        [str(NATIVE_DIR / "module_core.c")],
+        output_dir=str(build_dir / "obj_core"),
+        include_dirs=[include_dir],
+        extra_preargs=["/O2", "/std:c11"],
+    )
     core_pyd_tmp = build_dir / "_epona_core.pyd"
-    subprocess.run(
-        [
-            zig,
-            "cc",
-            "-target",
-            zig_target,
-            "-shared",
-            "-O3",
-            include,
-            f"-L{abi3_lib.parent}",
-            "-Wl,/FORCE:MULTIPLE",
-            str(NATIVE_DIR / "module_core.c"),
-            str(core_obj),
+    compiler.link_shared_object(
+        [*core_c_objs, str(core_obj)],
+        output_filename=str(core_pyd_tmp),
+        library_dirs=[str(abi3_lib.parent)],
+        extra_postargs=[
             str(abi3_lib),
-            "-o",
-            str(core_pyd_tmp),
+            "ntdll.lib",
+            "kernel32.lib",
+            "advapi32.lib",
+            "/FORCE:MULTIPLE",
+            "/EXPORT:PyInit__epona_core",
         ],
-        cwd=build_dir,
-        env=env,
-        check=True,
     )
     core_dst = output_dir / "_epona_core.pyd"
     _atomic_publish(core_pyd_tmp, core_dst)
@@ -142,25 +148,22 @@ def _build_windows(
     is_free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
     if build_hook and (3, 11) <= sys.version_info[:2] < (3, 16) and not is_free_threaded:
         ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".pyd"
+        hook_c_objs = compiler.compile(
+            [str(NATIVE_DIR / "eval_hook.c")],
+            output_dir=str(build_dir / "obj_hook"),
+            include_dirs=[include_dir],
+            extra_preargs=["/O2", "/std:c11"],
+        )
         hook_pyd_tmp = build_dir / f"_epona_hook{ext_suffix}"
-        subprocess.run(
-            [
-                zig,
-                "cc",
-                "-target",
-                zig_target,
-                "-shared",
-                "-O3",
-                include,
-                f"-L{ver_lib.parent}",
-                str(NATIVE_DIR / "eval_hook.c"),
+        compiler.link_shared_object(
+            hook_c_objs,
+            output_filename=str(hook_pyd_tmp),
+            library_dirs=[str(ver_lib.parent)],
+            extra_postargs=[
                 str(ver_lib),
-                "-o",
-                str(hook_pyd_tmp),
+                "kernel32.lib",
+                "/EXPORT:PyInit__epona_hook",
             ],
-            cwd=build_dir,
-            env=env,
-            check=True,
         )
         hook_dst = output_dir / f"_epona_hook{ext_suffix}"
         _atomic_publish(hook_pyd_tmp, hook_dst)
