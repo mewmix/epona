@@ -212,6 +212,29 @@ Unavailable hardware counters or environment constraints are documented explicit
 - **Status**: **Accepted**.
 - **Next Action**: Pass 4 — Precise per-namespace dependency invalidation (`AGENTS.md` Section 5): replace coarse global `g_globals_version`/`g_watched_global_keys` with per-dict `(dict_ptr, epoch, watched_keys)` tracking cleaned up safely on `PyDict_EVENT_DEALLOCATED` so mutating module A's global causes 0 invalidations in module B.
 
+---
+
+## Pass 4 — Precise Per-Namespace `DictEpoch` Invalidation & Compiled `DepCheck` Vectors
+
+- **Parent Commit**: `0b9032a0e4eea9c3d83d4e96b7df83e311c713d5`
+- **Hypothesis**: Replacing the single global `g_globals_version`/`g_watched_global_keys` set and per-dispatch Python tuple/`PyDict_GetItem` traversal with refcounted per-dict `DictEpoch` entries in an open-addressed pointer hash table (`g_dict_table`, cleaned up on `PyDict_EVENT_DEALLOCATED` with zero arbitrary Python execution) and compiled C `DepCheck` arrays (`DEP_DICT_EPOCH`, `DEP_FUNC_CODE`, `DEP_CELL_VAL`) will eliminate cross-module collateral invalidations, support independent custom `__builtins__` dicts, eliminate ABA/dangling-pointer UB, and remove per-dispatch dict lookups.
+- **Affected Subsystem**: `native/eval_hook.c`, `tests/test_eval_hook.py`
+- **Raw Before / After Measurements**:
+  | Metric | Before (Pass 3) | Pass 4 | Delta |
+  | --- | ---: | ---: | ---: |
+  | Cross-module identical key (`FACTOR` mutated 5× in `ns_a`) | 5 collateral invalidations in `ns_b` | **0 guard fails / 0 invalidations in `ns_b`** | **100% collateral invalidations eliminated** |
+  | Custom `__builtins__` mutation (`custom_b["len"]`) | Single global `g_watched_builtins_dict` (broken for multiple dicts) | **Isolated per-dict `builtins_epoch`** (0 guard fails on std builtins) | Full multi-builtins isolation |
+  | Ephemeral dict cleanup (`PyDict_EVENT_DEALLOCATED`) | Leaked key names in global set; pointer hazard | **`watched_dicts_count` returns to baseline**, `dict_ptr=NULL` + `epoch++` | Zero leak, zero ABA/UAF |
+  | Inlined dependency dispatch (`caller` -> 2× `leaf`, 200k calls) | Per-dispatch tuple walk + `PyDict_GetItem` | **Compiled `DepCheck` epoch/code ptr compare**: `310.3 ns -> 293.1 ns` (`1.06×`) | Zero dict hashing on dispatch |
+  | Memory footprint (`hook.meta_sizes()`) | `CodeMeta` 24 B | **`CodeMeta` 24 B**, `SpecState` 360 B, `PicEntry` 128 B, `DictEpoch` 280 B/watched dict | Bounded per-namespace cost |
+- **Correctness Verification**:
+  - Added `test_per_namespace_dict_epoch_zero_collateral_invalidation` and `test_custom_builtins_and_dict_dealloc_cleanup` in `tests/test_eval_hook.py`.
+  - Full `.venv/bin/python -m pytest -q`: **52/52 passed** (0 failed).
+- **Regressions**: None.
+- **Status**: **Accepted**.
+- **Next Action**: Pass 5 — Profitability model & cold startup trim (`AGENTS.md` Section 6 & startup target): eliminate `dataclasses`/`pathlib` cold import overhead in `config.py`/`telemetry.py` and add cost-utility admission gating (distinct thresholds for precompiled kernels, warm manifests, and cold JIT; skip unprofitable tiny loop-free helpers and cap per-process compile budget) to fix `pkg_utm_from_latlon_5k` (`0.93×`) and short-lived script regressions.
+
+
 
 
 

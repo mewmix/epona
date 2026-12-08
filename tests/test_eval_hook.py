@@ -268,3 +268,81 @@ def test_observe_value_type_zero_slice_allocation():
     assert peak < 4096
 
 
+def test_per_namespace_dict_epoch_zero_collateral_invalidation():
+    """Mutating watched key FACTOR in module A must cause ZERO guard fails in module B."""
+    ns_a = {"FACTOR": 2}
+    ns_b = {"FACTOR": 3}
+    src = (
+        "def scale(n):\n"
+        "    s = 0\n"
+        "    for i in range(n):\n"
+        "        s += i * FACTOR\n"
+        "    return s\n"
+    )
+    exec(src, ns_a)
+    exec(src, ns_b)
+    fn_a = ns_a["scale"]
+    fn_b = ns_b["scale"]
+
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+        for _ in range(5):
+            assert fn_a(50) == sum(i * 2 for i in range(50))
+            assert fn_b(50) == sum(i * 3 for i in range(50))
+        gf_b_before = hook.code_stats(fn_b.__code__)["guard_fails"]
+        hits_b_before = hook.code_stats(fn_b.__code__)["hits"]
+
+        # Mutate FACTOR in module A 5 times — module B MUST have ZERO collateral guard fails!
+        for factor in (5, 7, 11, 13, 17):
+            ns_a["FACTOR"] = factor
+            assert fn_a(50) == sum(i * factor for i in range(50))
+            assert fn_b(50) == sum(i * 3 for i in range(50))
+
+        st_b = hook.code_stats(fn_b.__code__)
+        assert st_b["guard_fails"] == gf_b_before
+        assert st_b["hits"] >= hits_b_before + 5
+
+
+def test_custom_builtins_and_dict_dealloc_cleanup():
+    """Custom builtins dict isolation and automatic PyDict_EVENT_DEALLOCATED table cleanup."""
+    import builtins as _b
+
+    custom_b = dict(_b.__dict__)
+    ns_custom = {"__builtins__": custom_b}
+    ns_std = {"__builtins__": _b.__dict__}
+    src = (
+        "def sum_len(xs):\n"
+        "    return len(xs) + xs[0]\n"
+    )
+    exec(src, ns_custom)
+    exec(src, ns_std)
+    f_custom = ns_custom["sum_len"]
+    f_std = ns_std["sum_len"]
+
+    with zigaccel.install(enable_tier1=False, enable_tier2=False, hot_threshold=4, loop_threshold=2):
+        xs = [10, 20, 30]
+        for _ in range(6):
+            assert f_custom(xs) == 13
+            assert f_std(xs) == 13
+        gf_std_before = hook.code_stats(f_std.__code__)["guard_fails"]
+
+        # Mutate custom builtins dict -> invalidates f_custom, NOT f_std!
+        custom_b["len"] = lambda seq: 100
+        assert f_custom(xs) == 110
+        assert f_std(xs) == 13
+        assert hook.code_stats(f_std.__code__)["guard_fails"] == gf_std_before
+
+        # Ephemeral watched dict creation & deallocation cleanup
+        watched_before = hook.get_stats()["watched_dicts_count"]
+        ephemeral_ns = {"K": 7}
+        exec("def ephem(x):\n    return x * K\n", ephemeral_ns)
+        efn = ephemeral_ns["ephem"]
+        for _ in range(6):
+            assert efn(3) == 21
+        assert hook.get_stats()["watched_dicts_count"] >= watched_before + 1
+        hook.reset_code(efn.__code__)
+        del efn, ephemeral_ns
+        gc.collect()
+        assert hook.get_stats()["watched_dicts_count"] <= watched_before
+
+
+

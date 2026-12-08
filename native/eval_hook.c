@@ -29,6 +29,7 @@ typedef PyObject *(*ZigNativeFn)(
 #define MAX_PIC_ENTRIES 4
 #define MAX_CLOSURE_GUARDS 8
 #define MAX_REJECTED_SIGS 8
+#define MAX_WATCHED_KEYS_PER_DICT 32
 
 #define ELEM_KIND_ANY   0
 #define ELEM_KIND_INT   1
@@ -53,15 +54,52 @@ typedef enum {
     STATE_COMPILING = 3,
 } CodeState;
 
+/* Refcounted per-dict epoch record.
+ * Eliminates cross-module collateral invalidation and ABA/dangling-pointer UB:
+ * on PyDict_EVENT_DEALLOCATED, dict_ptr is cleared, epoch is incremented,
+ * and the table drops its ref while SpecState/DepCheck keep their own refs until freed. */
+typedef struct {
+    PyObject *dict_ptr;       /* Borrowed pointer (ONLY address-compared; NULL after dealloc) */
+    uint64_t epoch;           /* Per-dict monotonic epoch */
+    uint32_t refcount;        /* Refs from g_dict_table + SpecStates + DepChecks */
+    uint8_t watch_all;        /* 1 for builtins dicts or >32 keys / non-str keys */
+    uint8_t watch_failed;     /* 1 if PyDict_Watch failed -> always treat as stale */
+    uint8_t is_builtins;      /* 1 if watched as a builtins dict */
+    uint8_t key_count;
+    PyObject *watched_keys[MAX_WATCHED_KEYS_PER_DICT]; /* Exact str strong refs */
+} DictEpoch;
+
+typedef enum {
+    DEP_DICT_EPOCH = 1,
+    DEP_FUNC_CODE = 2,
+    DEP_CELL_VAL = 3,
+} DepKind;
+
+typedef struct {
+    uint8_t kind;
+    union {
+        struct {
+            DictEpoch *epoch_ref;
+            uint64_t expected_epoch;
+        } d;
+        struct {
+            PyObject *owner;      /* Borrowed from ent->dependencies tuple */
+            PyObject *expected;   /* Borrowed from ent->dependencies tuple */
+        } obj;
+    } u;
+} DepCheck;
+
 /* Compact representation-aware PIC entry */
 typedef struct {
     ZigNativeFn native_fn;      /* Direct C-ABI function pointer from Zig .so */
     PyObject *library;          /* Capsule owns the dlopen handle */
-    PyObject *dependencies;     /* Optional tuple of runtime dependency checks */
+    PyObject *dependencies;     /* Owns referenced fn/cell/expected PyObjects for DepCheck */
     PyObject *py_callable;      /* Optional precompiled C callable (Tier 1/2 kernel) */
     PyObject *guard_types[8];   /* Strong refs to exact argument PyTypeObject*s */
+    DepCheck *dep_vec;          /* Compiled fast C dependency checks (zero PyDict_GetItem) */
     uint64_t entry_hits;        /* Per-entry hit counter for MTF/LFU ordering */
     uint8_t elem_kinds[8];      /* O(1) container element representation guard (0..2) */
+    uint16_t dep_count;
     uint8_t nargs;
     uint8_t check_arg_types;
     uint8_t check_elem_kinds;
@@ -75,10 +113,12 @@ typedef struct {
     uint8_t guard_mask;         /* bit 0: globals, bit 1: builtins, bit 2: types, bit 3: closure */
     uint8_t closure_guard_count;
     uint8_t rejected_sig_count;
-    PyObject *expected_globals;   /* Borrowed pointer */
-    PyObject *expected_builtins;  /* Borrowed pointer */
+    PyObject *expected_globals;   /* Borrowed pointer (address-compared only) */
+    PyObject *expected_builtins;  /* Borrowed pointer (address-compared only) */
     PyObject *expected_funcobj;   /* Borrowed pointer for closure cell guard */
     PyObject *expected_cell_vals[MAX_CLOSURE_GUARDS]; /* Borrowed expected cell contents */
+    DictEpoch *globals_epoch;     /* Owned ref to per-globals-dict epoch */
+    DictEpoch *builtins_epoch;    /* Owned ref to per-builtins-dict epoch */
     uint64_t expected_globals_ver;
     uint64_t expected_builtins_ver;
     uint64_t expected_types_ver;
@@ -133,7 +173,7 @@ static CodeMeta g_ineligible_sentinel = {
 #define TELEMETRY_DETAILED 3
 
 /* =========================================================================
- * Global Hook State & Fine-Grained Event-Driven Watchers (CPython 3.12)
+ * Global Hook State & Per-Namespace Event-Driven Watchers (CPython 3.12)
  * ========================================================================= */
 
 static Py_ssize_t g_extra_idx = -1;
@@ -149,7 +189,6 @@ static int g_telemetry_level = TELEMETRY_COUNTERS;
 static PyObject *g_compile_callback = NULL;
 static PyObject *g_profile_callback = NULL;
 static PyObject *g_fallback_sentinel = NULL;
-static PyObject *g_watched_global_keys = NULL; /* Python set of watched global names */
 
 static int g_active_callbacks = 0;
 static _Thread_local int tls_in_hook_callback = 0;
@@ -168,7 +207,13 @@ static int g_type_watcher_id = -1;
 static uint64_t g_globals_version = 1;
 static uint64_t g_builtins_version = 1;
 static uint64_t g_types_version = 1;
-static PyObject *g_watched_builtins_dict = NULL;
+
+/* Open-addressed hash table mapping live watched PyObject* dict -> DictEpoch* */
+#define DICT_SLOT_TOMBSTONE ((DictEpoch *)(uintptr_t)1)
+static DictEpoch **g_dict_table = NULL;
+static size_t g_dict_table_cap = 0;
+static size_t g_dict_table_count = 0;
+static size_t g_dict_table_used = 0; /* count + tombstones */
 
 /* Global telemetry counters */
 static uint64_t g_total_eval_calls = 0;
@@ -185,6 +230,155 @@ static uint64_t g_total_exceptions = 0;
 static uint64_t g_total_pic_promotions = 0;
 static uint64_t g_total_sig_rejections = 0;
 
+static inline size_t dict_ptr_hash(PyObject *d) {
+    uint64_t x = (uint64_t)(uintptr_t)d;
+    x = (x >> 4) * 11400714819323198485ULL;
+    return (size_t)(x ^ (x >> 32));
+}
+
+static inline void dict_epoch_incref(DictEpoch *de) {
+    if (de) de->refcount++;
+}
+
+static void dict_epoch_decref(DictEpoch *de) {
+    if (!de) return;
+    if (--de->refcount == 0) {
+        for (uint8_t i = 0; i < de->key_count; i++) {
+            Py_XDECREF(de->watched_keys[i]);
+        }
+        free(de);
+    }
+}
+
+static DictEpoch *dict_table_find(PyObject *dict) {
+    if (!g_dict_table || g_dict_table_cap == 0) return NULL;
+    size_t mask = g_dict_table_cap - 1;
+    size_t idx = dict_ptr_hash(dict) & mask;
+    for (size_t probe = 0; probe < g_dict_table_cap; probe++) {
+        DictEpoch *slot = g_dict_table[(idx + probe) & mask];
+        if (slot == NULL) return NULL;
+        if (slot != DICT_SLOT_TOMBSTONE && slot->dict_ptr == dict) {
+            return slot;
+        }
+    }
+    return NULL;
+}
+
+static int dict_table_rehash(size_t new_cap) {
+    DictEpoch **new_tbl = (DictEpoch **)calloc(new_cap, sizeof(DictEpoch *));
+    if (!new_tbl) return -1;
+    size_t mask = new_cap - 1;
+    size_t count = 0;
+    if (g_dict_table) {
+        for (size_t i = 0; i < g_dict_table_cap; i++) {
+            DictEpoch *e = g_dict_table[i];
+            if (e != NULL && e != DICT_SLOT_TOMBSTONE) {
+                size_t idx = dict_ptr_hash(e->dict_ptr) & mask;
+                while (new_tbl[idx] != NULL) {
+                    idx = (idx + 1) & mask;
+                }
+                new_tbl[idx] = e;
+                count++;
+            }
+        }
+        free(g_dict_table);
+    }
+    g_dict_table = new_tbl;
+    g_dict_table_cap = new_cap;
+    g_dict_table_count = count;
+    g_dict_table_used = count;
+    return 0;
+}
+
+static DictEpoch *dict_table_get_or_create(PyObject *dict, int is_builtins) {
+    DictEpoch *existing = dict_table_find(dict);
+    if (existing) {
+        if (is_builtins) {
+            existing->is_builtins = 1;
+            existing->watch_all = 1;
+        }
+        return existing;
+    }
+    if (g_dict_table_cap == 0 || (g_dict_table_used + 1) * 10 >= g_dict_table_cap * 6) {
+        size_t next_cap = g_dict_table_cap == 0 ? 64 : (g_dict_table_count * 2 >= g_dict_table_cap ? g_dict_table_cap * 2 : g_dict_table_cap);
+        if (dict_table_rehash(next_cap) < 0) return NULL;
+    }
+    DictEpoch *de = (DictEpoch *)calloc(1, sizeof(DictEpoch));
+    if (!de) return NULL;
+    de->dict_ptr = dict;
+    de->epoch = 1;
+    de->refcount = 1; /* Table owns 1 ref until PyDict_EVENT_DEALLOCATED */
+    de->is_builtins = (uint8_t)(is_builtins ? 1 : 0);
+    de->watch_all = (uint8_t)(is_builtins ? 1 : 0);
+
+    if (g_dict_watcher_id < 0 || PyDict_Watch(g_dict_watcher_id, dict) < 0) {
+        if (PyErr_Occurred()) PyErr_Clear();
+        de->watch_failed = 1;
+    }
+
+    size_t mask = g_dict_table_cap - 1;
+    size_t idx = dict_ptr_hash(dict) & mask;
+    while (g_dict_table[idx] != NULL && g_dict_table[idx] != DICT_SLOT_TOMBSTONE) {
+        idx = (idx + 1) & mask;
+    }
+    if (g_dict_table[idx] == NULL) g_dict_table_used++;
+    g_dict_table[idx] = de;
+    g_dict_table_count++;
+    return de;
+}
+
+static void dict_table_remove_on_dealloc(PyObject *dict) {
+    if (!g_dict_table || g_dict_table_cap == 0) return;
+    size_t mask = g_dict_table_cap - 1;
+    size_t idx = dict_ptr_hash(dict) & mask;
+    for (size_t probe = 0; probe < g_dict_table_cap; probe++) {
+        size_t pos = (idx + probe) & mask;
+        DictEpoch *slot = g_dict_table[pos];
+        if (slot == NULL) return;
+        if (slot != DICT_SLOT_TOMBSTONE && slot->dict_ptr == dict) {
+            g_dict_table[pos] = DICT_SLOT_TOMBSTONE;
+            g_dict_table_count--;
+            slot->epoch++;
+            slot->dict_ptr = NULL;
+            dict_epoch_decref(slot);
+            return;
+        }
+    }
+}
+
+static void dict_epoch_add_key(DictEpoch *de, PyObject *key) {
+    if (!de || de->watch_all) return;
+    if (!PyUnicode_CheckExact(key)) {
+        de->watch_all = 1;
+        return;
+    }
+    Py_ssize_t klen = PyUnicode_GET_LENGTH(key);
+    for (uint8_t i = 0; i < de->key_count; i++) {
+        PyObject *ek = de->watched_keys[i];
+        if (ek == key || (PyUnicode_GET_LENGTH(ek) == klen && PyUnicode_Compare(ek, key) == 0)) {
+            return;
+        }
+    }
+    if (de->key_count >= MAX_WATCHED_KEYS_PER_DICT) {
+        de->watch_all = 1;
+        return;
+    }
+    de->watched_keys[de->key_count++] = Py_NewRef(key);
+}
+
+static inline int dict_epoch_matches_key(const DictEpoch *de, PyObject *key) {
+    if (de->watch_all) return 1;
+    if (key == NULL) return 1;
+    if (!PyUnicode_CheckExact(key)) return 1;
+    Py_ssize_t klen = PyUnicode_GET_LENGTH(key);
+    for (uint8_t i = 0; i < de->key_count; i++) {
+        PyObject *ek = de->watched_keys[i];
+        if (ek == key) return 1;
+        if (PyUnicode_GET_LENGTH(ek) == klen && PyUnicode_Compare(ek, key) == 0) return 1;
+    }
+    return 0;
+}
+
 static inline PicEntry *spec_pic_entry(SpecState *spec, int idx) {
     return (idx == 0) ? &spec->mono : &spec->poly[idx - 1];
 }
@@ -194,22 +388,42 @@ static void close_library(PyObject *capsule) {
     if (ptr) dlclose(ptr);
 }
 
-static int dependencies_valid(PyObject *dependencies) {
-    if (!dependencies) return 1;
-    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(dependencies); i++) {
-        PyObject *item = PyTuple_GET_ITEM(dependencies, i);
-        PyObject *owner = PyTuple_GET_ITEM(item, 0);
-        PyObject *expected = PyTuple_GET_ITEM(item, 2);
-        PyObject *value;
-        if (PyFunction_Check(owner)) value = PyFunction_GET_CODE(owner);
-        else if (PyCell_Check(owner)) value = PyCell_GET(owner);
-        else value = PyDict_GetItem(owner, PyTuple_GET_ITEM(item, 1));
-        if (value != expected) return 0;
+/* Fast O(N_deps) C dependency vector check: zero PyDict_GetItem, zero tuple/type dispatch! */
+static inline int entry_deps_valid(const PicEntry *ent) {
+    uint16_t n = ent->dep_count;
+    if (__builtin_expect(n == 0, 1)) return 1;
+    const DepCheck *deps = ent->dep_vec;
+    for (uint16_t i = 0; i < n; i++) {
+        const DepCheck *d = &deps[i];
+        if (d->kind == DEP_DICT_EPOCH) {
+            if (__builtin_expect(d->u.d.epoch_ref->watch_failed ||
+                                 d->u.d.epoch_ref->epoch != d->u.d.expected_epoch, 0)) {
+                return 0;
+            }
+        } else if (d->kind == DEP_FUNC_CODE) {
+            if (__builtin_expect(PyFunction_GET_CODE(d->u.obj.owner) != d->u.obj.expected, 0)) {
+                return 0;
+            }
+        } else { /* DEP_CELL_VAL */
+            if (__builtin_expect(PyCell_GET(d->u.obj.owner) != d->u.obj.expected, 0)) {
+                return 0;
+            }
+        }
     }
     return 1;
 }
 
 static void clear_entry(PicEntry *entry) {
+    if (entry->dep_vec) {
+        for (uint16_t i = 0; i < entry->dep_count; i++) {
+            if (entry->dep_vec[i].kind == DEP_DICT_EPOCH) {
+                dict_epoch_decref(entry->dep_vec[i].u.d.epoch_ref);
+            }
+        }
+        free(entry->dep_vec);
+        entry->dep_vec = NULL;
+    }
+    entry->dep_count = 0;
     Py_CLEAR(entry->library);
     Py_CLEAR(entry->dependencies);
     Py_CLEAR(entry->py_callable);
@@ -229,6 +443,8 @@ static void free_spec_state(SpecState *spec) {
     for (int i = 0; i < spec->pic_count; i++) {
         clear_entry(spec_pic_entry(spec, i));
     }
+    dict_epoch_decref(spec->globals_epoch);
+    dict_epoch_decref(spec->builtins_epoch);
     free(spec->poly);
     free(spec);
 }
@@ -253,6 +469,8 @@ static inline uint64_t now_ns(void) {
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
+/* Pure C dict watcher: ZERO arbitrary Python execution, ZERO allocations,
+ * per-namespace isolation (zero collateral invalidations across modules). */
 static int dict_watch_callback(PyDict_WatchEvent event, PyObject *dict, PyObject *key, PyObject *new_value) {
     (void)new_value;
     if (event != PyDict_EVENT_ADDED && event != PyDict_EVENT_MODIFIED &&
@@ -260,27 +478,19 @@ static int dict_watch_callback(PyDict_WatchEvent event, PyObject *dict, PyObject
         event != PyDict_EVENT_CLONED && event != PyDict_EVENT_DEALLOCATED) {
         return 0;
     }
-    if (dict == g_watched_builtins_dict) {
-        g_builtins_version++;
-        g_total_invalidations++;
+    if (event == PyDict_EVENT_DEALLOCATED) {
+        dict_table_remove_on_dealloc(dict);
         return 0;
     }
+    DictEpoch *de = dict_table_find(dict);
+    if (!de) return 0;
+
     if (event == PyDict_EVENT_CLEARED || event == PyDict_EVENT_CLONED ||
-        event == PyDict_EVENT_DEALLOCATED || key == NULL) {
-        g_globals_version++;
+        dict_epoch_matches_key(de, key)) {
+        de->epoch++;
+        if (de->is_builtins) g_builtins_version++;
+        else g_globals_version++;
         g_total_invalidations++;
-        return 0;
-    }
-    if (g_watched_global_keys != NULL && PySet_GET_SIZE(g_watched_global_keys) > 0) {
-        int found = PySet_Contains(g_watched_global_keys, key);
-        if (found > 0) {
-            g_globals_version++;
-            g_total_invalidations++;
-        } else if (found < 0) {
-            PyErr_Clear();
-            g_globals_version++;
-            g_total_invalidations++;
-        }
     }
     return 0;
 }
@@ -422,14 +632,18 @@ static int code_likely_has_loop(PyCodeObject *code) {
 static __attribute__((noinline)) int guards_valid_slow(const SpecState *spec, const _PyInterpreterFrame *frame) {
     uint8_t mask = spec->guard_mask;
     if ((mask & GUARD_BIT_GLOBALS) != 0) {
+        const DictEpoch *ge = spec->globals_epoch;
         if (spec->expected_globals != frame->f_globals ||
-            spec->expected_globals_ver != g_globals_version) {
+            ge == NULL || ge->watch_failed ||
+            ge->epoch != spec->expected_globals_ver) {
             return 0;
         }
     }
     if ((mask & GUARD_BIT_BUILTINS) != 0) {
+        const DictEpoch *be = spec->builtins_epoch;
         if (spec->expected_builtins != frame->f_builtins ||
-            spec->expected_builtins_ver != g_builtins_version) {
+            be == NULL || be->watch_failed ||
+            be->epoch != spec->expected_builtins_ver) {
             return 0;
         }
     }
@@ -608,7 +822,7 @@ static inline ZaGuardStatus pic_entry_match(
             }
         }
     }
-    if (__builtin_expect(ent->dependencies != NULL && !dependencies_valid(ent->dependencies), 0)) {
+    if (__builtin_expect(ent->dep_count != 0 && !entry_deps_valid(ent), 0)) {
         return ZA_STATUS_DEP_INVALID;
     }
     return ZA_STATUS_OK;
@@ -1011,9 +1225,6 @@ static void ensure_watchers(void) {
     if (g_type_watcher_id < 0) {
         g_type_watcher_id = PyType_AddWatcher(type_watch_callback);
     }
-    if (g_watched_global_keys == NULL) {
-        g_watched_global_keys = PySet_New(NULL);
-    }
 }
 
 static uint8_t register_guards(
@@ -1021,21 +1232,26 @@ static uint8_t register_guards(
     PyObject *builtins_dict,
     PyObject *watched_global_keys,
     int watch_builtins,
-    PyObject *watched_types
+    PyObject *watched_types,
+    DictEpoch **out_globals_epoch,
+    DictEpoch **out_builtins_epoch
 ) {
     ensure_watchers();
     uint8_t mask = 0;
+    *out_globals_epoch = NULL;
+    *out_builtins_epoch = NULL;
 
     if (watched_global_keys != NULL && watched_global_keys != Py_None) {
         PyObject *seq = PySequence_Fast(watched_global_keys, "watched_global_keys must be a sequence");
         if (seq) {
             Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
-            if (n > 0) {
-                for (Py_ssize_t i = 0; i < n; i++) {
-                    PySet_Add(g_watched_global_keys, PySequence_Fast_GET_ITEM(seq, i));
-                }
-                if (PyDict_Check(globals_dict) && g_dict_watcher_id >= 0) {
-                    PyDict_Watch(g_dict_watcher_id, globals_dict);
+            if (n > 0 && PyDict_Check(globals_dict)) {
+                DictEpoch *ge = dict_table_get_or_create(globals_dict, 0);
+                if (ge) {
+                    for (Py_ssize_t i = 0; i < n; i++) {
+                        dict_epoch_add_key(ge, PySequence_Fast_GET_ITEM(seq, i));
+                    }
+                    *out_globals_epoch = ge;
                 }
                 mask |= GUARD_BIT_GLOBALS;
             }
@@ -1044,9 +1260,9 @@ static uint8_t register_guards(
             PyErr_Clear();
         }
     }
-    if (watch_builtins && PyDict_Check(builtins_dict) && g_dict_watcher_id >= 0) {
-        g_watched_builtins_dict = builtins_dict;
-        PyDict_Watch(g_dict_watcher_id, builtins_dict);
+    if (watch_builtins && PyDict_Check(builtins_dict)) {
+        DictEpoch *be = dict_table_get_or_create(builtins_dict, 1);
+        *out_builtins_epoch = be;
         mask |= GUARD_BIT_BUILTINS;
     }
     if (watched_types != NULL && watched_types != Py_None && g_type_watcher_id >= 0) {
@@ -1066,6 +1282,59 @@ static uint8_t register_guards(
         }
     }
     return mask;
+}
+
+static int compile_dep_vec(PyObject *dependencies, DepCheck **out_vec, uint16_t *out_count) {
+    *out_vec = NULL;
+    *out_count = 0;
+    if (!dependencies) return 0;
+    Py_ssize_t n = PyTuple_GET_SIZE(dependencies);
+    if (n <= 0) return 0;
+    if (n > 65535) {
+        PyErr_SetString(PyExc_ValueError, "too many dependencies");
+        return -1;
+    }
+    ensure_watchers();
+    DepCheck *vec = (DepCheck *)calloc((size_t)n, sizeof(DepCheck));
+    if (!vec) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = PyTuple_GET_ITEM(dependencies, i);
+        PyObject *owner = PyTuple_GET_ITEM(item, 0);
+        PyObject *key = PyTuple_GET_ITEM(item, 1);
+        PyObject *expected = PyTuple_GET_ITEM(item, 2);
+        if (PyFunction_Check(owner)) {
+            vec[i].kind = DEP_FUNC_CODE;
+            vec[i].u.obj.owner = owner;
+            vec[i].u.obj.expected = expected;
+        } else if (PyCell_Check(owner)) {
+            vec[i].kind = DEP_CELL_VAL;
+            vec[i].u.obj.owner = owner;
+            vec[i].u.obj.expected = expected;
+        } else {
+            DictEpoch *de = dict_table_get_or_create(owner, 0);
+            if (!de) {
+                for (Py_ssize_t j = 0; j < i; j++) {
+                    if (vec[j].kind == DEP_DICT_EPOCH) dict_epoch_decref(vec[j].u.d.epoch_ref);
+                }
+                free(vec);
+                PyErr_NoMemory();
+                return -1;
+            }
+            dict_epoch_add_key(de, key);
+            dict_epoch_incref(de);
+            vec[i].kind = DEP_DICT_EPOCH;
+            vec[i].u.d.epoch_ref = de;
+            /* Verify current value under GIL right now; if stale already, force epoch mismatch */
+            PyObject *cur = PyDict_GetItem(owner, key);
+            vec[i].u.d.expected_epoch = (cur == expected) ? de->epoch : (de->epoch - 1);
+        }
+    }
+    *out_vec = vec;
+    *out_count = (uint16_t)n;
+    return 0;
 }
 
 static int validate_attach_target(PyCodeObject *code, PyObject *globals_dict, PyObject *builtins_dict, PyObject *arg_types) {
@@ -1312,6 +1581,32 @@ static PyObject *py_set_enabled(PyObject *self, PyObject *arg) {
     Py_RETURN_NONE;
 }
 
+static void bind_spec_epochs(
+    SpecState *spec,
+    uint8_t mask,
+    PyObject *globals_dict,
+    PyObject *builtins_dict,
+    DictEpoch *ge,
+    DictEpoch *be
+) {
+    spec->guard_mask |= mask;
+    spec->expected_globals = globals_dict;
+    spec->expected_builtins = builtins_dict;
+    if ((mask & GUARD_BIT_GLOBALS) != 0 && ge != NULL) {
+        dict_epoch_incref(ge);
+        dict_epoch_decref(spec->globals_epoch);
+        spec->globals_epoch = ge;
+        spec->expected_globals_ver = ge->epoch;
+    }
+    if ((mask & GUARD_BIT_BUILTINS) != 0 && be != NULL) {
+        dict_epoch_incref(be);
+        dict_epoch_decref(spec->builtins_epoch);
+        spec->builtins_epoch = be;
+        spec->expected_builtins_ver = be->epoch;
+    }
+    spec->expected_types_ver = g_types_version;
+}
+
 static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwargs) {
     (void)self;
     static char *kwlist[] = {
@@ -1380,15 +1675,36 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
         return NULL;
     }
 
-    uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types);
+    DepCheck *dep_vec = NULL;
+    uint16_t dep_count = 0;
+    if (compile_dep_vec(dependencies, &dep_vec, &dep_count) < 0) {
+        Py_DECREF(library);
+        return NULL;
+    }
+
+    DictEpoch *ge = NULL;
+    DictEpoch *be = NULL;
+    uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types, &ge, &be);
     CodeMeta *meta = ensure_meta_for_write(code_obj);
     if (!meta) {
+        if (dep_vec) {
+            for (uint16_t i = 0; i < dep_count; i++) {
+                if (dep_vec[i].kind == DEP_DICT_EPOCH) dict_epoch_decref(dep_vec[i].u.d.epoch_ref);
+            }
+            free(dep_vec);
+        }
         Py_DECREF(library);
         return NULL;
     }
     if (!meta->spec) {
         meta->spec = (SpecState *)calloc(1, sizeof(SpecState));
         if (!meta->spec) {
+            if (dep_vec) {
+                for (uint16_t i = 0; i < dep_count; i++) {
+                    if (dep_vec[i].kind == DEP_DICT_EPOCH) dict_epoch_decref(dep_vec[i].u.d.epoch_ref);
+                }
+                free(dep_vec);
+            }
             Py_DECREF(library);
             return PyErr_NoMemory();
         }
@@ -1414,6 +1730,12 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
     int nargs = ((PyCodeObject *)code_obj)->co_argcount;
     PicEntry *ent = find_or_alloc_pic_slot(spec, nargs, arg_types, parsed_ek, check_ek);
     if (!ent) {
+        if (dep_vec) {
+            for (uint16_t i = 0; i < dep_count; i++) {
+                if (dep_vec[i].kind == DEP_DICT_EPOCH) dict_epoch_decref(dep_vec[i].u.d.epoch_ref);
+            }
+            free(dep_vec);
+        }
         Py_DECREF(library);
         return NULL;
     }
@@ -1421,6 +1743,8 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
     ent->native_fn = (ZigNativeFn)sym;
     ent->library = library;
     ent->dependencies = dependencies && PyTuple_GET_SIZE(dependencies) ? Py_NewRef(dependencies) : NULL;
+    ent->dep_vec = dep_vec;
+    ent->dep_count = dep_count;
     ent->nargs = (uint8_t)nargs;
     ent->check_elem_kinds = check_ek;
     memcpy(ent->elem_kinds, parsed_ek, 8);
@@ -1433,12 +1757,7 @@ static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwar
         }
     }
 
-    spec->guard_mask |= mask;
-    spec->expected_globals = globals_dict;
-    spec->expected_builtins = builtins_dict;
-    spec->expected_globals_ver = g_globals_version;
-    spec->expected_builtins_ver = g_builtins_version;
-    spec->expected_types_ver = g_types_version;
+    bind_spec_epochs(spec, mask, globals_dict, builtins_dict, ge, be);
     meta->state = STATE_SPECIALIZED;
     Py_RETURN_NONE;
 }
@@ -1481,7 +1800,9 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
         return NULL;
     }
 
-    uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types);
+    DictEpoch *ge = NULL;
+    DictEpoch *be = NULL;
+    uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types, &ge, &be);
     CodeMeta *meta = ensure_meta_for_write(code_obj);
     if (!meta) return NULL;
     if (!meta->spec) {
@@ -1507,12 +1828,7 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
         }
     }
 
-    spec->guard_mask |= mask;
-    spec->expected_globals = globals_dict;
-    spec->expected_builtins = builtins_dict;
-    spec->expected_globals_ver = g_globals_version;
-    spec->expected_builtins_ver = g_builtins_version;
-    spec->expected_types_ver = g_types_version;
+    bind_spec_epochs(spec, mask, globals_dict, builtins_dict, ge, be);
     meta->state = STATE_SPECIALIZED;
     Py_RETURN_NONE;
 }
@@ -1615,17 +1931,18 @@ static PyObject *py_code_stats(PyObject *self, PyObject *code_obj) {
 static PyObject *py_meta_sizes(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     (void)self;
     return Py_BuildValue(
-        "{s:n, s:n, s:n}",
+        "{s:n, s:n, s:n, s:n}",
         "code_meta_bytes", (Py_ssize_t)sizeof(CodeMeta),
         "spec_state_bytes", (Py_ssize_t)sizeof(SpecState),
-        "pic_entry_bytes", (Py_ssize_t)sizeof(PicEntry)
+        "pic_entry_bytes", (Py_ssize_t)sizeof(PicEntry),
+        "dict_epoch_bytes", (Py_ssize_t)sizeof(DictEpoch)
     );
 }
 
 static PyObject *py_get_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     (void)self;
     return Py_BuildValue(
-        "{s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:i, s:i}",
+        "{s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:n, s:i, s:i}",
         "eval_calls", (unsigned long long)g_total_eval_calls,
         "native_hits", (unsigned long long)g_total_native_hits,
         "guard_fails", (unsigned long long)g_total_guard_fails,
@@ -1642,6 +1959,7 @@ static PyObject *py_get_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
         "globals_version", (unsigned long long)g_globals_version,
         "builtins_version", (unsigned long long)g_builtins_version,
         "types_version", (unsigned long long)g_types_version,
+        "watched_dicts_count", (Py_ssize_t)g_dict_table_count,
         "enabled", g_hook_enabled,
         "telemetry_level", g_telemetry_level
     );
