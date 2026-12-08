@@ -14,35 +14,52 @@ Built on [ape-zig-research](https://github.com/mewmix/ape-zig-research).
 
 ## Quickstart
 
-### Install a prebuilt wheel (no Zig toolchain)
+### Install a prebuilt wheel (recommended; no Zig toolchain)
 
-CI builds native wheels for ordinary GIL-enabled **CPython 3.11, 3.12, 3.13, 3.14, and 3.15** across:
-- **Linux**: `manylinux_2_28` and `musllinux_1_2` (`x86_64`, `aarch64`)
-- **macOS**: Intel (`x86_64`) and Apple Silicon (`arm64`)
-- **Windows**: `AMD64` and `ARM64`
+Open [GitHub Releases](https://github.com/mewmix/epona/releases) and select the newest validated main prerelease. Each release contains 40 wheels for ordinary GIL-enabled CPython 3.11–3.15 on Linux (glibc/musl), macOS and Windows, with x86-64 and ARM64 variants.
 
-Every wheel target must pass compiler-free installed-wheel smoke tests before publishing. Free-threaded builds (`cp314t`/`cp315t`) and subinterpreters remain unsupported and are excluded from wheel publication.
-
-Open [GitHub Releases](https://github.com/mewmix/epona/releases) and choose the newest validated main prerelease. Each release includes exact, platform-specific installation commands, so no local Zig or C compiler is required.
-
-From your application project, use the matching wheel URL from the release notes (replacing `3.12` with any supported CPython 3.11–3.15 minor):
+**Quick start with uv:** from your application's project directory, run the command below (this pinned example is Windows x64, CPython 3.12):
 
 ```bash
-uv run --python 3.12 --with "<wheel URL>" epona app.py
+uv run --python 3.12 --with "https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-win_amd64.whl" epona app.py
 ```
 
-For persistent installation in a compatible uv project:
+For other platforms, copy the matching wheel link from the release notes or use one of these verified CPython 3.12 wheel filenames from [v0.1.0.dev15](https://github.com/mewmix/epona/releases/tag/v0.1.0.dev15):
+
+| Platform | Prebuilt wheel (CPython 3.12) |
+| --- | --- |
+| Windows x64 | [Download](https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-win_amd64.whl) |
+| Windows ARM64 | [Download](https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-win_arm64.whl) |
+| macOS Apple Silicon | [Download](https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-macosx_11_0_arm64.whl) |
+| macOS Intel | [Download](https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-macosx_10_13_x86_64.whl) |
+| Linux x86-64 (glibc) | [Download](https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl) |
+| Linux ARM64 (glibc) | [Download](https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl) |
+| Linux x86-64 (musl) | [Download](https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-musllinux_1_2_x86_64.whl) |
+| Linux ARM64 (musl) | [Download](https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-musllinux_1_2_aarch64.whl) |
+
+For a different Python minor, choose the asset tagged `cp311`, `cp313`, `cp314` or `cp315` and use the corresponding interpreter. Match both architecture and libc where applicable. The pinned examples remain reproducible; use the releases page for newer builds.
+
+**Install persistently with uv** in an existing compatible project:
 
 ```bash
-uv add "<wheel URL>"
+uv add "https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-win_amd64.whl"
 uv run epona app.py
 ```
 
-Replace the placeholder with the actual release asset URL. Wheels contain the native runtime (Tier 1, Tier 2, Tier 3 PEP 523 hook, and zero-JIT structural kernels); Zig is optional for new Tier 3 JIT specializations (installable via `epona[jit]` / `ziglang==0.14.1`). After PyPI publishing is configured, development releases can also be installed with `uv add "epona==<release version>"` (explicit prerelease pin). No PyPI release is assumed yet.
+**Install with pip** in an existing compatible Python 3.12 environment:
+
+```bash
+python -m pip install "https://github.com/mewmix/epona/releases/download/v0.1.0.dev15/epona-0.1.0.dev15-cp312-cp312-win_amd64.whl"
+epona app.py
+```
+
+The persistent examples also target Windows x64; substitute the matching asset URL for your platform. Alternatively, download a wheel and pass its local path to `uv add` or `python -m pip install`. Verify your interpreter with `python --version`. No source checkout, Zig or C compiler is needed for prebuilt kernels.
+
+Wheels include Tier 1, Tier 2, the Tier 3 eval-frame hook and precompiled structural kernels. New Tier 3 JIT specializations require Zig 0.14.1; compatible cached artifacts can be loaded without it. Install `ziglang==0.14.1` separately into the same environment if you want new JIT compilation. Unsupported code falls back to CPython. Free-threaded builds and subinterpreters are not supported. PyPI publishing is optional and not currently enabled.
 
 ### Build from source
 
-Build from source with GIL-enabled CPython 3.11–3.15 and Zig 0.14.1 (Linux, macOS, or Windows with MSVC build tools):
+Build from source only if you are developing Epona or need a custom build. Use GIL-enabled CPython 3.11–3.15 and Zig 0.14.1 (Linux, macOS, or Windows with MSVC build tools). The following commands use a POSIX shell; on Windows use `.venv/Scripts/python.exe` instead of `.venv/bin/python`:
 
 ```bash
 git clone https://github.com/mewmix/epona.git
@@ -71,7 +88,7 @@ uv run epona verify app.py
 
 The `verify` command executes the workload twice (stock CPython and Epona); use it only with workloads safe to repeat. It compares stdout and exit status, not all observable behavior.
 
-Direct script and module execution are already implemented. Inline code (`-c`) and transparent installed console-entry-point execution are planned frontend improvements, not current capabilities. No PyPI release is assumed by these instructions.
+Direct script and module execution are already implemented. Inline code (`-c`) and transparent installed console-entry-point execution are planned frontend improvements, not current capabilities.
 
 ## Architecture
 
@@ -165,7 +182,7 @@ Full Tier 1, Tier 2, and Tier 3 support covers ordinary GIL-enabled **CPython 3.
 ## Documentation & verification
 
 - [Optimization ledger](benchmarks/empirical/OPTIMIZATION_LEDGER.md) and [empirical measurements](benchmarks/empirical/)
-- [Architecture](docs/ARCHITECTURE.md), [compatibility](docs/COMPATIBILITY.md), [limitations](docs/LIMITATIONS.md): consult the ledger for newer implementation changes.
+- [Architecture](docs/ARCHITECTURE.md), [compatibility](docs/COMPATIBILITY.md), [limitations](docs/LIMITATIONS.md), and the [completed portability campaign](docs/PORTABILITY_PLAN.md). The ledger preserves historical measurements.
 
 After building the native extensions:
 
@@ -190,10 +207,6 @@ Each validated main build receives a unique PEP 440 development version (`0.1.0.
 For optional PyPI publishing, configure the trusted publisher for owner `mewmix`, repository `epona`, workflow `wheels.yml`, environment `pypi`, restrict the environment to `main`, and set repository variable `PUBLISH_PYPI=true` only after confirming the package name is available. CI supplies unique versions automatically; published versions cannot be overwritten. CI artifacts are not public package releases.
 
 Hosted-runner regression checks compare stock-normalized runtime across 3 interleaved baseline/candidate pairs against the previous released main ancestor (falling back to the previous main commit before the first release) on the same runner, with explicit tolerances for noise; correctness and native-hit assertions remain mandatory. Review uploaded baseline/candidate JSON for failures. The historical ledger is not overwritten.
-
-## Interpreter portability
-
-Full Tier 1, Tier 2, and Tier 3 support spans ordinary GIL-enabled **CPython 3.11–3.15** across Linux (`manylinux_2_28` & `musllinux_1_2`), macOS, and Windows (`AMD64` & `ARM64`). `_epona_core` is audited against `Py_LIMITED_API 0x030B0000` (`abi3audit`: 0 violations), `_epona_hook` isolates interpreter-version internals behind `native/py_frame_adapter.h`, and Tier 3 lowers bytecode via the target interpreter's own `dis` metadata in `src/epona/tier3/bytecode_frontend.py`. See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) and [docs/PORTABILITY_PLAN.md](docs/PORTABILITY_PLAN.md) for the complete compatibility matrix, 5-version benchmark results, and remaining research targets (free-threaded CPython and subinterpreters).
 
 ## Development status
 

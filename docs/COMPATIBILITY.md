@@ -2,7 +2,7 @@
 
 ## Runtime & Platform Compatibility
 
-All listed combinations target **ordinary GIL-enabled CPython** (`cp311`–`cp315`) and are qualified by full native builds, installed-wheel compiler-free smoke tests (`tests/wheel_smoke.py`), and native-hit verification.
+All listed wheel combinations target **ordinary GIL-enabled CPython** (`cp311`–`cp315`) and are qualified by native builds, installed-wheel compiler-free smoke tests (`tests/wheel_smoke.py`), and structural native-hit verification. Full JIT suites are separate from per-wheel smoke qualification; see the [portability campaign](PORTABILITY_PLAN.md) for tested interpreter/platform configurations. The JIT column below describes runtime capability, not a claim that every wheel ran a full JIT suite.
 
 | Component | CPython 3.11 | CPython 3.12 | CPython 3.13 | CPython 3.14 | CPython 3.15 | Zig Compiler Needed at Runtime? |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -16,10 +16,10 @@ All listed combinations target **ordinary GIL-enabled CPython** (`cp311`–`cp31
 
 | OS / Libc | Architecture | CPython Versions (GIL-enabled) | Wheel Tag Family | Tier 1/2 + Tier 3 Hook | Tier 3 Zig JIT |
 | --- | --- | --- | --- | :---: | :---: |
-| Linux (glibc) | `x86_64`, `aarch64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `manylinux_2_28` | Verified | Verified (`ziglang==0.14.1`) |
-| Linux (musl) | `x86_64`, `aarch64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `musllinux_1_2` | Verified | Verified (`ziglang==0.14.1`) |
-| macOS | `x86_64` (Intel), `arm64` (Apple Silicon) | 3.11, 3.12, 3.13, 3.14, 3.15 | `macosx` | Verified | Verified (`ziglang==0.14.1`) |
-| Windows | `AMD64`, `ARM64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `win_amd64`, `win_arm64` | Verified | Verified (libc-free `-windows-gnu` DLL + runtime `GetProcAddress`, no MSVC required at runtime) |
+| Linux (glibc) | `x86_64`, `aarch64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `manylinux_2_28` | Verified | Supported (`ziglang==0.14.1`) |
+| Linux (musl) | `x86_64`, `aarch64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `musllinux_1_2` | Verified | Supported (`ziglang==0.14.1`) |
+| macOS | `x86_64` (Intel), `arm64` (Apple Silicon) | 3.11, 3.12, 3.13, 3.14, 3.15 | `macosx` | Verified | Supported (`ziglang==0.14.1`) |
+| Windows | `AMD64`, `ARM64` | 3.11, 3.12, 3.13, 3.14, 3.15 | `win_amd64`, `win_arm64` | Verified | Supported (libc-free DLL; full suite verified on Windows x64 CPython 3.12 and 3.14) |
 
 ### Explicitly Unsupported Targets
 
