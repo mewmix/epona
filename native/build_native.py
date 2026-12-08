@@ -122,6 +122,7 @@ def _build_windows(
             "-O3",
             include,
             f"-L{abi3_lib.parent}",
+            "-Wl,/FORCE:MULTIPLE",
             str(NATIVE_DIR / "module_core.c"),
             str(core_obj),
             str(abi3_lib),

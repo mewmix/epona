@@ -120,8 +120,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Build native extensions and run full pytest suite (including Tier 3 Zig JIT)
-        shell: pwsh
+        shell: bash
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]" haversine utm
           python native/build_native.py
@@ -155,9 +156,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Stamp release version into wheel source
+        shell: bash
         env:
           EXPECTED_VERSION: ${{ needs.metadata.outputs.version }}
         run: |
+          set -euo pipefail
           python ci/release_version.py --run-number "$GITHUB_RUN_NUMBER" --write --expect "$EXPECTED_VERSION"
       - uses: pypa/cibuildwheel@v4.3.5
         env:
