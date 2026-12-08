@@ -1,46 +1,59 @@
-# epona — Generalized Transparent Zig Accelerator for CPython
+# Epona
 
-`epona` is a generalized, transparent native acceleration runtime for CPython powered by Zig. Existing Python applications and third-party packages benefit from native Zig execution **without source modifications, decorators, manual type annotations, or replacing the CPython interpreter**.
+**Native speed. Unmodified Python.**
 
-Built on the architectural research and empirical findings of [`ape-zig-research`](https://github.com/mewmix/ape-zig-research), `epona` generalizes runtime schema specialization, provenance tracking, lazy deferred materialization, and guarded fallback into a three-tier hybrid runtime featuring automatic profile-guided hot-path compilation via CPython's PEP 523 evaluation-frame hook.
+Epona is a transparent native acceleration runtime for CPython powered by Zig. Change your launch command, not your application.
 
-## Key Features
+```bash
+uv run epona app.py
+```
 
-- **Three Complementary Execution Tiers**:
-  - **Tier 1 (Native Kernel Substitution & Composition)**: Generalized registry with package/version compatibility guards (`packaging`), import-time interception (`sys.meta_path`), zero-copy Python buffer protocol (`Py_buffer`), GIL-free `std.Thread.Pool` batch kernels, and native kernel composition.
-  - **Tier 2 (Generalized Runtime Schema Specialization)**: Flat-arena recursive `SchemaNode[]` descriptor engine (`_epona_core.abi3.so`) supporting `int` (with arbitrary-precision fallback), `float`, `bool`, `str` (with O(1) `VerifiedStr` provenance), `bytes`, `None`, `list`, `tuple`, `dict`, `Optional`, `Union`, `TypedDict`, `@dataclass`, Pydantic v2 models, transparent `jsonschema` acceleration, generalized **binary protocol layouts (`BinaryLayout` + `LazyRecord`)**, and fused zero-allocation `filter_sum` / `batch_sum_field` aggregations.
-  - **Tier 3 (Automatic Hot-Path Compilation)**: CPython 3.12 PEP 523 `_PyInterpreterState_SetEvalFrameFunc` hook with `PyUnstable_Code_GetExtra`, fine-grained `PyDict_Watch` / `PyType_Watch` / closure-cell guards, CPython bytecode → Typed SSA/CFG IR lifter (no source files needed), comprehension-to-scalar fusion (`sum([expr for x in xs if pred])` eliminating intermediate lists), verified structural precompiled kernel matching, representation-aware PICs, per-namespace dependency epochs, compact cold-code metadata, and cost-based compilation admission, header-free Zig 0.14 codegen, content-addressed LRU `.so` disk cache, and Polymorphic Inline Caching (PIC).
-- **Mandatory Semantic Correctness**: Explicit guards for exact types (`bool` vs `int`), `i64` overflow (clean deopt to Python arbitrary-precision `int`), Python floor division/modulo, divide-by-zero, negative & out-of-bounds indexing, recursion depth (`RecursionError`), global/builtin/closure mutations, and zero re-execution after externally observable side effects.
+Epona automatically recognizes eligible hot computations, selects precompiled native kernels or compiles profitable specializations, and falls back to CPython where necessary. No decorators, type annotations, mandatory optimization flags, or replacement interpreter.
+
+Built on [ape-zig-research](https://github.com/mewmix/ape-zig-research).
 
 ## Quickstart
 
+Build from source with CPython 3.12 and Zig 0.14.1 on Linux (the reference development configuration):
+
 ```bash
+git clone https://github.com/mewmix/epona.git
+cd epona
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python ziglang==0.14.1
 .venv/bin/python native/build_native.py
 uv pip install --python .venv/bin/python -e .
 ```
 
-### CLI Usage (Zero Application Modifications)
+Run an existing script or Python module in the environment where Epona and the application's dependencies are installed:
 
 ```bash
-# Run an unmodified Python script with automatic hybrid acceleration
-uv run epona run app.py
-uv run epona --auto app.py
-uv run epona run --stats app.py
-
-# Profile hot call sites and observed argument types
-uv run epona profile app.py
-
-# Analyze which functions are eligible for Tier 3 specialization (and why others are not)
-uv run epona analyze app.py
-
-# Differential parity verification: stock CPython vs epona
-uv run epona verify app.py
-
-# Module execution
-uv run python -m epona -m some_package
+uv run epona app.py
+uv run epona -m ape compile
 ```
+
+Optional diagnostics:
+
+```bash
+uv run epona run --stats app.py
+uv run epona profile app.py
+uv run epona analyze app.py
+uv run epona verify app.py
+```
+
+The `verify` command executes the workload twice (stock CPython and Epona); use it only with workloads safe to repeat. It compares stdout and exit status, not all observable behavior.
+
+Direct script and module execution are already implemented. Inline code (`-c`) and transparent installed console-entry-point execution are planned frontend improvements, not current capabilities. No PyPI release is assumed by these instructions.
+
+## Architecture
+
+| Tier | Execution strategy |
+| --- | --- |
+| 1 — Native kernels | Package/version-guarded substitution, SIMD kernels, buffer operations and native composition. |
+| 2 — Runtime schemas | Native descriptor arenas, JSON Schema and Pydantic adapters, binary layouts, lazy records and fused aggregation. |
+| 3 — Automatic specialization | CPython 3.12 PEP 523 eval-frame hook, typed bytecode IR/CFG, structural precompiled-kernel matching, guarded Zig compilation and persistent native artifact caching. |
+
+Tier 3 combines compact cold metadata, representation-aware polymorphic inline caches, per-namespace dependency epochs, bounded leaf inlining, sequence streaming and profitability-based compilation admission. Exact-type guards, checked arithmetic, dependency validation, and conservative fallback preserve CPython as semantic authority.
 
 ### Programmatic Activation
 
