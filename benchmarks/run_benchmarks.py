@@ -18,7 +18,10 @@ import ctypes.util
 import json
 import math
 import random
-import resource
+try:
+    import resource
+except ImportError:
+    resource = None  # type: ignore[assignment]
 import statistics
 import struct
 import subprocess
@@ -69,6 +72,8 @@ def _native_heap_bytes() -> int | None:
 
 
 def _peak_rss_kib() -> int:
+    if resource is None:
+        return 0
     return int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 

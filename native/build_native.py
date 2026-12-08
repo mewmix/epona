@@ -28,36 +28,173 @@ def find_zig() -> str:
     zig = os.environ.get("ZIG") or shutil.which("zig")
     if zig:
         return zig
+    exe_name = "zig.exe" if sys.platform == "win32" else "zig"
     spec = importlib.util.find_spec("ziglang")
     if spec and spec.origin:
-        candidate = Path(spec.origin).with_name("zig")
+        candidate = Path(spec.origin).with_name(exe_name)
         if candidate.exists():
             return str(candidate)
     # Also check sibling venv python if running from another interpreter
-    venv_zig = ROOT / ".venv" / "lib"
-    if venv_zig.exists():
-        for p in venv_zig.rglob("ziglang/zig"):
+    venv_root = ROOT / ".venv"
+    if venv_root.exists():
+        for p in venv_root.rglob(f"ziglang/{exe_name}"):
             return str(p)
     raise RuntimeError(
         "Zig compiler not found. Install `ziglang==0.14.1` or set ZIG=/path/to/zig."
     )
 
 
+def _atomic_publish(src: Path, dst: Path) -> None:
+    stage = dst.with_name(f".{dst.name}.tmp.{os.getpid()}")
+    shutil.copy2(src, stage)
+    os.replace(stage, dst)
+
+
+def _find_windows_python_libs() -> tuple[Path, Path]:
+    py_major, py_minor = sys.version_info[:2]
+    candidates = [
+        Path(sys.base_prefix) / "libs",
+        Path(sys.prefix) / "libs",
+    ]
+    if libdir := sysconfig.get_config_var("LIBDIR"):
+        candidates.append(Path(libdir))
+    ver_name = f"python{py_major}{py_minor}.lib"
+    ver_lib: Path | None = None
+    abi3_lib: Path | None = None
+    for d in candidates:
+        if (d / ver_name).is_file() and ver_lib is None:
+            ver_lib = d / ver_name
+        if (d / "python3.lib").is_file() and abi3_lib is None:
+            abi3_lib = d / "python3.lib"
+    if ver_lib is None:
+        raise RuntimeError(
+            f"Could not find {ver_name} in {[str(c) for c in candidates]}. "
+            "Install standard CPython with development libraries."
+        )
+    return (abi3_lib or ver_lib), ver_lib
+
+
+def _build_windows(
+    *,
+    zig: str,
+    build_dir: Path,
+    output_dir: Path,
+    env: dict[str, str],
+    include_dir: str,
+    build_hook: bool,
+) -> list[Path]:
+    plat = sysconfig.get_platform().lower()
+    win_arch = "aarch64" if "arm64" in plat else "x86_64"
+    zig_target = f"{win_arch}-windows-msvc"
+    abi3_lib, ver_lib = _find_windows_python_libs()
+    include = "-I" + include_dir
+    built: list[Path] = []
+
+    # 1. Compile Zig core object (abi3-compatible, MSVC COFF ABI)
+    core_obj = build_dir / "epona_core.obj"
+    subprocess.run(
+        [
+            zig,
+            "build-obj",
+            str(NATIVE_DIR / "core_entry.zig"),
+            "-O",
+            "ReleaseFast",
+            "-mcpu=baseline",
+            "-target",
+            zig_target,
+            "-lc",
+            include,
+            f"-femit-bin={core_obj}",
+        ],
+        cwd=build_dir,
+        env=env,
+        check=True,
+    )
+
+    core_pyd_tmp = build_dir / "_epona_core.pyd"
+    subprocess.run(
+        [
+            zig,
+            "cc",
+            "-target",
+            zig_target,
+            "-shared",
+            "-O3",
+            include,
+            f"-L{abi3_lib.parent}",
+            str(NATIVE_DIR / "module_core.c"),
+            str(core_obj),
+            str(abi3_lib),
+            "-o",
+            str(core_pyd_tmp),
+        ],
+        cwd=build_dir,
+        env=env,
+        check=True,
+    )
+    core_dst = output_dir / "_epona_core.pyd"
+    _atomic_publish(core_pyd_tmp, core_dst)
+    built.append(core_dst)
+    print(f"Built {core_dst}")
+
+    # 2. CPython 3.11-3.15 GIL-enabled PEP 523 eval-frame hook + watchers extension
+    is_free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
+    if build_hook and (3, 11) <= sys.version_info[:2] < (3, 16) and not is_free_threaded:
+        ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".pyd"
+        hook_pyd_tmp = build_dir / f"_epona_hook{ext_suffix}"
+        subprocess.run(
+            [
+                zig,
+                "cc",
+                "-target",
+                zig_target,
+                "-shared",
+                "-O3",
+                include,
+                f"-L{ver_lib.parent}",
+                str(NATIVE_DIR / "eval_hook.c"),
+                str(ver_lib),
+                "-o",
+                str(hook_pyd_tmp),
+            ],
+            cwd=build_dir,
+            env=env,
+            check=True,
+        )
+        hook_dst = output_dir / f"_epona_hook{ext_suffix}"
+        _atomic_publish(hook_pyd_tmp, hook_dst)
+        built.append(hook_dst)
+        print(f"Built {hook_dst}")
+
+    return built
+
+
 def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Path]:
     if sys.version_info < (3, 11) or sys.implementation.name != "cpython":
         raise RuntimeError("epona native extensions require CPython 3.11+.")
 
-    if sys.platform not in ('linux', 'darwin'):
-        raise RuntimeError('Native build currently supports Linux and macOS only.')
+    if sys.platform not in ("linux", "darwin", "win32"):
+        raise RuntimeError(f"Unsupported platform for native build: {sys.platform}")
     zig = find_zig()
     build_dir = ROOT / "build" / "native"
     build_dir.mkdir(parents=True, exist_ok=True)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    include = "-I" + sysconfig.get_path("include")
+    include_dir = sysconfig.get_path("include")
     env = dict(os.environ)
     env.setdefault("ZIG_GLOBAL_CACHE_DIR", str(build_dir / "zig-cache"))
 
+    if sys.platform == "win32":
+        return _build_windows(
+            zig=zig,
+            build_dir=build_dir,
+            output_dir=output_dir,
+            env=env,
+            include_dir=include_dir,
+            build_hook=build_hook,
+        )
+
+    include = "-I" + include_dir
     target: list[str] = []
     if sys.platform == "darwin":
         if not env.get("SDKROOT"):
@@ -109,9 +246,7 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
         check=True,
     )
     core_dst = output_dir / "_epona_core.abi3.so"
-    core_stage = output_dir / f"._epona_core.abi3.so.tmp.{os.getpid()}"
-    shutil.copy2(core_so_tmp, core_stage)
-    os.replace(core_stage, core_dst)
+    _atomic_publish(core_so_tmp, core_dst)
     built.append(core_dst)
     print(f"Built {core_dst}")
 
@@ -136,9 +271,7 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
             check=True,
         )
         hook_dst = output_dir / f"_epona_hook{ext_suffix}"
-        hook_stage = output_dir / f"._epona_hook{ext_suffix}.tmp.{os.getpid()}"
-        shutil.copy2(hook_so_tmp, hook_stage)
-        os.replace(hook_stage, hook_dst)
+        _atomic_publish(hook_so_tmp, hook_dst)
         built.append(hook_dst)
         print(f"Built {hook_dst}")
 

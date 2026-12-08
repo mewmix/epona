@@ -205,3 +205,29 @@ def test_gil_disabled_check_is_explicit():
         assert not HOOK_AVAILABLE
     elif sys.implementation.name == "cpython" and (3, 11) <= sys.version_info[:2] < (3, 16) and CORE_AVAILABLE:
         assert HOOK_AVAILABLE
+
+
+def test_windows_zig_codegen_uses_runtime_dll_resolution():
+    """Windows Tier 3 Zig codegen resolves CPython symbols dynamically from python3XX.dll without .lib deps."""
+    from epona.tier3.codegen import generate_zig_source
+    from epona.tier3.optimizer import optimize_ir
+
+    def scale_sum(xs, k):
+        total = 0.0
+        for x in xs:
+            total += x * float(k)
+        return total
+
+    ir = optimize_ir(lift_code_to_ir(scale_sum.__code__, (TypeKind.LIST_F64, TypeKind.I64), scale_sum.__globals__))
+    win_src = generate_zig_source(ir, target_platform="win32")
+    posix_src = generate_zig_source(ir, target_platform="linux")
+
+    expected_dll = f"python{sys.version_info[0]}{sys.version_info[1]}.dll"
+    assert expected_dll in win_src
+    assert 'extern "kernel32" fn GetModuleHandleA' in win_src
+    assert 'extern "kernel32" fn GetProcAddress' in win_src
+    assert "if (!_win.ready)" in win_src
+    assert "extern var PyLong_Type" not in win_src
+
+    assert "extern var PyLong_Type" in posix_src
+    assert "GetModuleHandleA" not in posix_src

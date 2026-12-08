@@ -132,10 +132,14 @@ class ZigNativeCompiler:
             self._zig_global_cache.mkdir(parents=True, exist_ok=True)
             self._dirs_ready = True
 
+    @staticmethod
+    def _abi_tag() -> str:
+        return str(sysconfig.get_config_var("SOABI") or sysconfig.get_config_var("EXT_SUFFIX") or "")
+
     def _cache_key(self, zig_source: str) -> str:
         h = hashlib.sha256()
         h.update(zig_source.encode("utf-8"))
-        soabi = sysconfig.get_config_var("SOABI") or ""
+        soabi = self._abi_tag()
         h.update(
             f"|py={sys.version_info[:2]}|soabi={soabi}|bf={BYTECODE_FRONTEND_FINGERPRINT}"
             f"|zig={self._get_zig_version()}|arch={platform.machine()}|{sys.platform}".encode()
@@ -167,7 +171,7 @@ class ZigNativeCompiler:
                     code.co_code, code.co_consts, code.co_names,
                     code.co_varnames, code.co_flags, code.co_argcount, code.co_kwonlyargcount,
                     code.co_exceptiontable, arg_types, bindings,
-                    sys.implementation.cache_tag, sysconfig.get_config_var("SOABI"),
+                    sys.implementation.cache_tag, self._abi_tag(),
                     sys.version_info[:3], platform.machine(), sys.platform,
                     "zig-0.14.1-ReleaseFast-baseline", self.config.enable_gil_release,
                     self.config.gil_release_min_work)
@@ -182,7 +186,7 @@ class ZigNativeCompiler:
         return {
             "schema_version": 3,
             "frontend": BYTECODE_FRONTEND_FINGERPRINT,
-            "abi": f"{sys.implementation.cache_tag}:{sysconfig.get_config_var('SOABI')}:{sys.version_info[:3]}",
+            "abi": f"{sys.implementation.cache_tag}:{self._abi_tag()}:{sys.version_info[:3]}",
             "target": f"{platform.machine()}:{sys.platform}:zig-0.14.1-ReleaseFast-baseline",
             "enable_gil_release": bool(self.config.enable_gil_release),
             "gil_release_min_work": int(self.config.gil_release_min_work),
@@ -324,13 +328,18 @@ class ZigNativeCompiler:
                 "-dynamic",
                 "-O",
                 "ReleaseFast",
-                "-fPIC",
                 "-mcpu=baseline",
                 "-lc",
                 f"-femit-bin={out_tmp}",
             ]
-            if sys.platform == "darwin":
-                cmd.extend(["-undefined", "dynamic_lookup"])
+            if sys.platform == "win32":
+                plat = sysconfig.get_platform().lower()
+                win_arch = "aarch64" if "arm64" in plat else "x86_64"
+                cmd.extend(["-target", f"{win_arch}-windows-gnu"])
+            else:
+                cmd.append("-fPIC")
+                if sys.platform == "darwin":
+                    cmd.extend(["-undefined", "dynamic_lookup"])
 
             env = dict(os.environ)
             env["ZIG_GLOBAL_CACHE_DIR"] = str(self._zig_global_cache)
@@ -349,10 +358,19 @@ class ZigNativeCompiler:
                     f"Zig compilation failed (rc={proc.returncode}):\n{proc.stderr}\n--- SOURCE ---\n{zig_source[:2000]}"
                 )
 
-            # Atomic move into cache directory
+            # Atomic move into cache directory (on Windows, skip overwrite if identical content-addressed DLL is loaded)
             staged = self._cache_dir / f".tmp_{os.getpid()}_{key}{ext}"
             shutil.copy2(out_tmp, staged)
-            os.replace(staged, target_so)
+            try:
+                os.replace(staged, target_so)
+            except PermissionError:
+                if sys.platform == "win32" and target_so.exists():
+                    try:
+                        staged.unlink()
+                    except OSError:
+                        pass
+                else:
+                    raise
 
         self._compiled_count += 1
         self._enforce_cache_limit()

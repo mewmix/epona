@@ -106,6 +106,28 @@ jobs:
           path: ${{ runner.temp }}/measurements/
           if-no-files-found: warn
 
+  windows-verify:
+    name: Windows native + JIT suite / Python ${{ matrix.python }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build native extensions and run full pytest suite (including Tier 3 Zig JIT)
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" haversine utm
+          python native/build_native.py
+          python -c "from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE; print('WIN:', CORE_AVAILABLE, HOOK_AVAILABLE); assert CORE_AVAILABLE and HOOK_AVAILABLE"
+          python -m pytest -v
+
   wheels:
     needs: metadata
     name: Wheel / ${{ matrix.os }} / ${{ matrix.arch }}
@@ -123,6 +145,10 @@ jobs:
             arch: x86_64
           - os: macos-15
             arch: arm64
+          - os: windows-2025
+            arch: AMD64
+          - os: windows-11-arm
+            arch: ARM64
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -133,13 +159,15 @@ jobs:
           EXPECTED_VERSION: ${{ needs.metadata.outputs.version }}
         run: |
           python ci/release_version.py --run-number "$GITHUB_RUN_NUMBER" --write --expect "$EXPECTED_VERSION"
-      - uses: pypa/cibuildwheel@v3.1.2
+      - uses: pypa/cibuildwheel@v4.3.5
         env:
-          CIBW_BUILD: cp312-*
-          CIBW_SKIP: '*-musllinux_*'
+          CIBW_BUILD: 'cp311-* cp312-* cp313-* cp314-* cp315-*'
+          CIBW_SKIP: 'cp3*t-*'
           CIBW_ARCHS: ${{ matrix.arch }}
           CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
           CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
+          CIBW_MUSLLINUX_X86_64_IMAGE: musllinux_1_2
+          CIBW_MUSLLINUX_AARCH64_IMAGE: musllinux_1_2
           CIBW_TEST_REQUIRES: pytest
           CIBW_TEST_COMMAND: 'python {project}/tests/wheel_smoke.py && python -m pytest -q {project}/tests/test_tier3_compiler.py -k structural_precompiled_kernel_families_compiler_free'
       - uses: actions/upload-artifact@v4
@@ -151,7 +179,7 @@ jobs:
   github-release:
     name: Publish main wheels to GitHub Releases
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: [metadata, regression, wheels]
+    needs: [metadata, regression, windows-verify, wheels]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -167,18 +195,24 @@ jobs:
         run: |
           python - <<'PY'
           import email, os, pathlib, zipfile
+          from collections import defaultdict
           from urllib.parse import quote
           version = os.environ["RELEASE_VERSION"]
           repo = os.environ["GITHUB_REPOSITORY"]
           sha = os.environ["GITHUB_SHA"]
           wheels = sorted(pathlib.Path("dist").glob("*.whl"))
-          if len(wheels) != 4:
-              raise SystemExit(f"Expected four platform wheels, got {len(wheels)}")
-          targets = set()
-          lines = [f"Validated main commit: `{sha}`", f"Package version: `{version}`",
-                   "", "## Install without Zig", "",
-                   "Choose your platform's command below. Run it in the application project (CPython 3.12).",
-                   "Zig is optional for new JIT specializations, not precompiled kernels.", ""]
+          expected_abis = {"cp311", "cp312", "cp313", "cp314", "cp315"}
+          expected_platforms = {
+              "Linux x86-64 (manylinux)",
+              "Linux ARM64 (manylinux)",
+              "Linux x86-64 (musllinux)",
+              "Linux ARM64 (musllinux)",
+              "macOS Intel",
+              "macOS Apple Silicon",
+              "Windows x64",
+              "Windows ARM64",
+          }
+          by_platform = defaultdict(dict)
           for wheel in wheels:
               with zipfile.ZipFile(wheel) as archive:
                   meta = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
@@ -188,28 +222,66 @@ jobs:
               if m["Name"].lower() != "epona" or m["Version"] != version:
                   raise SystemExit(f"Version mismatch: {wheel}")
               parts = wheel.stem.split("-")
-              if parts[-3:-1] != ["cp312", "cp312"]:
+              py_tag, abi_tag, platform = parts[-3], parts[-2], parts[-1]
+              if py_tag != abi_tag or py_tag not in expected_abis:
                   raise SystemExit(f"Unexpected interpreter/ABI: {wheel}")
-              platform = parts[-1]
               if "manylinux" in platform and platform.endswith("x86_64"):
-                  label = "Linux x86-64"
+                  label = "Linux x86-64 (manylinux)"
               elif "manylinux" in platform and platform.endswith("aarch64"):
-                  label = "Linux ARM64"
+                  label = "Linux ARM64 (manylinux)"
+              elif "musllinux" in platform and platform.endswith("x86_64"):
+                  label = "Linux x86-64 (musllinux)"
+              elif "musllinux" in platform and platform.endswith("aarch64"):
+                  label = "Linux ARM64 (musllinux)"
               elif platform.startswith("macosx") and platform.endswith("x86_64"):
                   label = "macOS Intel"
               elif platform.startswith("macosx") and platform.endswith("arm64"):
                   label = "macOS Apple Silicon"
+              elif platform == "win_amd64":
+                  label = "Windows x64"
+              elif platform == "win_arm64":
+                  label = "Windows ARM64"
               else:
                   raise SystemExit(f"Unexpected platform: {platform}")
-              if label in targets:
-                  raise SystemExit(f"Duplicate target: {label}")
-              targets.add(label)
-              url = f"https://github.com/{repo}/releases/download/v{version}/{quote(wheel.name)}"
-              lines.extend([f"### {label}", "", "```bash",
-                            f'uv run --python 3.12 --with "{url}" epona app.py',
-                            "```", ""])
-          lines.extend(["For persistent installation, use `uv add <wheel URL>` in a compatible project, then `uv run epona app.py`.",
-                        "", "These are development builds; all four wheel smoke tests and the regression gate passed."])
+              if py_tag in by_platform[label]:
+                  raise SystemExit(f"Duplicate wheel for {label} {py_tag}")
+              by_platform[label][py_tag] = wheel.name
+
+          missing = []
+          for label in sorted(expected_platforms):
+              for abi in sorted(expected_abis):
+                  if abi not in by_platform[label]:
+                      missing.append(f"{label}/{abi}")
+          if missing:
+              raise SystemExit(f"Missing expected wheels: {', '.join(missing)}")
+
+          lines = [
+              f"Validated main commit: `{sha}`",
+              f"Package version: `{version}`",
+              f"Qualified wheels: `{len(wheels)}` (GIL-enabled CPython 3.11–3.15 across Linux manylinux/musllinux, macOS, and Windows x64/ARM64)",
+              "",
+              "## Install without Zig",
+              "",
+              "Replace `--python 3.12` and `cp312` with your target CPython version (`3.11`–`3.15`).",
+              "Zig is optional for new JIT specializations, not precompiled kernels.",
+              "",
+          ]
+          for label in sorted(expected_platforms):
+              wname = by_platform[label]["cp312"]
+              url = f"https://github.com/{repo}/releases/download/v{version}/{quote(wname)}"
+              lines.extend([
+                  f"### {label}",
+                  "",
+                  "```bash",
+                  f'uv run --python 3.12 --with "{url}" epona app.py',
+                  "```",
+                  "",
+              ])
+          lines.extend([
+              "For persistent installation, use `uv add <wheel URL>` in a compatible project, then `uv run epona app.py`.",
+              "",
+              "Free-threaded CPython (`3.13t`/`3.14t`/`3.15t`) is intentionally excluded until proven thread-safe.",
+          ])
           pathlib.Path("release-notes.md").write_text("\n".join(lines), encoding="utf-8")
           PY
       - name: Publish versioned main prerelease

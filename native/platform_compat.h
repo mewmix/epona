@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #if defined(_MSC_VER)
 #  define EPONA_NOINLINE __declspec(noinline)
@@ -73,7 +74,7 @@ static inline void *epona_dlsym(void *handle, const char *sym, char *errbuf, siz
         snprintf(errbuf, errbuf_sz, "GetProcAddress failed (err=%lu)", (unsigned long)GetLastError());
         return NULL;
     }
-    return (void *)proc;
+    return (void *)(uintptr_t)proc;
 }
 
 static inline void epona_dlclose(void *handle) {
