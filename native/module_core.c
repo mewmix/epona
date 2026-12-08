@@ -133,6 +133,10 @@ PyObject *za_inc_ref(PyObject *o) {
     return o;
 }
 
+PyObject *za_set_value_error(const char *msg) { PyErr_SetString(PyExc_ValueError, msg); return NULL; }
+PyObject *za_set_type_error(const char *msg) { PyErr_SetString(PyExc_TypeError, msg); return NULL; }
+PyObject *za_set_memory_error(const char *msg) { PyErr_SetString(PyExc_MemoryError, msg); return NULL; }
+
 int za_is_long_exact(PyObject *o) { return PyLong_CheckExact(o); }
 int za_is_bool(PyObject *o) { return PyBool_Check(o); }
 int za_is_float_exact(PyObject *o) { return PyFloat_CheckExact(o); }

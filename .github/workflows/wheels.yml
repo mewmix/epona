@@ -124,7 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]" haversine utm
+          python -m pip install setuptools -e ".[dev]" haversine utm
           python native/build_native.py
           python -c "from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE; print('WIN:', CORE_AVAILABLE, HOOK_AVAILABLE); assert CORE_AVAILABLE and HOOK_AVAILABLE"
           python -m pytest -v
