@@ -82,14 +82,23 @@ jobs:
       - name: Compare full benchmark suite on the same runner
         run: |
           set -euo pipefail
-          for variant in baseline candidate; do
-            src="$GITHUB_WORKSPACE"
-            if [[ "$variant" == baseline ]]; then src="$RUNNER_TEMP/baseline"; fi
-            py="$RUNNER_TEMP/$variant-venv/bin/python"
-            EPONA_CACHE_DIR="$RUNNER_TEMP/cache-$variant" "$py" "$src/benchmarks/run_benchmarks.py"
-            cp "$src/benchmarks/results_latest.json" "$RUNNER_TEMP/measurements/$variant.json"
+          for pair in 0 1 2; do
+            if (( pair % 2 == 0 )); then
+              order=(baseline candidate)
+            else
+              order=(candidate baseline)
+            fi
+            for variant in "${order[@]}"; do
+              src="$GITHUB_WORKSPACE"
+              if [[ "$variant" == baseline ]]; then src="$RUNNER_TEMP/baseline"; fi
+              py="$RUNNER_TEMP/$variant-venv/bin/python"
+              EPONA_CACHE_DIR="$RUNNER_TEMP/cache-$variant-$pair" "$py" "$src/benchmarks/run_benchmarks.py"
+              cp "$src/benchmarks/results_latest.json" "$RUNNER_TEMP/measurements/${variant}_${pair}.json"
+            done
           done
-          python benchmarks/regression_gate.py "$RUNNER_TEMP/measurements/baseline.json" "$RUNNER_TEMP/measurements/candidate.json"
+          python benchmarks/regression_gate.py \
+            --baseline "$RUNNER_TEMP/measurements/baseline_0.json" "$RUNNER_TEMP/measurements/baseline_1.json" "$RUNNER_TEMP/measurements/baseline_2.json" \
+            --candidate "$RUNNER_TEMP/measurements/candidate_0.json" "$RUNNER_TEMP/measurements/candidate_1.json" "$RUNNER_TEMP/measurements/candidate_2.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

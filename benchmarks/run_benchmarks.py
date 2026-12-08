@@ -411,6 +411,9 @@ def run_all() -> dict[str, Any]:
         *,
         parity_check: Callable[[Any, Any], bool] | None = None,
     ) -> None:
+        # Warm up lazy runtime state (e.g. persistent native thread pools) before timed rounds.
+        stock_fn()
+        accel_fn()
         w_s, c_s, r_s, s_samples = _median_bench(stock_fn)
         w_a, c_a, r_a, a_samples = _median_bench(accel_fn)
         if parity_check is not None:
