@@ -1,0 +1,105 @@
+# zigaccel Optimization Ledger (`perf/empirical-pass`)
+
+All measurements in this ledger are strictly empirical, reproducible, and verified against CPython 3.12 semantics.
+Unavailable hardware counters or environment constraints are documented explicitly rather than fabricated.
+
+## Measurement Environment (Campaign Host)
+
+- **Branch**: `perf/empirical-pass`
+- **Starting HEAD**: `1105e047cd340fecf946e3a92371ff99d6b074c9` (descendant of reviewed checkpoint `067b34a229e1ebca3b848a936d85630d24829a71`)
+- **OS / Kernel**: `Linux-6.18.65-x86_64-with-glibc2.39` (Ubuntu 24.04 container on KVM)
+- **CPU / ISA**: `Intel(R) Xeon(R) CPU @ 2.30GHz`, 2 vCPUs (`affinity=[0, 1]`), L1d 32 KiB, L1i 32 KiB, L2 256 KiB, L3 45 MiB; flags include `sse4_1`, `sse4_2`, `avx`, `avx2`, `fma`, `bmi1`, `bmi2`, `popcnt`
+- **Interpreter**: CPython `3.12.16` (built with GCC `13.3.0`)
+- **Compilers / Build Flags**:
+  - `ziglang==0.14.1` (`-O ReleaseFast -fPIC`; Tier 3 JIT `-mcpu=baseline`)
+  - `gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0` (`-O3 -fPIC -shared`)
+  - ASan/UBSan (`gcc -fsanitize=address,undefined`): **available**
+  - `objdump`: **available** (`/usr/bin/objdump`)
+  - `libc.mallinfo2()` & `resource.getrusage(RUSAGE_SELF).ru_maxrss`: **available**
+- **Key Dependency Versions**: `pytest==9.2.0`, `hypothesis==6.170.33`, `pydantic==2.14.4`, `pydantic-core==2.50.5`, `jsonschema==4.26.0`, `haversine==2.9.0`, `utm==0.9.0`, `numpy==2.5.5`, `numba==0.68.1`, `cython==3.3.2`, `packaging==26.4`
+- **Unavailable Counters / Constraints**:
+  - `perf` (`perf stat` / `perf record`) is not installed in the container; hardware PMU counters (cycles, IPC, branch misses, L1/LLC misses) are unavailable. Static instruction counts and machine code inspection are measured via `objdump -d`.
+  - `/usr/bin/time` is not installed; RSS and CPU time are measured via `resource.getrusage(RUSAGE_SELF)` and `time.process_time()`.
+  - `pyperformance` is not installed in `.venv` (and isolated PyPI worker bootstrap is unavailable).
+  - Host has 2 vCPUs under KVM virtualization (dedicated 4–8 core multicore scaling cannot be demonstrated on this host; concurrency/correctness tests still run with 2–4 threads).
+
+---
+
+## Pass 0 — Baseline Reproduction & Measurement Integrity
+
+- **Baseline Commit**: `1105e047cd340fecf946e3a92371ff99d6b074c9` (measurement updates committed in Pass 0 checkpoint)
+- **Hypothesis / Goal**: Reproduce all baseline tests and benchmarks at `1105e04`, eliminate documented measurement flaws (`benchmarks/empirical/README.md`), and establish a trustworthy before-state for every subsystem.
+- **Affected Subsystem**: `benchmarks/run_benchmarks.py`, `benchmarks/sequence.py`, `benchmarks/empirical_harness.py`, `benchmarks/empirical/OPTIMIZATION_LEDGER.md`
+- **Changes Made**:
+  1. Fixed inequivalent Pydantic comparisons in `benchmarks/run_benchmarks.py`: replaced `model_validate().model_dump()` vs dict-only validation with apples-to-apples `tier2_pydantic_batch_model_equiv_5k` (`TypeAdapter(list[EventModel])` vs `construct_objects=True`) and `tier2_pydantic_batch_dict_equiv_5k` (`TypeAdapter(list[EventDictTD])` vs `construct_objects=False`).
+  2. Asserted `native_hits > 0` on every workload expected to be natively accelerated; separated `collection_fused_comp_int_50k` (genuinely fused & native) from `rejected_float_builtin_sum_comp_50k` (intentionally rejected float builtin `sum`, tracked honestly with `hits=0`).
+  3. Added accurate Python + native memory telemetry (`tracemalloc` peak & positive live-block delta labeled accurately + `mallinfo2()` native heap delta + `ru_maxrss`), time-weighted native coverage (`measure_native_time=True` instrumentation pass), dispersion (`min`/`median`/`IQR`/`p95`), and randomized measurement order.
+  4. Expanded `benchmarks/sequence.py` to measure `early_exit_first`, `early_exit_middle`, `early_exit_last`, `early_exit_absent`, and `dense_full_scan_sum` against stock CPython with native-hit assertions.
+  5. Added `benchmarks/empirical_harness.py` measuring unsupported-frame overhead (`stock` vs `installed_disabled` vs `installed_active`), cold `CodeExtra` native heap footprint (`mallinfo2` over 500 cold functions), `za_eval_frame` static instruction count (`objdump`), and full compilation lifecycle separation (cold toolchain, warm toolchain/cold spec, warm attach in NEW compiler-free subprocess).
+- **Correctness Verification**:
+  - `.venv/bin/python -m pytest -v`: **37 passed** (0 failed)
+  - `.venv/bin/python -m ziglang test native/core_simd.zig`: **1/1 passed**
+
+### Pass 0 Raw Baseline Measurements
+
+#### 1. Startup (`benchmarks/startup.py`, 9 randomized fresh processes/mode)
+| Mode | Median Total (ms) | Peak RSS (KiB) |
+| --- | ---: | ---: |
+| `off` (`enable_tier1=2=3=False`) | 44.334 | 11,136 |
+| `1` (Tier 1 only) | 59.043 | 11,904 |
+| `2` (Tier 2 only) | 60.033 | 11,904 |
+| `3` (Tier 3 only) | 57.981 | 11,904 |
+| `123` (All tiers) | 65.759 | 12,032 |
+
+#### 2. Hook Overhead, Cold Metadata Footprint & Compilation Lifecycle (`benchmarks/empirical_harness.py`)
+| Metric | Baseline Value |
+| --- | ---: |
+| `za_eval_frame` static x86-64 instructions (`objdump -d`) | **890 insns** |
+| Cold metadata native heap (`500` cold code objects, `mallinfo2`) | **288,000 B (576.0 B / cold code object)** |
+| Unsupported `dict_op` (stock / installed-disabled / installed-active) | `222.50 ns` / `286.12 ns` (+63.62 ns) / `313.02 ns` (**+90.52 ns, 1.407×**) |
+| Unsupported `str_fmt` (stock / installed-disabled / installed-active) | `314.23 ns` / `377.14 ns` (+62.91 ns) / `411.03 ns` (**+96.80 ns, 1.308×**) |
+| Trivial monomorphic native dispatch (`noop_scalar`, stock -> zigaccel) | `107.1 ns` -> `169.0 ns` (**+61.9 ns/call**) |
+| Cold toolchain + cold specialization (`tri`) | **6,596.68 ms** |
+| Warm toolchain + cold specialization (`tri`, median of 3) | **212.75 ms** (IQR 1.58 ms) |
+| Warm artifact attach in NEW compiler-free process (`tri`, median of 7) | **2.431 ms** (IQR 0.206 ms) |
+| In-process warm attach (`benchmarks/warm_load.py`, median of 11) | **0.307 ms** (306.5 µs) |
+| Inlined helper loop (`benchmarks/regions.py`, `n=100k`) | stock `20.52 ms` -> active `0.212 ms` (**96.70×**), cold `6,851.7 ms` |
+
+#### 3. Sequence Traversal & Early-Exit vs Stock CPython (`benchmarks/sequence.py`, `N=100,000`)
+| Scenario | Stock Median | Active Median | Speedup | Native Hits |
+| --- | ---: | ---: | ---: | ---: |
+| `early_exit_first` (idx 0) | 128.94 ns | 112.70 ns | **1.14×** | 2,201 |
+| `early_exit_middle` (idx 50k) | 966.84 µs | 276.45 µs | **3.50×** | 111 |
+| `early_exit_last` (idx 99,999) | 1,980.81 µs | 568.86 µs | **3.48×** | 111 |
+| `early_exit_absent` (full scan) | 1,954.65 µs | 558.82 µs | **3.50×** | 111 |
+| `dense_full_scan_sum` (`sum_loop_i64`) | 4,624.99 µs | 732.29 µs | **6.32×** | 111 |
+
+#### 4. Full Suite (`benchmarks/run_benchmarks.py`, medians of 7 rounds, randomized order)
+| Workload | Stock (ms) | Zigaccel (ms) | Speedup | Native Hits / FB |
+| --- | ---: | ---: | ---: | ---: |
+| `bytes_fnv1a_51kb` | 10.891 | 0.079 | **137.54×** | 7 / 0 |
+| `clbg_leibniz_pi_200k` | 27.458 | 0.430 | **63.86×** | 7 / 0 |
+| `ascii_digit_sum_38kb` | 4.711 | 0.077 | **61.50×** | 7 / 0 |
+| `clbg_spectral_step_250` | 19.314 | 0.509 | **37.95×** | 7 / 0 |
+| `pkg_jsonschema_validate_1k` | 87.766 | 2.463 | **35.64×** | 7,000 / 0 |
+| `sieve_primes_100k` | 13.102 | 0.574 | **22.82×** | 7 / 0 |
+| `pyperf_fib_recursive_30` | 208.891 | 14.623 | **14.29×** | 7 / 0 |
+| `collection_fused_comp_int_50k` | 2.106 | 0.457 | **4.61×** | 7 / 0 |
+| `collection_dot_zip_50k` | 2.885 | 0.739 | **3.90×** | 7 / 0 |
+| `stdlib_colorsys_rgb_to_hsv_50k` | 75.107 | 27.065 | **2.78×** | 350,000 / 0 |
+| `pkg_haversine_20k` | 27.261 | 25.274 | **1.08×** | 279,986 / 0 |
+| `pkg_utm_from_latlon_5k` | 237.163 | 253.988 | **0.93×** | 35,000 / 0 |
+| `rejected_float_builtin_sum_comp_50k` | 3.016 | 2.690 | 1.12× *(rejected)* | 0 / 0 |
+| `tier2_binary_fused_sum_5k` | 1.101 | 0.216 | **5.10×** | — |
+| `tier2_binary_decode_dict_5k` | 6.538 | 4.536 | **1.44×** | — |
+| `tier1_simd_parallel_unhex_5k` | 1.030 | 0.788 | **1.31×** | — |
+| `tier2_record_filter_sum_5k` | 0.487 | 0.402 | **1.21×** | — |
+| `tier2_pydantic_batch_dict_equiv_5k` | 5.423 | 4.870 | **1.11×** | — |
+| `tier2_pydantic_batch_model_equiv_5k` | 18.042 | 18.902 | **0.95×** | — |
+
+- **Geometric Mean Speedup (12 transparent unmodified workloads)**: **12.30×**
+- **Geometric Mean Speedup (all 19 workloads)**: **5.60×**
+- **Instrumented Native Coverage**: call-count `99.99%`, **time-weighted `57.53%`**
+- **Memory (`fused_comprehension_int` 50k)**: stock `py_traced_peak = 219,680 B` -> accel `1,101 B` (**199.5× reduction**)
+- **Status**: **Accepted** (baseline measurement integrity established).
+- **Next Action**: Pass 1 — P0 semantic and memory safety fixes (Section 2.1–2.5), reproducing every defect with failing native-executed tests before fixing.
