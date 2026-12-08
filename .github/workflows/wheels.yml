@@ -1,0 +1,180 @@
+name: Wheels and regression checks
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wheels-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  regression:
+    name: Correctness and empirical regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve baseline
+        env:
+          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BASE" ]]; then
+            baseline="$BASE"
+          elif [[ "$GITHUB_REF" == refs/heads/main && -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            baseline="$BEFORE"
+          else
+            git fetch origin main
+            baseline="$(git merge-base HEAD origin/main)"
+          fi
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$baseline"
+          mkdir -p "$RUNNER_TEMP/measurements"
+          echo "Baseline: $baseline; candidate: $(git rev-parse HEAD)"
+      - name: Build baseline and candidate
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            src="$GITHUB_WORKSPACE"
+            if [[ "$variant" == baseline ]]; then src="$RUNNER_TEMP/baseline"; fi
+            python -m venv "$RUNNER_TEMP/$variant-venv"
+            py="$RUNNER_TEMP/$variant-venv/bin/python"
+            "$py" -m pip install --upgrade pip
+            "$py" -m pip install -e "$src[dev]" haversine utm numpy
+            "$py" "$src/native/build_native.py"
+          done
+      - name: Unit, differential and native tests
+        run: |
+          py="$RUNNER_TEMP/candidate-venv/bin/python"
+          "$py" -c 'from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE; assert CORE_AVAILABLE and HOOK_AVAILABLE'
+          "$py" -m pytest -v
+          "$py" -m ziglang test native/core_simd.zig
+      - name: Compare full benchmark suite on the same runner
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            src="$GITHUB_WORKSPACE"
+            if [[ "$variant" == baseline ]]; then src="$RUNNER_TEMP/baseline"; fi
+            py="$RUNNER_TEMP/$variant-venv/bin/python"
+            EPONA_CACHE_DIR="$RUNNER_TEMP/cache-$variant" "$py" "$src/benchmarks/run_benchmarks.py"
+            cp "$src/benchmarks/results_latest.json" "$RUNNER_TEMP/measurements/$variant.json"
+          done
+          python benchmarks/regression_gate.py "$RUNNER_TEMP/measurements/baseline.json" "$RUNNER_TEMP/measurements/candidate.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: empirical-results
+          path: ${{ runner.temp }}/measurements/
+          if-no-files-found: warn
+
+  wheels:
+    name: Wheel / ${{ matrix.os }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+          - os: macos-15-intel
+            arch: x86_64
+          - os: macos-14
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pypa/cibuildwheel@v3.1.2
+        env:
+          CIBW_BUILD: cp312-*
+          CIBW_SKIP: '*-musllinux_*'
+          CIBW_ARCHS: ${{ matrix.arch }}
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
+          CIBW_TEST_REQUIRES: pytest
+          CIBW_TEST_COMMAND: 'python {project}/tests/wheel_smoke.py && python -m pytest -q {project}/tests/test_tier3_compiler.py -k structural_precompiled_kernel_families_compiler_free'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  github-release:
+    name: Publish main wheels to GitHub Releases
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [regression, wheels]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: Publish immutable commit-specific prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="main-$GITHUB_SHA"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists: $tag"
+          else
+            gh release create "$tag" dist/*.whl --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Epona main ${GITHUB_SHA:0:12}" --notes "Native CPython 3.12 wheels from validated main commit $GITHUB_SHA."
+          fi
+
+  pypi:
+    name: Publish new package version to PyPI
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PUBLISH_PYPI == 'true'
+    needs: [regression, wheels]
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: Check whether version is already published
+        id: version
+        run: |
+          python - <<'PY'
+          import email, glob, os, urllib.request, urllib.error, zipfile
+          versions = set()
+          for path in glob.glob("dist/*.whl"):
+              with zipfile.ZipFile(path) as wheel:
+                  metadata = next(n for n in wheel.namelist() if n.endswith(".dist-info/METADATA"))
+                  m = email.message_from_bytes(wheel.read(metadata))
+                  versions.add((m["Name"], m["Version"]))
+          if len(versions) != 1:
+              raise SystemExit(f"Expected one distribution/version, got {versions}")
+          name, version = versions.pop()
+          if name.lower() != "epona":
+              raise SystemExit(f"Unexpected distribution: {name}")
+          try:
+              with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=20):
+                  publish = False
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+              publish = True
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"publish={str(publish).lower()}\n")
+          PY
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        if: steps.version.outputs.publish == 'true'

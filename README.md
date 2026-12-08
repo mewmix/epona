@@ -14,6 +14,22 @@ Built on [ape-zig-research](https://github.com/mewmix/ape-zig-research).
 
 ## Quickstart
 
+### Install a prebuilt wheel (no Zig toolchain)
+
+CI builds native CPython 3.12 wheels for Linux (manylinux 2.28, x86-64 and AArch64) and macOS (Intel and Apple Silicon). These targets must pass installed-wheel smoke tests before publishing. Windows, musllinux and other interpreter versions are not yet validated wheel targets.
+
+Download the matching wheel from a successful [main build release](https://github.com/mewmix/epona/releases), then install it in your application's environment:
+
+```bash
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python ./epona-<version>-cp312-cp312-<platform>.whl
+uv run epona app.py
+```
+
+Replace the placeholder filename with the actual downloaded wheel. Once a release is available on PyPI, the equivalent install is `uv add epona`. The wheel contains the native runtime; Zig is only needed for new JIT specializations (`epona[jit]`), not precompiled kernels or ordinary Python fallback. No PyPI release is assumed yet.
+
+### Build from source
+
 Build from source with CPython 3.12 and Zig 0.14.1 on Linux (the reference development configuration):
 
 ```bash
@@ -152,6 +168,14 @@ uv pip install --python .venv/bin/python -e '.[dev]'
 .venv/bin/python benchmarks/regions.py
 .venv/bin/python benchmarks/warm_load.py
 ```
+
+## CI and publishing
+
+All pushed branches and pull requests run native tests, same-runner baseline/candidate benchmarks, and wheel build/install checks. Only a successful push to `main` may publish wheels to GitHub Releases or PyPI. Each main commit has its own immutable prerelease; PyPI publishing is opt-in and only uploads a new distribution version.
+
+For PyPI, configure the trusted publisher for owner `mewmix`, repository `epona`, workflow `wheels.yml`, environment `pypi`, restrict the environment to `main`, and set repository variable `PUBLISH_PYPI=true` only after confirming the package name is available. Bump the version for new PyPI releases; published versions cannot be overwritten. CI artifacts are not public package releases.
+
+Hosted-runner regression checks compare stock-normalized runtime against the merge base (or previous main commit) on the same runner, with explicit tolerances for noise; correctness and native-hit assertions remain mandatory. Review uploaded baseline/candidate JSON for failures. The historical ledger is not overwritten.
 
 ## Development status
 
