@@ -16,6 +16,10 @@ def result(ms=1, hits=10):
                        "native_hits": hits, "stock_wall_ms": 10, "accel_wall_ms": ms}],
         "geomean_speedup_transparent_unmodified": 10 / ms,
         "geomean_speedup_all": 10 / ms,
+        "startup": {"startup_overhead_ms": 10},
+        "guard_overhead": {"delta_ns": 50},
+        "memory_fused_comprehension_int_50k": {"accel": {"py_traced_peak_bytes": 1024}},
+        "coverage_instrumented": {"time_weighted_native_coverage": 0.6},
     }
 
 
@@ -24,7 +28,14 @@ def test_regression_gate_accepts_improvement():
 
 
 @pytest.mark.parametrize("candidate", [result(2), result(hits=0),
-                                         {"workloads": [], "geomean_speedup_transparent_unmodified": 10,
-                                          "geomean_speedup_all": 10}])
+                                         {**result(), "workloads": []}])
 def test_regression_gate_rejects_regression(candidate):
     assert gate.check(result(), candidate, tolerance=0.35)
+
+def test_regression_gate_rejects_startup_and_memory_regression():
+    candidate = result()
+    candidate["startup"]["startup_overhead_ms"] = 40
+    candidate["memory_fused_comprehension_int_50k"]["accel"]["py_traced_peak_bytes"] = 100_000
+    errors = gate.check(result(), candidate, tolerance=0.35)
+    assert any("startup" in e for e in errors)
+    assert any("traced peak" in e for e in errors)
