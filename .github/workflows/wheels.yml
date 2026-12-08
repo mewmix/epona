@@ -1,0 +1,277 @@
+name: Wheels and regression checks
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wheels-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: version
+        run: |
+          version="$(python ci/release_version.py --run-number "$GITHUB_RUN_NUMBER")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Build version: $version"
+
+  regression:
+    name: Correctness and empirical regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve baseline
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            # Compare to the last released ancestor, not a possibly failed main build.
+            # A rerun must not use its own release as its baseline.
+            baseline="$(git describe --first-parent --tags --match 'v*.dev*' --abbrev=0 HEAD^1 2>/dev/null || true)"
+            if [[ -z "$baseline" ]]; then
+              baseline="$BEFORE"
+              if [[ -z "$baseline" || "$baseline" == 0000000000000000000000000000000000000000 ]]; then
+                baseline="$(git rev-parse HEAD^1)"
+              fi
+            fi
+          else
+            git fetch origin main
+            baseline="$(git merge-base HEAD origin/main)"
+          fi
+          git worktree add --detach "$RUNNER_TEMP/baseline" "$baseline"
+          mkdir -p "$RUNNER_TEMP/measurements"
+          echo "Baseline: $baseline; candidate: $(git rev-parse HEAD)"
+      - name: Build baseline and candidate
+        run: |
+          set -euo pipefail
+          for variant in baseline candidate; do
+            src="$GITHUB_WORKSPACE"
+            if [[ "$variant" == baseline ]]; then src="$RUNNER_TEMP/baseline"; fi
+            python -m venv "$RUNNER_TEMP/$variant-venv"
+            py="$RUNNER_TEMP/$variant-venv/bin/python"
+            "$py" -m pip install --upgrade pip
+            "$py" -m pip install -e "$src[dev]" haversine utm numpy
+            "$py" "$src/native/build_native.py"
+          done
+      - name: Unit, differential and native tests
+        run: |
+          py="$RUNNER_TEMP/candidate-venv/bin/python"
+          "$py" -c 'from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE; assert CORE_AVAILABLE and HOOK_AVAILABLE'
+          "$py" -m pytest -v
+          "$py" -m ziglang test native/core_simd.zig
+      - name: Compare full benchmark suite on the same runner
+        run: |
+          set -euo pipefail
+          for pair in 0 1 2; do
+            if (( pair % 2 == 0 )); then
+              order=(baseline candidate)
+            else
+              order=(candidate baseline)
+            fi
+            for variant in "${order[@]}"; do
+              src="$GITHUB_WORKSPACE"
+              if [[ "$variant" == baseline ]]; then src="$RUNNER_TEMP/baseline"; fi
+              py="$RUNNER_TEMP/$variant-venv/bin/python"
+              EPONA_CACHE_DIR="$RUNNER_TEMP/cache-$variant-$pair" "$py" "$src/benchmarks/run_benchmarks.py"
+              cp "$src/benchmarks/results_latest.json" "$RUNNER_TEMP/measurements/${variant}_${pair}.json"
+            done
+          done
+          python benchmarks/regression_gate.py \
+            --baseline "$RUNNER_TEMP/measurements/baseline_0.json" "$RUNNER_TEMP/measurements/baseline_1.json" "$RUNNER_TEMP/measurements/baseline_2.json" \
+            --candidate "$RUNNER_TEMP/measurements/candidate_0.json" "$RUNNER_TEMP/measurements/candidate_1.json" "$RUNNER_TEMP/measurements/candidate_2.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: empirical-results
+          path: ${{ runner.temp }}/measurements/
+          if-no-files-found: warn
+
+  wheels:
+    needs: metadata
+    name: Wheel / ${{ matrix.os }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+          - os: macos-15-intel
+            arch: x86_64
+          - os: macos-15
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stamp release version into wheel source
+        env:
+          EXPECTED_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          python ci/release_version.py --run-number "$GITHUB_RUN_NUMBER" --write --expect "$EXPECTED_VERSION"
+      - uses: pypa/cibuildwheel@v3.1.2
+        env:
+          CIBW_BUILD: cp312-*
+          CIBW_SKIP: '*-musllinux_*'
+          CIBW_ARCHS: ${{ matrix.arch }}
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
+          CIBW_TEST_REQUIRES: pytest
+          CIBW_TEST_COMMAND: 'python {project}/tests/wheel_smoke.py && python -m pytest -q {project}/tests/test_tier3_compiler.py -k structural_precompiled_kernel_families_compiler_free'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  github-release:
+    name: Publish main wheels to GitHub Releases
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [metadata, regression, wheels]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: Verify wheel versions and generate install instructions
+        env:
+          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          python - <<'PY'
+          import email, os, pathlib, zipfile
+          from urllib.parse import quote
+          version = os.environ["RELEASE_VERSION"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          wheels = sorted(pathlib.Path("dist").glob("*.whl"))
+          if len(wheels) != 4:
+              raise SystemExit(f"Expected four platform wheels, got {len(wheels)}")
+          targets = set()
+          lines = [f"Validated main commit: `{sha}`", f"Package version: `{version}`",
+                   "", "## Install without Zig", "",
+                   "Choose your platform's command below. Run it in the application project (CPython 3.12).",
+                   "Zig is optional for new JIT specializations, not precompiled kernels.", ""]
+          for wheel in wheels:
+              with zipfile.ZipFile(wheel) as archive:
+                  meta = [n for n in archive.namelist() if n.endswith(".dist-info/METADATA")]
+                  if len(meta) != 1:
+                      raise SystemExit(f"Invalid metadata: {wheel}")
+                  m = email.message_from_bytes(archive.read(meta[0]))
+              if m["Name"].lower() != "epona" or m["Version"] != version:
+                  raise SystemExit(f"Version mismatch: {wheel}")
+              parts = wheel.stem.split("-")
+              if parts[-3:-1] != ["cp312", "cp312"]:
+                  raise SystemExit(f"Unexpected interpreter/ABI: {wheel}")
+              platform = parts[-1]
+              if "manylinux" in platform and platform.endswith("x86_64"):
+                  label = "Linux x86-64"
+              elif "manylinux" in platform and platform.endswith("aarch64"):
+                  label = "Linux ARM64"
+              elif platform.startswith("macosx") and platform.endswith("x86_64"):
+                  label = "macOS Intel"
+              elif platform.startswith("macosx") and platform.endswith("arm64"):
+                  label = "macOS Apple Silicon"
+              else:
+                  raise SystemExit(f"Unexpected platform: {platform}")
+              if label in targets:
+                  raise SystemExit(f"Duplicate target: {label}")
+              targets.add(label)
+              url = f"https://github.com/{repo}/releases/download/v{version}/{quote(wheel.name)}"
+              lines.extend([f"### {label}", "", "```bash",
+                            f'uv run --python 3.12 --with "{url}" epona app.py',
+                            "```", ""])
+          lines.extend(["For persistent installation, use `uv add <wheel URL>` in a compatible project, then `uv run epona app.py`.",
+                        "", "These are development builds; all four wheel smoke tests and the regression gate passed."])
+          pathlib.Path("release-notes.md").write_text("\n".join(lines), encoding="utf-8")
+          PY
+      - name: Publish versioned main prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$RELEASE_VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            remote_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')"
+            if [[ "$remote_sha" != "$GITHUB_SHA" ]]; then
+              echo "Refusing to reuse release version $tag for a different commit"
+              exit 1
+            fi
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort > existing.txt
+            for wheel in dist/*.whl; do basename "$wheel"; done | sort > expected.txt
+            diff -u expected.txt existing.txt
+            echo "Release already exists: $tag"
+          else
+            gh release create "$tag" dist/*.whl --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Epona $RELEASE_VERSION" --notes-file release-notes.md
+          fi
+
+  pypi:
+    name: Publish new package version to PyPI
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.PUBLISH_PYPI == 'true'
+    needs: [metadata, regression, wheels, github-release]
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: Check whether version is already published
+        id: version
+        run: |
+          python - <<'PY'
+          import email, glob, os, urllib.request, urllib.error, zipfile
+          versions = set()
+          for path in glob.glob("dist/*.whl"):
+              with zipfile.ZipFile(path) as wheel:
+                  metadata = next(n for n in wheel.namelist() if n.endswith(".dist-info/METADATA"))
+                  m = email.message_from_bytes(wheel.read(metadata))
+                  versions.add((m["Name"], m["Version"]))
+          if len(versions) != 1:
+              raise SystemExit(f"Expected one distribution/version, got {versions}")
+          name, version = versions.pop()
+          if name.lower() != "epona":
+              raise SystemExit(f"Unexpected distribution: {name}")
+          try:
+              with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json", timeout=20):
+                  publish = False
+          except urllib.error.HTTPError as exc:
+              if exc.code != 404:
+                  raise
+              publish = True
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"publish={str(publish).lower()}\n")
+          PY
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        if: steps.version.outputs.publish == 'true'

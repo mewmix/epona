@@ -1,10 +1,10 @@
 """Build native Zig + C extensions for epona.
 
 Builds:
-  1. `_epona_core.abi3.so` — Portable CPython 3.10+ Limited API core runtime
+  1. `_epona_core.abi3.so` — Portable CPython 3.11+ Limited API core runtime
      (SIMD primitives, Tier 1 precompiled kernels, Tier 2 recursive schema engine,
      GIL-free thread pool, provenance types, lazy proxies, zero-copy buffer ops).
-  2. `_epona_hook<EXT_SUFFIX>` — Optional CPython 3.12+ PEP 523 eval-frame hook,
+  2. `_epona_hook<EXT_SUFFIX>` — Optional CPython 3.12 PEP 523 eval-frame hook,
      code-extra metadata, PyDict/PyType watchers, and native PIC dispatch.
 """
 
@@ -43,14 +43,16 @@ def find_zig() -> str:
     )
 
 
-def build_all(*, build_hook: bool = True) -> list[Path]:
-    if sys.version_info < (3, 10) or sys.implementation.name != "cpython":
-        raise RuntimeError("epona native extensions require CPython 3.10+.")
+def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Path]:
+    if sys.version_info < (3, 11) or sys.implementation.name != "cpython":
+        raise RuntimeError("epona native extensions require CPython 3.11+.")
 
+    if sys.platform not in ('linux', 'darwin'):
+        raise RuntimeError('Native build currently supports Linux and macOS only.')
     zig = find_zig()
     build_dir = ROOT / "build" / "native"
     build_dir.mkdir(parents=True, exist_ok=True)
-    PKG_DIR.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     include = "-I" + sysconfig.get_path("include")
     env = dict(os.environ)
@@ -62,7 +64,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
             env["SDKROOT"] = subprocess.check_output(
                 ["xcrun", "--show-sdk-path"], text=True
             ).strip()
-        if minimum := sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET"):
+        if minimum := env.get("MACOSX_DEPLOYMENT_TARGET") or sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET"):
             target = ["-target", f"native-macos.{minimum}"]
 
     linker = shlex.split(sysconfig.get_config_var("LDSHARED") or "gcc -shared")
@@ -78,6 +80,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
             "-O",
             "ReleaseFast",
             "-fPIC",
+            "-mcpu=baseline",
             "-lc",
             *target,
             include,
@@ -93,6 +96,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
         [
             *linker,
             "-O3",
+            "-pthread",
             "-fPIC",
             include,
             str(NATIVE_DIR / "module_core.c"),
@@ -104,7 +108,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
         env=env,
         check=True,
     )
-    core_dst = PKG_DIR / "_epona_core.abi3.so"
+    core_dst = output_dir / "_epona_core.abi3.so"
     shutil.copy2(core_so_tmp, core_dst)
     built.append(core_dst)
     print(f"Built {core_dst}")
@@ -120,7 +124,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
                 "-fPIC",
                 include,
                 str(NATIVE_DIR / "eval_hook.c"),
-                "-ldl",
+                *(["-ldl"] if sys.platform == "linux" else []),
                 "-o",
                 str(hook_so_tmp),
             ],
@@ -128,7 +132,7 @@ def build_all(*, build_hook: bool = True) -> list[Path]:
             env=env,
             check=True,
         )
-        hook_dst = PKG_DIR / f"_epona_hook{ext_suffix}"
+        hook_dst = output_dir / f"_epona_hook{ext_suffix}"
         shutil.copy2(hook_so_tmp, hook_dst)
         built.append(hook_dst)
         print(f"Built {hook_dst}")
