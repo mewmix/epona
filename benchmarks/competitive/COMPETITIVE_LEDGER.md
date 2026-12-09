@@ -124,3 +124,21 @@ Values are median milliseconds for 24 calls in one fresh process, with on-demand
 CinderX required CPython 3.14 for the available binary wheel. An initial package-only run had no CinderX activation and is retained as a configuration trial. The measured comparison initialized CinderX and set automatic compilation after four calls. Its target was compiled in 15/15 workers for both range cases and sequence sum and 13/15 for JSON decode. CPython native JIT, CinderX and Nuitka availability here covers these four diagnostic workloads only.
 
 [Active engine matrix](results/transparent-matrix.json.gz) · [Initial activation trial](results/transparent-matrix-inactive-cinderx.json.gz)
+
+## 5. JSON library contracts and independent arithmetic checks
+
+The Category B JSON comparison used one unchanged public pyperformance fixture group and two larger ASCII or Unicode corpora derived from its record shape. Fifteen fresh randomized blocks timed fully materialized equivalent Python results. The run pinned orjson 3.13.0, msgspec 0.23.0, ujson 6.1.0, python-rapidjson 1.26 and pysimdjson 8.0.0. The reused simdjson parser requested recursive materialization. Median paired speedups relative to the CPython standard-library parser were:
+
+| Parser | Public fixture | ASCII records | Unicode records |
+| --- | ---: | ---: | ---: |
+| orjson | 2.85× | 1.96× | 2.87× |
+| msgspec | 2.73× | 1.85× | 2.79× |
+| ujson | 1.56× | 1.15× | 1.69× |
+| python-rapidjson | 1.21× | 1.03× | 1.13× |
+| pysimdjson | 1.64× | 1.14× | 1.74× |
+
+Adversarial probes record distinct input and exception contracts. orjson and msgspec reject lone surrogates, nonfinite literals and overflowing finite exponents accepted by stock CPython. orjson also converts the tested 81-bit integer into binary64. Every alternative rejected the UTF-16 probe accepted by stock. Duplicate-key defaults, signed zero and the tested subnormal agreed. Output and error differences remain outside the equivalence timings. There is no basis here for a transparent replacement of the CPython parser. The first runner reached report serialization but could not encode a bytes-valued exception argument. Recording the argument representation fixed the archive and the measurement was rerun.
+
+An optional Z3 5.5.0 verifier found no counterexample to five arithmetic obligations: exact range cardinality, negative floor sign adjustment, the portable long-division remainder bound, odd-count endpoint parity, and the normalized floor-sum height bound. The solver checks mathematical statements. Interpreter semantics and emitted native behavior are covered by the separate differential tests.
+
+[JSON timing and contracts](results/serialization.json.gz) · [SMT counterexample checks](results/arithmetic-smt.json)

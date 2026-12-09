@@ -87,3 +87,9 @@ python benchmarks/competitive/number_theory.py --samples 15 --cpu 0 --output int
 Use `transparent_matrix.py --reference CPython-3.12=/path/to/python` with repeated `--stock label=/path/to/python`, `--cpython-jit label=/path/to/python`, `--cinderx label=/path/to/python` and `--epona-wheel label=/path/to/python` as applicable. Check the raw version metadata and use `--samples 15 --output matrix.json`. The CinderX configuration defaults to compiling after four calls.
 
 For the Nuitka row, install `Nuitka==4.4.2` in a separate CPython 3.12 environment. Compile `benchmarks/competitive/workloads.py` with `python -m nuitka --module --jobs=1 --output-dir="$BASE/nuitka"`. Copy `benchmarks/competitive/baseline.py` next to the compiled module. Register its interpreter with `--stock Nuitka-3.12=/path/to/python` and pass `--worker-override "Nuitka-3.12=$BASE/nuitka/baseline.py"` so the worker imports the compiled module.
+
+## JSON libraries and arithmetic proofs
+
+Install `requirements-serialization.txt` in a separate environment and run `python benchmarks/competitive/serialization.py --samples 15 --cpu 0 --output serialization.json`. The result includes contract probes independent of the common-domain timings.
+
+The optional verifier uses `z3-solver==5.5.0.0`. Run `python benchmarks/competitive/verify_arithmetic.py` in a research environment. Epona's wheel and normal tests do not import Z3.
