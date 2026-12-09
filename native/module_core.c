@@ -1822,6 +1822,184 @@ static void release_vm_kernel_capsule(PyObject *cap) {
     Py_XDECREF(ctx);
 }
 
+static const char *validate_vm_program(
+    const ZaVmInst *code,
+    uint32_t inst_count,
+    uint32_t const_count,
+    const uint8_t *param_kinds,
+    const uint8_t *param_slots,
+    uint8_t nparams,
+    uint8_t nslots,
+    uint8_t nregs,
+    uint8_t nfresh,
+    uint8_t ret_kind,
+    uint8_t ret_tuple_len,
+    uint32_t entry_pc
+) {
+    if (inst_count == 0 || entry_pc >= inst_count) {
+        return "VM entry_pc out of bounds";
+    }
+    /* Threaded dispatch fetches code[pc] after every non-terminating op,
+     * so require a trailing OP_DEOPT (57) sentinel at code[inst_count - 1]. */
+    if (code[inst_count - 1].op != 57) {
+        return "VM bytecode must end with OP_DEOPT sentinel";
+    }
+    if (ret_kind > 11) {
+        return "invalid VM return kind";
+    }
+    if ((ret_kind == 7 || ret_kind == 8) && nfresh == 0) {
+        return "list return requires nfresh > 0";
+    }
+    for (uint8_t pi = 0; pi < nparams; pi++) {
+        if (param_kinds[pi] > 14) {
+            return "invalid VM parameter kind";
+        }
+        if (param_slots[pi] >= nslots) {
+            return "VM param_slot out of bounds";
+        }
+    }
+    for (uint32_t i = 0; i < inst_count; i++) {
+        const ZaVmInst ins = code[i];
+        switch (ins.op) {
+            case 1: /* OP_CONST */
+                if (ins.dst >= nregs || ins.imm < 0 || (uint32_t)ins.imm >= const_count)
+                    return "OP_CONST operand out of bounds";
+                break;
+            case 2: /* OP_LOAD_SLOT */
+                if (ins.dst >= nregs || ins.a >= nslots)
+                    return "OP_LOAD_SLOT operand out of bounds";
+                break;
+            case 3: /* OP_STORE_SLOT */
+                if (ins.dst >= nslots || ins.a >= nregs)
+                    return "OP_STORE_SLOT operand out of bounds";
+                break;
+            case 4: case 5: case 6: case 7: case 8: case 9:
+            case 21: case 22: case 23: case 37: case 38: case 50:
+                if (ins.dst >= nregs || ins.a >= nregs)
+                    return "unary VM op register out of bounds";
+                break;
+            case 10: case 11: case 12: case 13: case 14: case 15:
+            case 16: case 17: case 18: case 19: case 20:
+            case 24: case 25:
+            case 30: case 31: case 32: case 33: case 34: case 35: case 36:
+            case 39: case 40:
+            case 45: case 46: case 47: case 48: case 49: case 51:
+                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nregs)
+                    return "binary VM op register out of bounds";
+                break;
+            case 55: /* OP_JMP */
+                if (ins.imm < 0 || (uint32_t)ins.imm >= inst_count)
+                    return "OP_JMP target out of bounds";
+                break;
+            case 56: /* OP_BR */
+                if (ins.a >= nregs || ins.imm < 0 || (uint32_t)ins.imm >= inst_count)
+                    return "OP_BR operand out of bounds";
+                break;
+            case 57: /* OP_DEOPT */
+            case 60: /* OP_RET_TUP */
+                break;
+            case 58: /* OP_RET */
+                if (ins.a >= nregs)
+                    return "OP_RET register out of bounds";
+                break;
+            case 59: /* OP_SET_RET_TUP */
+                if (ins.dst >= ret_tuple_len || ins.dst >= 8 || ins.a >= nregs)
+                    return "OP_SET_RET_TUP operand out of bounds";
+                break;
+            case 65: { /* OP_RANGE_INIT */
+                uint32_t stop_s = (uint32_t)(ins.imm & 0xFF);
+                uint32_t step_s = (uint32_t)((ins.imm >> 8) & 0xFF);
+                uint32_t step_r = (uint32_t)((ins.imm >> 16) & 0xFF);
+                if (ins.dst >= nslots || ins.a >= nregs || ins.b >= nregs ||
+                    stop_s >= nslots || step_s >= nslots || step_r >= nregs)
+                    return "OP_RANGE_INIT operand out of bounds";
+                break;
+            }
+            case 66: /* OP_RANGE_HAS_NEXT */
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nslots ||
+                    ins.imm < 0 || (uint32_t)ins.imm >= nslots)
+                    return "OP_RANGE_HAS_NEXT operand out of bounds";
+                break;
+            case 67: /* OP_RANGE_NEXT */
+            case 68: /* OP_SEQ_HAS_NEXT */
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nslots)
+                    return "range/seq next operand out of bounds";
+                break;
+            case 69: /* OP_SEQ_LEN */
+            case 72: /* OP_SEQ_SUM_I64 */
+            case 73: /* OP_SEQ_SUM_F64 */
+                if (ins.dst >= nregs || ins.a >= nregs)
+                    return "seq unary operand out of bounds";
+                break;
+            case 70: /* OP_SEQ_GET */
+                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_SEQ_GET operand out of bounds";
+                break;
+            case 71: { /* OP_SEQ_NEXT */
+                uint32_t cond_r = (uint32_t)(ins.imm & 0xFF);
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nregs || cond_r >= nregs)
+                    return "OP_SEQ_NEXT operand out of bounds";
+                break;
+            }
+            case 74: /* OP_ENUM_NEXT_CNT */
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nregs)
+                    return "OP_ENUM_NEXT_CNT operand out of bounds";
+                break;
+            case 80: /* OP_FLIST_NEW */
+                if (ins.dst >= nfresh)
+                    return "OP_FLIST_NEW fresh id out of bounds";
+                break;
+            case 81: /* OP_FLIST_REPEAT */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_FLIST_REPEAT operand out of bounds";
+                break;
+            case 82: /* OP_FLIST_APPEND */
+                if (ins.dst >= nfresh || ins.a >= nregs)
+                    return "OP_FLIST_APPEND operand out of bounds";
+                break;
+            case 83: /* OP_FLIST_ALIAS */
+                if (ins.dst >= nfresh || ins.a >= nfresh)
+                    return "OP_FLIST_ALIAS fresh id out of bounds";
+                break;
+            case 84: /* OP_FLIST_LEN */
+            case 88: /* OP_FLIST_MAT */
+            case 89: /* OP_FLIST_SUM_I64 */
+            case 90: /* OP_FLIST_SUM_F64 */
+                if (ins.dst >= nregs || ins.a >= nfresh)
+                    return "flist query operand out of bounds";
+                break;
+            case 85: /* OP_FLIST_GET */
+                if (ins.dst >= nregs || ins.a >= nfresh || ins.b >= nregs)
+                    return "OP_FLIST_GET operand out of bounds";
+                break;
+            case 86: /* OP_FLIST_SET */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_FLIST_SET operand out of bounds";
+                break;
+            case 87: /* OP_FLIST_NEXT */
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nfresh ||
+                    ins.imm < 0 || (uint32_t)ins.imm >= nregs)
+                    return "OP_FLIST_NEXT operand out of bounds";
+                break;
+            case 95: /* OP_SET_CALL_ARG */
+                if (ins.dst >= 8 || ins.a >= nregs)
+                    return "OP_SET_CALL_ARG operand out of bounds";
+                break;
+            case 96: /* OP_SELF_CALL */
+                if (ins.dst >= nregs || ins.a > 8 || ins.a != nparams || nfresh > 0)
+                    return "OP_SELF_CALL operand out of bounds";
+                break;
+            case 98: /* OP_UNPACK_TUP2 */
+                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nparams)
+                    return "OP_UNPACK_TUP2 operand out of bounds";
+                break;
+            default:
+                return "unknown VM opcode";
+        }
+    }
+    return NULL;
+}
+
 static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     PyObject *code_bytes = NULL;
     PyObject *consts_bytes = NULL;
@@ -1859,14 +2037,29 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
         (klen % (Py_ssize_t)sizeof(uint64_t)) != 0 ||
         pklen != pslen || pklen < 0 || pklen > 8 ||
         fklen < 0 || fklen > 16 || rtlen < 0 || rtlen > 8 ||
-        nslots > 64 || nregs > 256) {
+        nslots > 64 || nregs > 255) {
         PyErr_SetString(PyExc_ValueError, "invalid VM program dimensions");
         return NULL;
     }
     uint32_t inst_count = (uint32_t)(clen / (Py_ssize_t)sizeof(ZaVmInst));
     uint32_t const_count = (uint32_t)(klen / (Py_ssize_t)sizeof(uint64_t));
-    if (entry_pc >= inst_count) {
-        PyErr_SetString(PyExc_ValueError, "VM entry_pc out of bounds");
+
+    const char *verr = validate_vm_program(
+        (const ZaVmInst *)cptr,
+        inst_count,
+        const_count,
+        (const uint8_t *)pkptr,
+        (const uint8_t *)psptr,
+        (uint8_t)pklen,
+        (uint8_t)nslots,
+        (uint8_t)nregs,
+        (uint8_t)fklen,
+        (uint8_t)ret_kind,
+        (uint8_t)rtlen,
+        entry_pc
+    );
+    if (verr != NULL) {
+        PyErr_SetString(PyExc_ValueError, verr);
         return NULL;
     }
 

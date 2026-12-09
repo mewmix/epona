@@ -355,3 +355,78 @@ def test_wide_u256_montgomery_and_modring():
     assert core.wide_gcd(-5, 10) is core.GUARD_FALLBACK
     with pytest.raises(ValueError):
         core.make_mod_ring(10)
+
+
+# =========================================================================
+# 5. IR VM Bytecode Verifier & Stack-Depth Hardening
+# =========================================================================
+
+def _deep_rec_sum(n):
+    if n <= 0:
+        return 0
+    return n + _deep_rec_sum(n - 1)
+
+
+def test_vm_bytecode_verifier_rejects_malformed_programs():
+    import struct
+
+    def inst(op, dst=0, a=0, b=0, imm=0):
+        return struct.pack("<BBBBi", op, dst, a, b, imm)
+
+    deopt = inst(57)  # OP_DEOPT sentinel
+
+    # Valid minimal program succeeds
+    cap = core.make_vm_kernel(
+        inst(1, 0, 0, 0, 0) + inst(58, 0, 0, 0, 0) + deopt,
+        struct.pack("<q", 42),
+        b"", b"", b"", b"",
+        0, 1, 1, 0, False, False, False,
+    )
+    assert cap is not None
+
+    bad_cases = [
+        # Missing trailing OP_DEOPT sentinel
+        (inst(58, 0, 0, 0, 0), b"", b"", b"", b"", b"", 0, 1, 1, 0),
+        # Out-of-bounds register in OP_RET
+        (inst(58, 0, 5, 0, 0) + deopt, b"", b"", b"", b"", b"", 0, 2, 1, 0),
+        # Out-of-bounds const index in OP_CONST
+        (inst(1, 0, 0, 0, 1) + deopt, struct.pack("<q", 7), b"", b"", b"", b"", 0, 1, 1, 0),
+        # Out-of-bounds slot in OP_LOAD_SLOT
+        (inst(2, 0, 3, 0, 0) + deopt, b"", b"", b"", b"", b"", 2, 1, 1, 0),
+        # Out-of-bounds jump target in OP_JMP
+        (inst(55, 0, 0, 0, 99) + deopt, b"", b"", b"", b"", b"", 0, 1, 1, 0),
+        # Negative jump target in OP_BR
+        (inst(56, 0, 0, 0, -1) + deopt, b"", b"", b"", b"", b"", 0, 1, 1, 0),
+        # Unknown opcode
+        (inst(250, 0, 0, 0, 0) + deopt, b"", b"", b"", b"", b"", 0, 1, 1, 0),
+        # nregs == 256 (would wrap uint8)
+        (deopt, b"", b"", b"", b"", b"", 0, 256, 1, 0),
+        # param_slot >= nslots
+        (deopt, b"", b"\x01", b"\x05", b"", b"", 2, 1, 1, 0),
+        # OP_FLIST_NEW with nfresh == 0
+        (inst(80, 0, 0, 0, 0) + deopt, b"", b"", b"", b"", b"", 0, 1, 1, 0),
+        # OP_SELF_CALL with nfresh > 0 rejected
+        (inst(96, 0, 0, 0, 0) + deopt, b"", b"", b"", b"\x01", b"", 0, 1, 1, 0),
+        # List return kind without fresh list
+        (deopt, b"", b"", b"", b"", b"", 0, 1, 7, 0),
+    ]
+    for code_b, consts_b, pk, ps, fk, rt, nslots, nregs, rkind, epc in bad_cases:
+        with pytest.raises(ValueError):
+            core.make_vm_kernel(code_b, consts_b, pk, ps, fk, rt, nslots, nregs, rkind, epc, False, False, False)
+
+
+def test_vm_deep_recursion_safe_deopt():
+    with epona.install(
+        enable_tier1=False,
+        enable_tier2=False,
+        enable_zig_jit=False,
+        enable_ir_vm=True,
+        hot_threshold=2,
+        loop_threshold=2,
+    ):
+        for _ in range(4):
+            assert _deep_rec_sum(50) == 50 * 51 // 2
+        assert epona.hook.code_stats(_deep_rec_sum.__code__)["hits"] >= 1
+        # Depth 500 exceeds VM depth cap (400) -> cleanly deopts to CPython with exact answer
+        assert _deep_rec_sum(500) == 500 * 501 // 2
+

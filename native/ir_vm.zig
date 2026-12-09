@@ -451,17 +451,21 @@ fn vmExecFrame(
     deopt: *bool,
     ret_tup_out: ?*[8]u64,
 ) u64 {
-    if (depth > 400) {
+    const max_depth: u32 = if (R <= 32) 400 else 128;
+    if (depth > max_depth) {
         deopt.* = true;
         return 0;
     }
 
     var regs: [R]u64 = undefined;
+    if (prog.nregs > 0) {
+        @memset(regs[0..prog.nregs], 0);
+    }
     var slots: [S]u64 = undefined;
     if (prog.nslots > 0) {
         @memset(slots[0..prog.nslots], 0);
     }
-    var call_args: [8]u64 = undefined;
+    var call_args: [8]u64 = .{0} ** 8;
 
     var pi: usize = 0;
     while (pi < prog.nparams) : (pi += 1) {
@@ -1001,6 +1005,10 @@ fn vmExecFrame(
             continue :sw inst.op;
         },
         OP_SEQ_LEN => {
+            if (regs[inst.a] >= MAX_SEQS) {
+                deopt.* = true;
+                return 0;
+            }
             const sid: usize = @intCast(regs[inst.a]);
             regs[inst.dst] = fromI64(@intCast(seqs[sid].len));
             inst = code[pc];
@@ -1008,6 +1016,10 @@ fn vmExecFrame(
             continue :sw inst.op;
         },
         OP_SEQ_GET => {
+            if (regs[inst.a] >= MAX_SEQS) {
+                deopt.* = true;
+                return 0;
+            }
             const sid: usize = @intCast(regs[inst.a]);
             const seq = &seqs[sid];
             const ui = pyIndex(asI64(regs[inst.b]), seq.len) orelse {
@@ -1026,14 +1038,27 @@ fn vmExecFrame(
             const cond_r: usize = @intCast(inst.imm & 0xFF);
             const advance = ((inst.imm >> 8) & 1) != 0;
             if (regs[cond_r] != 0) {
+                if (regs[inst.b] >= MAX_SEQS) {
+                    deopt.* = true;
+                    return 0;
+                }
                 const sid: usize = @intCast(regs[inst.b]);
-                const idx: usize = @intCast(asI64(slots[inst.a]));
+                const idx_i = asI64(slots[inst.a]);
+                if (idx_i < 0) {
+                    deopt.* = true;
+                    return 0;
+                }
+                const idx: usize = @intCast(idx_i);
+                if (idx >= seqs[sid].len) {
+                    deopt.* = true;
+                    return 0;
+                }
                 regs[inst.dst] = seqLoadElem(&seqs[sid], idx) orelse {
                     deopt.* = true;
                     return 0;
                 };
                 if (advance) {
-                    slots[inst.a] = fromI64(asI64(slots[inst.a]) + 1);
+                    slots[inst.a] = fromI64(idx_i + 1);
                 }
             }
             inst = code[pc];
@@ -1041,6 +1066,10 @@ fn vmExecFrame(
             continue :sw inst.op;
         },
         OP_SEQ_SUM_I64 => {
+            if (regs[inst.a] >= MAX_SEQS) {
+                deopt.* = true;
+                return 0;
+            }
             const sid: usize = @intCast(regs[inst.a]);
             const seq = &seqs[sid];
             var acc: i128 = 0;
@@ -1056,6 +1085,10 @@ fn vmExecFrame(
             continue :sw inst.op;
         },
         OP_SEQ_SUM_F64 => {
+            if (regs[inst.a] >= MAX_SEQS) {
+                deopt.* = true;
+                return 0;
+            }
             const sid: usize = @intCast(regs[inst.a]);
             const seq = &seqs[sid];
             var acc: f64 = 0.0;
@@ -1134,9 +1167,19 @@ fn vmExecFrame(
         },
         OP_FLIST_NEXT => {
             if (regs[@intCast(inst.imm)] != 0) {
-                const idx: usize = @intCast(asI64(slots[inst.a]));
-                regs[inst.dst] = fresh[inst.b].items[idx];
-                slots[inst.a] = fromI64(asI64(slots[inst.a]) + 1);
+                const idx_i = asI64(slots[inst.a]);
+                const items = fresh[inst.b].items;
+                if (idx_i < 0) {
+                    deopt.* = true;
+                    return 0;
+                }
+                const idx: usize = @intCast(idx_i);
+                if (idx >= items.len) {
+                    deopt.* = true;
+                    return 0;
+                }
+                regs[inst.dst] = items[idx];
+                slots[inst.a] = fromI64(idx_i + 1);
             }
             inst = code[pc];
             pc += 1;
@@ -1347,6 +1390,10 @@ pub export fn za_vm_exec(
         TY_BOOL => return k.za_return_bool(if (ret_val != 0) 1 else 0),
         TY_NONE => return k.za_return_none(),
         TY_LIST_I64, TY_LIST_F64 => {
+            if (ret_val >= prog.nfresh) {
+                guard_failed.* = 1;
+                return null;
+            }
             const fid: usize = @intCast(ret_val);
             const items = fresh[fid].items;
             const out_list = py.PyList_New(@intCast(items.len));
