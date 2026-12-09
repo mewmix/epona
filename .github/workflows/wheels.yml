@@ -267,21 +267,18 @@ jobs:
               "",
               "## Install without Zig",
               "",
-              "Replace `--python 3.12` and `cp312` with your target CPython version (`3.11`–`3.15`).",
+              "Choose the command for your platform and Python version. Use the wheel URL as written.",
               "Zig is optional for new JIT specializations, not precompiled kernels.",
               "",
           ]
           for label in sorted(expected_platforms):
-              wname = by_platform[label]["cp312"]
-              url = f"https://github.com/{repo}/releases/download/v{version}/{quote(wname)}"
-              lines.extend([
-                  f"### {label}",
-                  "",
-                  "```bash",
-                  f'uv run --python 3.12 --with "{url}" epona app.py',
-                  "```",
-                  "",
-              ])
+              lines.extend([f"### {label}", "", "```bash"])
+              for abi in sorted(expected_abis):
+                  python_version = f"{abi[2]}.{abi[3:]}"
+                  wname = by_platform[label][abi]
+                  url = f"https://github.com/{repo}/releases/download/v{version}/{quote(wname)}"
+                  lines.append(f'uv run --python {python_version} --with "{url}" epona app.py')
+              lines.extend(["```", ""])
           lines.extend([
               "For persistent installation, use `uv add <wheel URL>` in a compatible project, then `uv run epona app.py`.",
               "",
