@@ -3,4 +3,5 @@ comptime {
     _ = @import("core_simd.zig");
     _ = @import("kernels.zig");
     _ = @import("schema_engine.zig");
+    _ = @import("eth_kernels.zig");
 }

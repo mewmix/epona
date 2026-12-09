@@ -308,5 +308,38 @@ Metadata sizes remain compact: `CodeMeta = 24 B`, `SpecState = 376 B` (< 512 B b
 
 [Full P0.3/P1.1 JSON results](results/p0-3-p1-1-crossover-boundary.json) · [Crossover benchmark](crossover.py)
 
+## 11. Checkpoint 4 — Real-World Ethereum Ecosystem Acceleration (11.12× Geomean, Compiler-Free)
+
+Following the user directive to audit `mewmix/ape-zig-research` for reusable Ethereum acceleration work, we implemented four pure-Zig Limited-API (`Py_LIMITED_API 0x030B0000`) cryptographic and serialization kernels in `native/eth_kernels.zig` + `native/module_core.c` and wired them via zero-import lazy Tier 1 module hooks (`src/epona/tier1/eth_hooks.py`):
+
+1. **Keccak-256 (`za_try_keccak256_{bytes,text,hexstr}`)**: Zig `std.crypto.hash.sha3.Keccak256` with SIMD hex decoding (`eth_utils.keccak`), eliminating ~93% pure-Python wrapper and decorator overhead (`_has_one_val` + `pycryptodome` object allocation).
+2. **EIP-55 Checksum (`za_try_to_checksum_address`, `za_try_is_checksum_address`)**: Single-pass ASCII validation, hex decode, Keccak-256 hash, and nibble-case formatting with direct C-ABI capsule bindings (`eth_utils.to_checksum_address`, `eth_utils.is_checksum_address`).
+3. **Yellow Paper RLP (`za_try_rlp_encode`, `za_try_rlp_decode`)**: Spec-exact canonical encoder and strict/non-strict decoder rejecting non-canonical single-byte prefixes, leading length zeros, short payloads using long-length headers, and truncated/trailing bytes (`rlp.encode`, `rlp.decode`).
+4. **Generalized EVM ABI Codec (`za_try_abi_encode`, `za_try_abi_decode`)**: Static and dynamic head/tail encoder & decoder covering `uint8..256`, `int8..256`, `address`, `bool`, `bytes1..32`, `bytes`, `string`, `T[]`, and `T[k]`, using Limited-API 256-bit two's-complement conversion (`za_long_to_be32`), exact-type intersection guards, `ABIRegistry` mutation invalidation (`eth_abi` and `web3.codec`), and Ape `Ethereum.{encode_calldata,decode_calldata}` integration with an O(1) `id(abi)` weakref schema plan cache and direct `bytes.__new__(HexBytes, raw)` construction.
+
+### Paired Fresh-Process Ethereum Benchmark (9 rounds, compiler-free, CPython 3.12.16)
+
+All 7 unchanged Ethereum workloads run in `/tmp/epona-eth-venv` (104 pinned packages: `eth-ape`, `web3`, `eth-abi`, `rlp`, `eth-utils`, `eth-account`) with exact value + return-type parity asserted on every workload and **0 fallbacks**:
+
+| Workload | Baseline (`c64c64b`) | P0.1 (`93aa314`) | Stock (ms) | Epona CF (ms) | Speedup vs Stock | Tier 1 hits | Fallbacks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `ethereum-ape-calldata` (200×) | 0.57× (1.75× slower) | 0.99× | 32.626 | **1.503** | **21.70×** | 404 | 0 |
+| `ethereum-web3-codec` (200×) | 0.46× (2.17× slower) | 0.99× | 20.652 | **0.899** | **22.98×** | 404 | 0 |
+| `ethereum-eth-abi` (200×) | 0.47× (2.11× slower) | 0.99× | 20.242 | **0.889** | **22.78×** | 404 | 0 |
+| `ethereum-rlp` (200×) | 0.37× (2.73× slower) | 1.00× | 9.225 | **0.439** | **21.03×** | 405 | 0 |
+| `ethereum-checksum` (200×) | 0.34× (2.96× slower) | 1.00× | 10.479 | **0.274** | **38.23×** | 202 | 0 |
+| `ethereum-keccak` (200×) | 0.44× (2.29× slower) | 0.99× | 7.559 | **4.215** | **1.79×** | 202 | 0 |
+| `ethereum-sign-recover` (40×) | 0.73× (1.37× slower) | 0.99× | 26.774 | **20.738** | **1.29×** | 170 | 0 |
+| **7-workload geometric mean** | **0.47× (2.13× slower)** | **0.994×** | — | — | **11.12×** | — | **0** |
+
+**Profiled Ape optimization note:** Our initial Ape `encode_calldata`/`decode_calldata` hook used `WeakKeyDictionary[MethodABI, plan]` and achieved 4.38× (32.17 → 7.35 ms). Profiling revealed ~90% of the remaining 7.35 ms was `MethodABI.__hash__` recomputing `canonical_type` and `selector` on every lookup. Switching to an O(1) `id(abi)` cache keyed with `weakref.ref(abi, cleanup)` plus `bytes.__new__(HexBytes, raw)` brought `ethereum-ape-calldata` from 7.352 ms to **1.503 ms (21.70×)**.
+
+**Zero-import non-Ethereum isolation:** Installing Epona in a non-Ethereum process imports zero Ethereum modules (`eth_utils`, `rlp`, `eth_abi`, `ape`, `web3`, `eth_account`, `epona.tier3.lifter` all remain absent from `sys.modules`), preserving the P0.1 ~1% unsupported-code ceiling.
+
+**Verification:** Full `pytest` (92 passed, 1 skipped in `.venv`; 5/5 passed in `/tmp/epona-eth-venv`), 700+ randomized differential fuzz cases across Keccak/EIP-55/RLP/ABI/Web3/Ape including error/edge cases (0 mismatches), and CPython 3.11–3.15 cross-version ABI3 + hook qualification.
+
+[Full Ethereum benchmark JSON](results/p4-ethereum-speedup.json) · [Ethereum benchmark script](eth_bench.py)
+
+
 
 

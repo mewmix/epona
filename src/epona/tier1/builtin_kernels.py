@@ -59,3 +59,6 @@ def register_builtin_kernels(registry: KernelRegistry) -> None:
         ("xor_bytes", "byte_freq"),
         _fused_xor_byte_freq,
     )
+
+    from epona.tier1.eth_hooks import register_eth_hooks
+    register_eth_hooks(registry)

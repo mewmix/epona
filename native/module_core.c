@@ -38,6 +38,8 @@ typedef struct {
 
 typedef struct {
     PyObject *shift_64;
+    PyObject *mask_64;
+    PyObject *zero_int;
     PyObject *guard_fallback;
     PyObject *str_dict;
     PyObject *str_fields_set;
@@ -142,10 +144,20 @@ int za_is_bool(PyObject *o) { return PyBool_Check(o); }
 int za_is_float_exact(PyObject *o) { return PyFloat_CheckExact(o); }
 int za_is_unicode_exact(PyObject *o) { return PyUnicode_CheckExact(o); }
 int za_is_bytes_exact(PyObject *o) { return PyBytes_CheckExact(o); }
+int za_is_bytes_or_sub(PyObject *o) { return PyBytes_Check(o); }
+int za_is_bytearray_exact(PyObject *o) { return PyByteArray_CheckExact(o); }
 int za_is_list_exact(PyObject *o) { return PyList_CheckExact(o); }
 int za_is_tuple_exact(PyObject *o) { return PyTuple_CheckExact(o); }
 int za_is_dict_exact(PyObject *o) { return PyDict_CheckExact(o); }
 int za_is_unicode(PyObject *o) { return PyUnicode_Check(o); }
+
+PyObject *za_call_one(PyObject *callable, PyObject *arg) {
+    return PyObject_CallFunctionObjArgs(callable, arg, NULL);
+}
+
+int za_list_append(PyObject *list, PyObject *item) {
+    return PyList_Append(list, item);
+}
 
 int za_is_verified_str(PyObject *module, PyObject *o) {
     ModuleState *st = PyModule_GetState(module);
@@ -182,6 +194,113 @@ PyObject *za_long_from_limbs(PyObject *module, const uint64_t *limbs, size_t cou
         }
     }
     return value;
+}
+
+static inline void write_u64_be(uint8_t *dst, uint64_t v) {
+    dst[0] = (uint8_t)(v >> 56);
+    dst[1] = (uint8_t)(v >> 48);
+    dst[2] = (uint8_t)(v >> 40);
+    dst[3] = (uint8_t)(v >> 32);
+    dst[4] = (uint8_t)(v >> 24);
+    dst[5] = (uint8_t)(v >> 16);
+    dst[6] = (uint8_t)(v >> 8);
+    dst[7] = (uint8_t)(v);
+}
+
+static int extract_nonneg_u256_limbs(ModuleState *st, PyObject *nonneg, uint64_t limbs[4]) {
+    Py_INCREF(nonneg);
+    PyObject *cur = nonneg;
+    for (int i = 3; i >= 0; i--) {
+        PyObject *low = PyNumber_And(cur, st->mask_64);
+        if (!low) { Py_DECREF(cur); PyErr_Clear(); return -1; }
+        unsigned long long v = PyLong_AsUnsignedLongLong(low);
+        Py_DECREF(low);
+        if (v == (unsigned long long)-1 && PyErr_Occurred()) {
+            Py_DECREF(cur);
+            PyErr_Clear();
+            return -1;
+        }
+        limbs[i] = (uint64_t)v;
+        PyObject *next = PyNumber_Rshift(cur, st->shift_64);
+        Py_DECREF(cur);
+        if (!next) { PyErr_Clear(); return -1; }
+        cur = next;
+    }
+    int nonzero = PyObject_IsTrue(cur);
+    Py_DECREF(cur);
+    if (nonzero != 0) {
+        if (nonzero < 0) PyErr_Clear();
+        return -1;
+    }
+    return 0;
+}
+
+int za_long_to_be32(PyObject *module, PyObject *obj, int is_signed, uint16_t bits, uint8_t out[32]) {
+    if (bits < 8 || bits > 256 || (bits & 7u) != 0) return -1;
+    size_t pad = 32 - (size_t)(bits >> 3);
+    ModuleState *st = PyModule_GetState(module);
+
+    if (!is_signed) {
+        unsigned long long u = PyLong_AsUnsignedLongLong(obj);
+        if (!(u == (unsigned long long)-1 && PyErr_Occurred())) {
+            if (bits < 64 && u >= (1ULL << bits)) return -1;
+            memset(out, 0, 24);
+            write_u64_be(out + 24, (uint64_t)u);
+            return 0;
+        }
+        PyErr_Clear();
+        if (bits <= 64) return -1;
+        int is_neg = PyObject_RichCompareBool(obj, st->zero_int, Py_LT);
+        if (is_neg != 0) {
+            if (is_neg < 0) PyErr_Clear();
+            return -1;
+        }
+        uint64_t limbs[4];
+        if (extract_nonneg_u256_limbs(st, obj, limbs) < 0) return -1;
+        for (int i = 0; i < 4; i++) write_u64_be(out + i * 8, limbs[i]);
+        uint8_t acc = 0;
+        for (size_t i = 0; i < pad; i++) acc |= out[i];
+        return acc == 0 ? 0 : -1;
+    }
+
+    int ov = 0;
+    long long s = PyLong_AsLongLongAndOverflow(obj, &ov);
+    if (ov == 0 && !(s == -1 && PyErr_Occurred())) {
+        if (bits < 64) {
+            int64_t hi = (1LL << (bits - 1)) - 1;
+            int64_t lo = -(1LL << (bits - 1));
+            if (s < lo || s > hi) return -1;
+        }
+        memset(out, s < 0 ? 0xff : 0x00, 24);
+        write_u64_be(out + 24, (uint64_t)s);
+        return 0;
+    }
+    if (PyErr_Occurred()) PyErr_Clear();
+    if (bits <= 64) return -1;
+
+    int is_neg = PyObject_RichCompareBool(obj, st->zero_int, Py_LT);
+    if (is_neg < 0) { PyErr_Clear(); return -1; }
+    if (!is_neg) {
+        uint64_t limbs[4];
+        if (extract_nonneg_u256_limbs(st, obj, limbs) < 0) return -1;
+        for (int i = 0; i < 4; i++) write_u64_be(out + i * 8, limbs[i]);
+        uint8_t acc = 0;
+        for (size_t i = 0; i < pad; i++) acc |= out[i];
+        if (acc != 0 || (out[pad] & 0x80) != 0) return -1;
+        return 0;
+    } else {
+        PyObject *inv = PyNumber_Invert(obj);
+        if (!inv) { PyErr_Clear(); return -1; }
+        uint64_t limbs[4];
+        int rc = extract_nonneg_u256_limbs(st, inv, limbs);
+        Py_DECREF(inv);
+        if (rc < 0) return -1;
+        for (int i = 0; i < 4; i++) write_u64_be(out + i * 8, ~limbs[i]);
+        uint8_t all_ff = 0xff;
+        for (size_t i = 0; i < pad; i++) all_ff &= out[i];
+        if (all_ff != 0xff || (out[pad] & 0x80) == 0) return -1;
+        return 0;
+    }
 }
 
 int za_get_readonly_buffer(PyObject *obj, const uint8_t **out_ptr, size_t *out_len, Py_buffer *out_view) {
@@ -298,6 +417,18 @@ extern PyObject *za_bin_decode_field_at(
 );
 extern PyObject *za_bin_batch_sum_field(
     PyObject *, const BinFieldDesc *, size_t, int, size_t, PyObject *
+);
+
+extern PyObject *za_try_keccak256_bytes(PyObject *, PyObject *);
+extern PyObject *za_try_keccak256_text(PyObject *, PyObject *);
+extern PyObject *za_try_keccak256_hexstr(PyObject *, PyObject *);
+extern PyObject *za_try_to_checksum_address(PyObject *, PyObject *);
+extern PyObject *za_try_is_checksum_address(PyObject *, PyObject *);
+extern PyObject *za_try_rlp_encode(PyObject *, PyObject *);
+extern PyObject *za_try_rlp_decode(PyObject *, PyObject *, int);
+extern PyObject *za_try_abi_encode(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_abi_decode(
+    PyObject *, PyObject *, PyObject *, int, int, PyObject *, PyObject *, PyObject *
 );
 
 /* =========================================================================
@@ -1424,6 +1555,46 @@ static void release_direct_kernel_capsule(PyObject *cap) {
     Py_XDECREF(ctx);
 }
 
+static PyObject *py_try_rlp_decode(PyObject *m, PyObject *args) {
+    PyObject *data = NULL; int strict = 1;
+    if (!PyArg_ParseTuple(args, "O|p", &data, &strict)) return NULL;
+    return za_try_rlp_decode(m, data, strict);
+}
+
+static PyObject *py_try_abi_encode(PyObject *m, PyObject *args) {
+    PyObject *types = NULL, *vals = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &types, &vals)) return NULL;
+    return za_try_abi_encode(m, types, vals);
+}
+
+static PyObject *py_try_abi_decode(PyObject *m, PyObject *args) {
+    PyObject *types = NULL, *data = NULL;
+    int strict = 1, checksum_addr = 0;
+    PyObject *currency_cls = Py_None, *hexbytes_cls = Py_None, *names = Py_None;
+    if (!PyArg_ParseTuple(args, "OO|ppOOO", &types, &data, &strict, &checksum_addr,
+                          &currency_cls, &hexbytes_cls, &names)) {
+        return NULL;
+    }
+    return za_try_abi_decode(
+        m, types, data, strict, checksum_addr,
+        currency_cls == Py_None ? NULL : currency_cls,
+        hexbytes_cls == Py_None ? NULL : hexbytes_cls,
+        names == Py_None ? NULL : names
+    );
+}
+
+static PyObject *abi_to_checksum_address(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_to_checksum_address(g_core_module_ref, args[0]), guard_failed);
+}
+
+static PyObject *abi_is_checksum_address(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_is_checksum_address(g_core_module_ref, args[0]), guard_failed);
+}
+
 static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     if (!PyUnicode_Check(arg)) {
         PyErr_SetString(PyExc_TypeError, "kernel name must be str");
@@ -1446,6 +1617,8 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     else if (strcmp(name, "max_f64_seq") == 0) fn = (void *)abi_max_f64_seq;
     else if (strcmp(name, "count_byte_0") == 0) fn = (void *)abi_count_byte_0;
     else if (strcmp(name, "byte_freq") == 0) fn = (void *)abi_byte_freq;
+    else if (strcmp(name, "to_checksum_address") == 0) fn = (void *)abi_to_checksum_address;
+    else if (strcmp(name, "is_checksum_address") == 0) fn = (void *)abi_is_checksum_address;
     else if (strcmp(name, "affine_plan_fn") == 0) {
         fn = (void *)abi_eval_affine_plan;
         cap_name = "epona.ctx_fn_ptr";
@@ -1472,6 +1645,15 @@ static PyMethodDef module_methods[] = {
     {"try_count_byte", py_try_count_byte, METH_VARARGS, "SIMD byte counter."},
     {"try_xor_bytes", py_try_xor_bytes, METH_VARARGS, "SIMD repeating-key XOR (GIL-released for large buffers)."},
     {"try_byte_freq", za_try_byte_freq, METH_O, "256-bucket byte frequency histogram."},
+    {"try_keccak256_bytes", za_try_keccak256_bytes, METH_O, "Zig Keccak-256 hash over bytes/bytearray."},
+    {"try_keccak256_text", za_try_keccak256_text, METH_O, "Zig Keccak-256 hash over UTF-8 text."},
+    {"try_keccak256_hexstr", za_try_keccak256_hexstr, METH_O, "Zig SIMD unhex + Keccak-256 over hex string."},
+    {"try_to_checksum_address", za_try_to_checksum_address, METH_O, "Zig SIMD+Keccak EIP-55 checksum address formatter."},
+    {"try_is_checksum_address", za_try_is_checksum_address, METH_O, "Zig SIMD+Keccak EIP-55 checksum validator."},
+    {"try_rlp_encode", za_try_rlp_encode, METH_O, "Spec-exact Zig RLP encoder for bytes/list/tuple trees."},
+    {"try_rlp_decode", py_try_rlp_decode, METH_VARARGS, "Spec-exact Zig RLP decoder."},
+    {"try_abi_encode", py_try_abi_encode, METH_VARARGS, "Generalized Zig EVM ABI static+dynamic encoder."},
+    {"try_abi_decode", py_try_abi_decode, METH_VARARGS, "Generalized Zig EVM ABI static+dynamic decoder."},
     {"try_sum_list", za_try_sum_list, METH_O, "Guarded homogeneous list sum (i64 overflow-checked / exact f64)."},
     {"try_sum_i64_seq", py_try_sum_i64_seq, METH_VARARGS, "Guarded list/tuple i64 sum loop."},
     {"_try_affine_range_sum", py_try_affine_range_sum, METH_VARARGS, NULL},
@@ -1502,12 +1684,15 @@ static int module_exec(PyObject *module) {
     ModuleState *st = PyModule_GetState(module);
     g_core_module_ref = module;
     st->shift_64 = PyLong_FromLong(64);
+    st->mask_64 = PyLong_FromUnsignedLongLong(UINT64_MAX);
+    st->zero_int = PyLong_FromLong(0);
     st->guard_fallback = PyObject_CallNoArgs((PyObject *)&PyBaseObject_Type);
     st->str_dict = PyUnicode_InternFromString("__dict__");
     st->str_fields_set = PyUnicode_InternFromString("__pydantic_fields_set__");
     st->str_extra = PyUnicode_InternFromString("__pydantic_extra__");
     st->str_private = PyUnicode_InternFromString("__pydantic_private__");
-    if (!st->shift_64 || !st->guard_fallback || !st->str_dict || !st->str_fields_set || !st->str_extra || !st->str_private) return -1;
+    if (!st->shift_64 || !st->mask_64 || !st->zero_int || !st->guard_fallback ||
+        !st->str_dict || !st->str_fields_set || !st->str_extra || !st->str_private) return -1;
 
     PyObject *bases = PyTuple_Pack(1, (PyObject *)&PyUnicode_Type);
     if (!bases) return -1;
@@ -1540,6 +1725,8 @@ static void module_free(void *module_ptr) {
     ModuleState *st = PyModule_GetState((PyObject *)module_ptr);
     if (st) {
         Py_CLEAR(st->shift_64);
+        Py_CLEAR(st->mask_64);
+        Py_CLEAR(st->zero_int);
         Py_CLEAR(st->guard_fallback);
         Py_CLEAR(st->str_dict);
         Py_CLEAR(st->str_fields_set);
