@@ -42,6 +42,7 @@ typedef struct {
 #define ELEM_KIND_TUP2_I64_LIST_I64  4
 #define ELEM_KIND_TUP2_I64_LIST_F64  5
 #define ELEM_KIND_TUP2_I64_TUPLE_F64 6
+#define ELEM_KIND_DICT 7
 
 typedef enum {
     ZA_STATUS_OK = 0,
@@ -581,7 +582,14 @@ static int is_excluded_module(PyObject *mod_obj) {
     return 0;
 }
 
-static int args_can_be_observed(PyObject *const *args, int nargs) {
+static int code_has_string_literal(PyCodeObject *code) {
+    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(code->co_consts); i++) {
+        if (PyUnicode_CheckExact(PyTuple_GET_ITEM(code->co_consts, i))) return 1;
+    }
+    return 0;
+}
+
+static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int nargs) {
     for (int a = 0; a < nargs; a++) {
         PyObject *v = args[a];
         if (v == NULL) return 0;
@@ -604,6 +612,7 @@ static int args_can_be_observed(PyObject *const *args, int nargs) {
             if (!PyUnicode_IS_ASCII(v)) return 0;
             continue;
         }
+        if (tp == &PyDict_Type && code_has_string_literal(code)) continue;
         if (tp == &PyList_Type || tp == &PyTuple_Type) {
             int is_list = (tp == &PyList_Type);
             Py_ssize_t n = is_list ? PyList_GET_SIZE(v) : PyTuple_GET_SIZE(v);
@@ -670,6 +679,7 @@ static int args_can_be_observed(PyObject *const *args, int nargs) {
                 }
                 continue;
             }
+            if (etp == &PyDict_Type && code_has_string_literal(code)) continue;
             return 0;
         }
         return 0;
@@ -796,6 +806,7 @@ static inline uint8_t obj_sig_repr_tag(PyObject *lv) {
             return ELEM_KIND_INT;
         }
         if (etp == &PyFloat_Type) return ELEM_KIND_FLOAT;
+        if (etp == &PyDict_Type) return ELEM_KIND_DICT;
         return ELEM_KIND_OTHER;
     }
     if (tp == &PyTuple_Type) {
@@ -828,6 +839,7 @@ static inline uint8_t obj_sig_repr_tag(PyObject *lv) {
             return ELEM_KIND_INT;
         }
         if (etp == &PyFloat_Type) return ELEM_KIND_FLOAT;
+        if (etp == &PyDict_Type) return ELEM_KIND_DICT;
         return ELEM_KIND_OTHER;
     }
     return ELEM_KIND_ANY;
@@ -901,7 +913,7 @@ static inline ZaGuardStatus pic_entry_match(
             }
             if (EPONA_UNLIKELY(check_ek && ent->elem_kinds[a] != ELEM_KIND_ANY)) {
                 uint8_t ek = ent->elem_kinds[a];
-                if (ek >= ELEM_KIND_TUP2_I64_LIST_I64) {
+                if (ek >= ELEM_KIND_TUP2_I64_LIST_I64 && ek <= ELEM_KIND_TUP2_I64_TUPLE_F64) {
                     if (EPONA_UNLIKELY(gt != (PyObject *)&PyTuple_Type || PyTuple_GET_SIZE(lv) != 2)) {
                         return ZA_STATUS_REPR_MISMATCH;
                     }
@@ -950,6 +962,8 @@ static inline ZaGuardStatus pic_entry_match(
                         if (EPONA_UNLIKELY(etp != &PyFloat_Type)) {
                             return ZA_STATUS_REPR_MISMATCH;
                         }
+                    } else if (ek == ELEM_KIND_DICT && EPONA_UNLIKELY(etp != &PyDict_Type)) {
+                        return ZA_STATUS_REPR_MISMATCH;
                     }
                 }
             }
@@ -1131,7 +1145,7 @@ static EPONA_COLD PyObject *za_eval_cold(
                         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
                     }
                 }
-                if (!args_can_be_observed(locals, nargs)) {
+                if (!args_can_be_observed(code, locals, nargs)) {
                     reject_sig_internal(meta, locals, nargs);
                     return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
                 }
@@ -1819,7 +1833,7 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
                     return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
                 }
             }
-            if (!args_can_be_observed(args, nargs)) {
+            if (!args_can_be_observed(code, args, nargs)) {
                 reject_sig_internal(meta, args, nargs);
                 if (meta->state == STATE_BLACKLISTED) {
                     unhook_function(func);
@@ -1932,7 +1946,7 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
             meta->retries < 16) {
             uint64_t sh = compute_sig_hash(args, code_nargs);
             if (!sig_is_rejected(spec, sh)) {
-                if (!args_can_be_observed(args, code_nargs)) {
+                if (!args_can_be_observed(code, args, code_nargs)) {
                     reject_sig_internal(meta, args, code_nargs);
                     return &g_fallback_marker;
                 }
@@ -1956,7 +1970,7 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
         spec->rejected_sig_count = 0;
         meta->state = STATE_COLD;
         meta->call_count = g_hot_threshold;
-        if (!args_can_be_observed(args, code_nargs)) {
+        if (!args_can_be_observed(code, args, code_nargs)) {
             reject_sig_internal(meta, args, code_nargs);
             return &g_fallback_marker;
         }
@@ -2327,8 +2341,8 @@ static int parse_elem_kinds(PyObject *elem_kinds, Py_ssize_t nargs, uint8_t out_
     for (Py_ssize_t i = 0; i < nargs && i < 8; i++) {
         long v = PyLong_AsLong(PyTuple_GET_ITEM(elem_kinds, i));
         if (v == -1 && PyErr_Occurred()) return -1;
-        if (v < 0 || v > 6 || v == ELEM_KIND_OTHER) {
-            PyErr_SetString(PyExc_ValueError, "elem_kinds values must be in 0..2 or 4..6");
+        if (v < 0 || v > ELEM_KIND_DICT || v == ELEM_KIND_OTHER) {
+            PyErr_SetString(PyExc_ValueError, "elem_kinds values must be in 0..2 or 4..7");
             return -1;
         }
         out_ek[i] = (uint8_t)v;

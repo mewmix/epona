@@ -409,10 +409,18 @@ def test_vm_bytecode_verifier_rejects_malformed_programs():
         (inst(96, 0, 0, 0, 0) + deopt, b"", b"", b"", b"\x01", b"", 0, 1, 1, 0),
         # List return kind without fresh list
         (deopt, b"", b"", b"", b"", b"", 0, 1, 7, 0),
+        # Illegal indexing mode and missing dictionary projection key table
+        (inst(99, imm=2) + deopt, b"", b"", b"", b"", b"", 0, 1, 1, 0),
+        (inst(100) + deopt, b"", b"", b"", b"", b"", 0, 1, 1, 0),
+        # Return kind must fit before narrowing to uint8
+        (deopt, b"", b"", b"", b"", b"", 0, 1, 257, 0),
     ]
     for code_b, consts_b, pk, ps, fk, rt, nslots, nregs, rkind, epc in bad_cases:
         with pytest.raises(ValueError):
             core.make_vm_kernel(code_b, consts_b, pk, ps, fk, rt, nslots, nregs, rkind, epc, False, False, False)
+    with pytest.raises(TypeError, match="field keys must be exact strings"):
+        core.make_vm_kernel(inst(100) + deopt, b"", b"", b"", b"", b"",
+                            0, 1, 1, 0, False, False, False, (object(),))
 
 
 def test_vm_deep_recursion_safe_deopt():

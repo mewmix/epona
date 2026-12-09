@@ -37,6 +37,9 @@ pub const TY_TUPLE_RET: u8 = 11;
 pub const TY_TUPLE2_I64_LIST_F64: u8 = 12;
 pub const TY_TUPLE2_I64_LIST_I64: u8 = 13;
 pub const TY_TUPLE2_I64_TUPLE_F64: u8 = 14;
+pub const TY_DICT: u8 = 15;
+pub const TY_LIST_DICT: u8 = 16;
+pub const TY_TUPLE_DICT: u8 = 17;
 
 // VM Opcodes (must match src/epona/tier3/vm_compiler.py)
 pub const OP_CONST: u8 = 1; // regs[dst] = consts[imm]
@@ -135,6 +138,8 @@ pub const OP_FLIST_INSERT: u8 = 97; // dst=fl_id, a=idx_r, b=val_r
 
 // Tuple-2 unpack from pre-unboxed parameter slots
 pub const OP_UNPACK_TUP2: u8 = 98; // dst=elem0_r, a=elem1_r, b=param_idx
+pub const OP_SEQ_CONTAINS_I64: u8 = 99; // dst=bool_r, a=seq_r, b=needle_r, imm=may index
+pub const OP_DICT_GET_I64: u8 = 100; // dst=val_r, a=dict_handle_r, imm=field key index
 
 // Math unary ids
 const MATH_SQRT: i32 = 0;
@@ -177,6 +182,7 @@ pub const VmProgram = extern struct {
     is_recursive: u8,
     can_release_gil: u8,
     entry_pc: u32,
+    field_keys: Object,
 };
 
 const SeqKind = enum(u8) {
@@ -187,6 +193,9 @@ const SeqKind = enum(u8) {
     stream_list_f64 = 4,
     stream_tuple_i64 = 5,
     stream_tuple_f64 = 6,
+    dict = 7,
+    stream_list_dict = 8,
+    stream_tuple_dict = 9,
 };
 
 const SeqBuf = struct {
@@ -196,6 +205,10 @@ const SeqBuf = struct {
     ptr_u64: [*]const u64 = undefined,
     py_obj: Object = null,
     heap_u64: ?[]u64 = null,
+    membership: std.AutoHashMapUnmanaged(u64, void) = .{},
+    scanned: usize = 0,
+    index_disabled: bool = false,
+    validated_dict: Object = null,
 };
 
 const MAX_REGS = 256;
@@ -312,7 +325,7 @@ inline fn cmpOrder(ord_opt: ?std.math.Order, cmp_kind: i32) u64 {
     return if (cmp_kind == 3) 1 else 0;
 }
 
-inline fn seqLoadElem(seq: *const SeqBuf, idx: usize) ?u64 {
+inline fn seqLoadElem(seq: *const SeqBuf, idx: usize, sid: usize) ?u64 {
     switch (seq.kind) {
         .bytes_u8 => return @as(u64, seq.ptr_u8[idx]),
         .buf_u64 => return seq.ptr_u64[idx],
@@ -340,8 +353,66 @@ inline fn seqLoadElem(seq: *const SeqBuf, idx: usize) ?u64 {
             const v = k.extractExactF64(it) orelse return null;
             return fromF64(v);
         },
-        .empty => return null,
+        .stream_list_dict, .stream_tuple_dict => return @as(u64, idx) * MAX_SEQS + sid,
+        .empty, .dict => return null,
     }
+}
+
+fn dictGetI64(seq: *SeqBuf, idx: usize, field: Object) ?u64 {
+    const dict = switch (seq.kind) {
+        .dict => seq.py_obj,
+        .stream_list_dict => k.za_list_get_borrowed(seq.py_obj, @intCast(idx)),
+        .stream_tuple_dict => k.za_tuple_get_borrowed(seq.py_obj, @intCast(idx)),
+        else => return null,
+    };
+    if (dict == null) return null;
+    if (dict != seq.validated_dict) {
+        if (k.za_is_dict_exact(dict) == 0) return null;
+        // Even an exact dict can contain a key with user-defined equality.
+        // Prove that lookup cannot call it before probing any field.
+        var pos: py.Py_ssize_t = 0;
+        var key: Object = null;
+        while (py.PyDict_Next(dict, &pos, &key, null) != 0) {
+            if (k.za_is_unicode_exact(key) == 0) return null;
+        }
+        seq.validated_dict = dict;
+    }
+    const value = py.PyDict_GetItemWithError(dict, field);
+    if (value == null) {
+        if (py.PyErr_Occurred() != null) py.PyErr_Clear();
+        return null;
+    }
+    return fromI64(k.extractExactI64(value) orelse return null);
+}
+
+fn containsI64(seq: *SeqBuf, needle: u64, may_index: bool, alloc: std.mem.Allocator) ?bool {
+    switch (seq.kind) {
+        .stream_list_i64, .stream_tuple_i64, .buf_u64 => {},
+        else => return null,
+    }
+    if (seq.membership.count() != 0) return seq.membership.contains(needle);
+    if (may_index and seq.len >= 32 and seq.scanned >= seq.len *| 2 and !seq.index_disabled) {
+        // Build only after prior scans have paid for this traversal. Duplicate
+        // keys occupy one entry and the index lives for this invocation only.
+        for (0..seq.len) |i| {
+            const value = seqLoadElem(seq, i, 0) orelse return null;
+            seq.membership.put(alloc, value, {}) catch {
+                seq.membership.deinit(alloc);
+                seq.membership = .{};
+                seq.index_disabled = true;
+                break;
+            };
+        } else return seq.membership.contains(needle);
+    }
+    for (0..seq.len) |i| {
+        const value = seqLoadElem(seq, i, 0) orelse return null;
+        if (value == needle) {
+            seq.scanned +|= i + 1;
+            return true;
+        }
+    }
+    seq.scanned +|= seq.len;
+    return false;
 }
 
 fn unboxSeq(
@@ -387,6 +458,21 @@ fn unboxSeq(
                 if (slice[i] >= 128) return false;
             }
             out_seq.* = .{ .kind = .bytes_u8, .len = ulen, .ptr_u8 = slice };
+            return true;
+        },
+        TY_DICT => {
+            if (k.za_is_dict_exact(obj) == 0) return false;
+            out_seq.* = .{ .kind = .dict, .len = 1, .py_obj = obj };
+            return true;
+        },
+        TY_LIST_DICT, TY_TUPLE_DICT => {
+            const is_list = kind == TY_LIST_DICT;
+            if (is_list) {
+                if (k.za_is_list_exact(obj) == 0) return false;
+            } else if (k.za_is_tuple_exact(obj) == 0) return false;
+            const n: usize = @intCast(if (is_list) py.PyList_Size(obj) else py.PyTuple_Size(obj));
+            if (n > std.math.maxInt(u64) / MAX_SEQS) return false;
+            out_seq.* = .{ .kind = if (is_list) .stream_list_dict else .stream_tuple_dict, .len = n, .py_obj = obj };
             return true;
         },
         TY_LIST_I64, TY_LIST_F64, TY_TUPLE_I64, TY_TUPLE_F64 => {
@@ -449,7 +535,7 @@ fn vmExecFrame(
     init_params: *const [8]u64,
     tup2_elem0: *const [8]u64,
     tup2_elem1: *const [8]u64,
-    seqs: *const [MAX_SEQS]SeqBuf,
+    seqs: *[MAX_SEQS]SeqBuf,
     fresh: *[MAX_FRESH]std.ArrayListUnmanaged(u64),
     alloc: std.mem.Allocator,
     depth: u32,
@@ -1031,7 +1117,39 @@ fn vmExecFrame(
                 deopt.* = true;
                 return 0;
             };
-            regs[inst.dst] = seqLoadElem(seq, ui) orelse {
+            regs[inst.dst] = seqLoadElem(seq, ui, sid) orelse {
+                deopt.* = true;
+                return 0;
+            };
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_SEQ_CONTAINS_I64 => {
+            const handle = regs[inst.a];
+            if (handle >= MAX_SEQS) {
+                deopt.* = true;
+                return 0;
+            }
+            const found = containsI64(&seqs[@intCast(handle)], regs[inst.b], inst.imm != 0, alloc) orelse {
+                deopt.* = true;
+                return 0;
+            };
+            regs[inst.dst] = @intFromBool(found);
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_DICT_GET_I64 => {
+            const handle = regs[inst.a];
+            const seq = &seqs[handle % MAX_SEQS];
+            const index = handle / MAX_SEQS;
+            if (index >= seq.len) {
+                deopt.* = true;
+                return 0;
+            }
+            const key = k.za_tuple_get_borrowed(prog.field_keys, inst.imm);
+            regs[inst.dst] = dictGetI64(seq, @intCast(index), key) orelse {
                 deopt.* = true;
                 return 0;
             };
@@ -1058,7 +1176,7 @@ fn vmExecFrame(
                     deopt.* = true;
                     return 0;
                 }
-                regs[inst.dst] = seqLoadElem(&seqs[sid], idx) orelse {
+                regs[inst.dst] = seqLoadElem(&seqs[sid], idx, sid) orelse {
                     deopt.* = true;
                     return 0;
                 };
@@ -1080,7 +1198,7 @@ fn vmExecFrame(
             var acc: i128 = 0;
             var i: usize = 0;
             while (i < seq.len) : (i += 1) {
-                const w = seqLoadElem(seq, i) orelse { deopt.* = true; return 0; };
+                const w = seqLoadElem(seq, i, sid) orelse { deopt.* = true; return 0; };
                 acc += @as(i128, asI64(w));
             }
             if (acc < std.math.minInt(i64) or acc > std.math.maxInt(i64)) { deopt.* = true; return 0; }
@@ -1099,7 +1217,7 @@ fn vmExecFrame(
             var acc: f64 = 0.0;
             var i: usize = 0;
             while (i < seq.len) : (i += 1) {
-                const w = seqLoadElem(seq, i) orelse { deopt.* = true; return 0; };
+                const w = seqLoadElem(seq, i, sid) orelse { deopt.* = true; return 0; };
                 acc += asF64(w);
             }
             regs[inst.dst] = fromF64(acc);
@@ -1380,6 +1498,7 @@ pub export fn za_vm_exec(
     defer {
         for (0..seq_count) |si| {
             if (seqs[si].heap_u64) |h| alloc.free(h);
+            seqs[si].membership.deinit(alloc);
         }
     }
 
@@ -1417,7 +1536,8 @@ pub export fn za_vm_exec(
                 }
                 init_params[pi] = 0;
             },
-            TY_BYTES, TY_BYTEARRAY, TY_STR, TY_LIST_I64, TY_LIST_F64, TY_TUPLE_I64, TY_TUPLE_F64 => {
+            TY_BYTES, TY_BYTEARRAY, TY_STR, TY_LIST_I64, TY_LIST_F64, TY_TUPLE_I64, TY_TUPLE_F64,
+            TY_DICT, TY_LIST_DICT, TY_TUPLE_DICT => {
                 if (seq_count >= MAX_SEQS) {
                     guard_failed.* = 1;
                     return null;

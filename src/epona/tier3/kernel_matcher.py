@@ -1342,6 +1342,26 @@ def _match_linear_recurrence2(ir: IRFunction, reachable: set[int]) -> tuple[str,
     return "core.direct.linear_recurrence2", cap
 
 
+def match_repeated_membership(ir: IRFunction, membership_blocks: set[int]) -> bool:
+    """Identify membership probes on CFG cycles, including nested loops."""
+    indexed = False
+    for bid in membership_blocks:
+        seen = set()
+        pending = list(ir.blocks[bid].term.targets)
+        while pending:
+            target = pending.pop()
+            if target == bid:
+                for inst in ir.blocks[bid].insts:
+                    if inst.op == "seq_contains_i64":
+                        inst.attrs["index"] = True
+                indexed = True
+                break
+            if target not in seen:
+                seen.add(target)
+                pending.extend(ir.blocks[target].term.targets)
+    return indexed
+
+
 def match_precompiled_kernel(ir: IRFunction) -> tuple[str, Any] | None:
     """Return `(kernel_name, capsule_or_callable)` if `ir` matches a verified complete kernel shape."""
     if not CORE_AVAILABLE or ir.dependencies:

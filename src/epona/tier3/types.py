@@ -16,6 +16,9 @@ class TypeKind(Enum):
     LIST_F64 = "list[f64]"
     TUPLE_I64 = "tuple[i64]"
     TUPLE_F64 = "tuple[f64]"
+    DICT = "dict"
+    LIST_DICT = "list[dict]"
+    TUPLE_DICT = "tuple[dict]"
     TUPLE2_I64_LIST_I64 = "tuple[i64,list[i64]]"
     TUPLE2_I64_LIST_F64 = "tuple[i64,list[f64]]"
     TUPLE2_I64_TUPLE_F64 = "tuple[i64,tuple[f64]]"
@@ -37,6 +40,8 @@ class TypeKind(Enum):
             TypeKind.LIST_F64,
             TypeKind.TUPLE_I64,
             TypeKind.TUPLE_F64,
+            TypeKind.LIST_DICT,
+            TypeKind.TUPLE_DICT,
         )
 
     @property
@@ -54,6 +59,8 @@ class TypeKind(Enum):
             TypeKind.LIST_F64: TypeKind.F64,
             TypeKind.TUPLE_I64: TypeKind.I64,
             TypeKind.TUPLE_F64: TypeKind.F64,
+            TypeKind.LIST_DICT: TypeKind.DICT,
+            TypeKind.TUPLE_DICT: TypeKind.DICT,
             TypeKind.BYTES: TypeKind.I64,
             TypeKind.BYTEARRAY: TypeKind.I64,
             TypeKind.STR: TypeKind.I64,
@@ -73,6 +80,9 @@ class TypeKind(Enum):
             TypeKind.LIST_F64: list,
             TypeKind.TUPLE_I64: tuple,
             TypeKind.TUPLE_F64: tuple,
+            TypeKind.DICT: dict,
+            TypeKind.LIST_DICT: list,
+            TypeKind.TUPLE_DICT: tuple,
             TypeKind.TUPLE2_I64_LIST_I64: tuple,
             TypeKind.TUPLE2_I64_LIST_F64: tuple,
             TypeKind.TUPLE2_I64_TUPLE_F64: tuple,
@@ -94,6 +104,8 @@ class TypeKind(Enum):
             return 5
         if self == TypeKind.TUPLE2_I64_TUPLE_F64:
             return 6
+        if self in (TypeKind.LIST_DICT, TypeKind.TUPLE_DICT):
+            return 7
         return 0
 
 
@@ -141,6 +153,8 @@ def observe_value_type(val: Any, *, max_sample: int = 16) -> TypeKind:
         return TypeKind.UNKNOWN
     if tp is range:
         return TypeKind.RANGE
+    if tp is dict:
+        return TypeKind.DICT
     if val is None:
         return TypeKind.NONE
     if tp is list or tp is tuple:
@@ -149,6 +163,8 @@ def observe_value_type(val: Any, *, max_sample: int = 16) -> TypeKind:
             return TypeKind.UNKNOWN
         x0 = val[0]
         t0 = type(x0)
+        if t0 is dict:
+            return TypeKind.LIST_DICT if tp is list else TypeKind.TUPLE_DICT
         if tp is tuple and n == 2 and t0 is int and _I64_MIN <= x0 <= _I64_MAX:
             x1 = val[1]
             t1 = type(x1)

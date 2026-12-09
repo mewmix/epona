@@ -5,6 +5,21 @@ from __future__ import annotations
 from epona.tier3.types import TypeKind
 
 
+# Positions of fresh list operands. Scalar slots and SSA registers share the
+# same integer namespace in instruction arguments, so uses must be explicit.
+_FRESH_LIST_OPERANDS = {
+    "check_fresh_list": (0,),
+    "list_new": (0,), "list_repeat": (0,), "list_range": (0,),
+    "list_append": (0,), "list_rev_prefix": (0,),
+    "alias_list": (0, 1), "list_copy": (0, 1),
+    "fresh_list_len": (0,), "fresh_list_materialize": (0,),
+    "fresh_list_sum_i64": (0,), "fresh_list_sum_f64": (0,),
+    "fresh_list_get_i64": (0,), "fresh_list_get_f64": (0,),
+    "fresh_list_set": (0,), "fresh_list_pop": (0,), "fresh_list_insert": (0,),
+    "fresh_list_next": (1,),
+}
+
+
 class IRInst:
     """Single typed IR operation writing to optional destination SSA register `dst`."""
 
@@ -23,6 +38,9 @@ class IRInst:
         self.ty = ty
         self.args = args
         self.attrs = {} if attrs is None else attrs
+
+    def fresh_list_slots(self) -> tuple[int, ...]:
+        return tuple(self.args[i] for i in _FRESH_LIST_OPERANDS.get(self.op, ()))
 
     def __repr__(self) -> str:
         return f"IRInst(op={self.op!r}, dst={self.dst!r}, ty={self.ty!r}, args={self.args!r}, attrs={self.attrs!r})"
@@ -87,7 +105,7 @@ class IRFunction:
         "return_type", "return_tuple_types", "watched_globals", "dependencies",
         "lift_assumptions", "stream_inputs", "inlined_calls", "uses_builtins",
         "has_loop", "is_recursive", "can_release_gil", "optimizations_applied",
-        "reg_types", "next_reg",
+        "reg_types", "next_reg", "requires_vm",
     )
 
     def __init__(
@@ -133,6 +151,7 @@ class IRFunction:
         self.optimizations_applied = [] if optimizations_applied is None else optimizations_applied
         self.reg_types = {} if reg_types is None else reg_types
         self.next_reg = next_reg
+        self.requires_vm = False
 
     def new_reg(self, ty: TypeKind) -> int:
         r = self.next_reg
