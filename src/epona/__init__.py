@@ -141,10 +141,10 @@ class AcceleratorRuntime:
                 finder = _LazyModuleHookFinder("jsonschema", self._activate_jsonschema)
                 self._tier2_finder = finder
                 sys.meta_path.insert(0, finder)
-        if self.config.enable_tier1:
-            self.tier1.install()
         if self.config.enable_tier3:
             self.tier3.install()
+        if self.config.enable_tier1:
+            self.tier1.install()
         from epona.native_loader import HOOK_AVAILABLE, hook
         self._fast_kernel_base = int(hook.get_stats().get("fast_kernel_matches", 0)) if HOOK_AVAILABLE else 0
         self._installed = True

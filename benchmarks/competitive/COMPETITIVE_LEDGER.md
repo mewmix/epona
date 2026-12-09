@@ -382,3 +382,38 @@ This empirical split directly validates P1.2: keeping 256-bit arithmetic native-
 **Verification:** Full 3.12 `pytest` (99 passed, 1 skipped in `.venv`, including Hypothesis differential tests on `poly_range_sum` and `linear_recurrence2`), `/tmp/epona-eth-venv` `test_eth_kernels.py` (5/5 passed), and CPython 3.11, 3.13, 3.14, and 3.15 cross-version ABI3 + hook qualification (40 passed, 1 skipped on each version across `test_ir_vm_and_math.py`, `test_eval_hook.py`, `test_p0_safety.py`, `test_portability.py`, `test_eth_kernels.py`).
 
 [Full Checkpoint 5 JSON results](results/p5-ir-vm-math-wide.json) · [Checkpoint 5 benchmark script](p5_vm_math_bench.py)
+
+## 13. Checkpoint 6B — Unchanged Real-World Application Acceleration (NetworkX 24.69×, Jinja2 1.77×, Django 1.43×, Compiler-Free)
+
+Guided directly by the P0.2 application census (where `betweenness_centrality` + `triangles` + Dijkstra accounted for >92% of `networkx_graph`, `markupsafe.escape` + `Markup.__new__` accounted for 66% of `jinja2_render`, and `conditional_escape` accounted for 33% of `django_template`), we added two portable Limited-API (`Py_LIMITED_API 0x030B0000`) native subsystems inside `_epona_core.abi3.so` wired via zero-import lazy Tier 1 hooks (`src/epona/tier1/app_hooks.py`):
+
+1. **Zig SIMD HTML Escape (`native/text_kernels.zig`, `HtmlEscaper` + direct C-ABI capsule)**:
+   - Scans 16-byte UTF-8 vectors for `& < > " '` with a zero-copy fast path when no special characters occur, and constructs `Markup` / `SafeString` directly via `PyType_GetSlot(&PyUnicode_Type, Py_tp_new)` in C — eliminating both the Python `escape()` wrapper and `Markup.__new__` / `conditional_escape` frames while preserving exact MarkupSafe (`&#34;`/`&#39;`) vs Django (`&quot;`/`&#x27;`) entity semantics and `__html__` / `SafeString` contracts.
+   - Attaches both a C `HtmlEscaper` callable for newly compiled templates and a direct C-ABI `"epona.ctx_native_fn"` capsule onto `markupsafe.escape.__code__` and `django.utils.html.conditional_escape.__code__` (after fixing `AcceleratorRuntime.install()` to initialize the Tier 3 hook before Tier 1 capsule attachment) so **already-compiled** templates also dispatch straight to Zig SIMD via vectorcall.
+2. **Zig Unboxed CSR Graph Kernels (`native/graph_kernels.zig`)**:
+   - Extracts exact `nx.Graph` / `nx.DiGraph` (`G._adj` dict-of-dicts) into flat CSR arrays in C and executes:
+     - **Brandes unweighted betweenness centrality** (`za_graph_betweenness_unweighted`) with exact NetworkX 3.7 `create_py_random_state` sampling and `_rescale` (directed/undirected, `endpoints`, `normalized`, `k`-sampled source/non-source scaling).
+     - **Oriented-DAG two-pointer triangle counting** (`za_graph_triangles`), matching `nx.triangles(G, nodes)` for `None`, single node, and node iterables.
+     - **Binary-heap weighted Dijkstra** (`za_graph_dijkstra_length`), preserving exact `int(0)` source distance, integer vs float weight types, hidden `None` edges, `cutoff`, and conservative fallback on negative weights or missing sources.
+
+### Paired Fresh-Process Real-World Application Benchmark (7 rounds, compiler-free, CPython 3.12.16)
+
+All 8 unchanged workloads run in `/tmp/epona-apps-venv` with interleaved fresh processes and exact output parity verified on every round:
+
+| Workload | Stock (ms) | Epona CF (ms) | Speedup | Native Hits | Fallbacks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `networkx_graph` | 303.21 | **12.28** | **24.69×** | 18 (Tier 1) | 0 |
+| `jinja2_render` (pre-compiled) | 55.39 | **31.21** | **1.77×** | 49,200 (C-ABI capsule) | 0 |
+| `jinja2_render_post` (post-install) | 55.86 | **32.57** | **1.71×** | 49,206 (Tier 1) | 0 |
+| `django_template` | 175.46 | **122.57** | **1.43×** | 41,600 (Tier 1) | 0 |
+| `sqlalchemy_compile` *(unsupported)* | 628.68 | 631.84 | 0.99× | 0 | 0 |
+| `sympy_expand` *(unsupported)* | 93.60 | 95.79 | 0.98× | 0 | 0 |
+| `black_format` *(unsupported)* | 1110.90 | 1113.41 | 1.00× | 0 | 0 |
+| `pygments_highlight` *(unsupported)* | 943.78 | 931.69 | 1.01× | 0 | 0 |
+
+**Zero-import isolation:** Verified via subprocess test that installing Epona in a clean process imports none of `markupsafe`, `jinja2`, `django`, or `networkx`, preserving the P0.1 ~1–2% unsupported-code bound across `sqlalchemy_compile`, `sympy_expand`, `black_format`, and `pygments_highlight`.
+
+**Verification:** `zig test` passed on both `native/text_kernels.zig` and `native/graph_kernels.zig`; `/tmp/epona-apps-venv` `tests/test_app_kernels.py` 7/7 passed (randomized NetworkX ER/BA/directed/self-loop/hidden-edge/exception differential parity, Jinja2 & Django differential + uninstall parity); full 3.12 `pytest` (106 passed, 3 skipped) and CPython 3.11, 3.13, 3.14, 3.15 cross-version ABI3 + hook qualification passed.
+
+[Full Checkpoint 6B JSON results](results/p6-real-apps.json) · [Checkpoint 6B benchmark script](p6_apps_bench.py)
+

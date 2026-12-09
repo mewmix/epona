@@ -48,6 +48,7 @@ class Telemetry:
     __slots__ = (
         "tier1_hits",
         "tier1_fallbacks",
+        "tier1_stat_providers",
         "tier2_hits",
         "tier2_fallbacks",
         "tier2_schemas_compiled",
@@ -63,6 +64,7 @@ class Telemetry:
     def __init__(self) -> None:
         self.tier1_hits: Counter[str] = Counter()
         self.tier1_fallbacks: Counter[str] = Counter()
+        self.tier1_stat_providers: list[tuple[str, Any]] = []
         self.tier2_hits: Counter[str] = Counter()
         self.tier2_fallbacks: Counter[str] = Counter()
         self.tier2_schemas_compiled: int = 0
@@ -77,6 +79,7 @@ class Telemetry:
     def reset(self) -> None:
         self.tier1_hits.clear()
         self.tier1_fallbacks.clear()
+        self.tier1_stat_providers.clear()
         self.tier2_hits.clear()
         self.tier2_fallbacks.clear()
         self.tier2_schemas_compiled = 0
@@ -90,8 +93,19 @@ class Telemetry:
 
     def snapshot(self, hook_stats: dict[str, Any] | None = None) -> dict[str, Any]:
         hs = hook_stats or {}
-        t1_h = sum(self.tier1_hits.values())
-        t1_f = sum(self.tier1_fallbacks.values())
+        by_t1_h = Counter(self.tier1_hits)
+        by_t1_f = Counter(self.tier1_fallbacks)
+        for name, prov in self.tier1_stat_providers:
+            try:
+                ph, pf = prov.stats()
+            except Exception:
+                continue
+            if ph:
+                by_t1_h[name] += ph
+            if pf:
+                by_t1_f[name] += pf
+        t1_h = sum(by_t1_h.values())
+        t1_f = sum(by_t1_f.values())
         t2_h = sum(self.tier2_hits.values())
         t2_f = sum(self.tier2_fallbacks.values())
         t3_h = int(hs.get("native_hits", 0))
@@ -108,8 +122,8 @@ class Telemetry:
             "tier1": {
                 "hits": t1_h,
                 "fallbacks": t1_f,
-                "by_kernel_hits": dict(self.tier1_hits),
-                "by_kernel_fallbacks": dict(self.tier1_fallbacks),
+                "by_kernel_hits": dict(by_t1_h),
+                "by_kernel_fallbacks": dict(by_t1_f),
             },
             "tier2": {
                 "hits": t2_h,

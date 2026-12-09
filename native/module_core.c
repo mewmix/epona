@@ -54,6 +54,8 @@ typedef struct {
     allocfunc lazy_record_alloc;
     PyTypeObject *modring_type;
     allocfunc modring_alloc;
+    PyTypeObject *html_escaper_type;
+    allocfunc html_escaper_alloc;
 } ModuleState;
 
 typedef struct {
@@ -2252,6 +2254,753 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     return cap;
 }
 
+/* =========================================================================
+ * SIMD HTML Escape (MarkupSafe / Jinja2 / Django) + NetworkX CSR Kernels
+ * ========================================================================= */
+
+extern Py_ssize_t za_html_escape_measure(const uint8_t *src, size_t len, uint8_t mode);
+extern size_t za_html_escape_write(const uint8_t *src, size_t len, uint8_t mode, uint8_t *dst);
+
+extern int za_graph_betweenness_unweighted(
+    uint32_t n,
+    const uint32_t *offsets,
+    const uint32_t *neighbors,
+    const uint32_t *sources,
+    uint32_t nsources,
+    uint8_t is_sampled,
+    uint8_t directed,
+    uint8_t normalized,
+    uint8_t endpoints,
+    double *out_bc
+);
+
+extern int za_graph_triangles(
+    uint32_t n,
+    const uint32_t *offsets,
+    const uint32_t *neighbors,
+    uint64_t *out_tri
+);
+
+extern int za_graph_dijkstra_length(
+    uint32_t n,
+    const uint32_t *offsets,
+    const uint32_t *neighbors,
+    const double *weights,
+    uint32_t source,
+    uint8_t has_cutoff,
+    double cutoff,
+    uint8_t check_exact_int,
+    double *out_dist,
+    uint8_t *out_reached
+);
+
+typedef struct {
+    PyTypeObject *target_cls; /* Owned ref, or NULL for plain str */
+    newfunc str_tp_new;
+    uint8_t mode;             /* 0=markupsafe, 1=django/stdlib */
+    uint8_t passthrough_self; /* 1=return exact target_cls instances untouched */
+} ZaHtmlEscapeCtx;
+
+static inline PyObject *html_escape_fast_core(
+    const ZaHtmlEscapeCtx *ctx,
+    PyObject *arg,
+    int *is_hit
+) {
+    if (PyUnicode_CheckExact(arg)) {
+        Py_ssize_t slen = 0;
+        const char *utf8 = PyUnicode_AsUTF8AndSize(arg, &slen);
+        if (!utf8) {
+            *is_hit = 1;
+            return NULL;
+        }
+        Py_ssize_t out_len = za_html_escape_measure((const uint8_t *)utf8, (size_t)slen, ctx->mode);
+        PyObject *escaped = NULL;
+        if (out_len < 0) {
+            Py_INCREF(arg);
+            escaped = arg;
+        } else {
+            char stk[2048];
+            char *buf = stk;
+            if ((size_t)out_len > sizeof(stk)) {
+                buf = (char *)malloc((size_t)out_len);
+                if (!buf) {
+                    *is_hit = 1;
+                    return PyErr_NoMemory();
+                }
+            }
+            za_html_escape_write((const uint8_t *)utf8, (size_t)slen, ctx->mode, (uint8_t *)buf);
+            escaped = PyUnicode_FromStringAndSize(buf, out_len);
+            if (buf != stk) free(buf);
+            if (!escaped) {
+                *is_hit = 1;
+                return NULL;
+            }
+        }
+        *is_hit = 1;
+        if (ctx->target_cls == NULL) {
+            return escaped;
+        }
+        PyObject *tup = PyTuple_New(1);
+        if (!tup) {
+            Py_DECREF(escaped);
+            return NULL;
+        }
+        PyTuple_SetItem(tup, 0, escaped); /* steals escaped */
+        PyObject *res = ctx->str_tp_new(ctx->target_cls, tup, NULL);
+        Py_DECREF(tup);
+        return res;
+    }
+    if (ctx->passthrough_self && ctx->target_cls != NULL && Py_IS_TYPE(arg, ctx->target_cls)) {
+        *is_hit = 1;
+        Py_INCREF(arg);
+        return arg;
+    }
+    *is_hit = 0;
+    return NULL;
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaHtmlEscapeCtx ctx;
+} ZaHtmlEscapeCapsule;
+
+static void release_html_escape_capsule(PyObject *cap) {
+    ZaHtmlEscapeCapsule *obj = (ZaHtmlEscapeCapsule *)PyCapsule_GetPointer(cap, "epona.ctx_native_fn");
+    if (obj) {
+        Py_XDECREF((PyObject *)obj->ctx.target_cls);
+        free(obj);
+    }
+    PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
+    Py_XDECREF(ctx);
+}
+
+static PyObject *abi_html_escape(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (nargs != 1 || ctx == NULL) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    int is_hit = 0;
+    PyObject *res = html_escape_fast_core((const ZaHtmlEscapeCtx *)ctx, args[0], &is_hit);
+    if (!is_hit) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    *guard_failed = 0;
+    return res;
+}
+
+static PyObject *py_make_html_escape_capsule(PyObject *m, PyObject *args) {
+    PyObject *cls_obj = Py_None;
+    unsigned int mode = 0;
+    int passthrough_self = 1;
+    if (!PyArg_ParseTuple(args, "OIp", &cls_obj, &mode, &passthrough_self)) return NULL;
+    if (cls_obj != Py_None && !PyType_Check(cls_obj)) {
+        PyErr_SetString(PyExc_TypeError, "target_cls must be a type or None");
+        return NULL;
+    }
+    if (mode > 1) {
+        PyErr_SetString(PyExc_ValueError, "mode must be 0 (markupsafe) or 1 (django)");
+        return NULL;
+    }
+    newfunc str_new = (newfunc)PyType_GetSlot(&PyUnicode_Type, Py_tp_new);
+    if (!str_new) return NULL;
+
+    ZaHtmlEscapeCapsule *obj = (ZaHtmlEscapeCapsule *)calloc(1, sizeof(ZaHtmlEscapeCapsule));
+    if (!obj) return PyErr_NoMemory();
+    if (cls_obj != Py_None) {
+        Py_INCREF(cls_obj);
+        obj->ctx.target_cls = (PyTypeObject *)cls_obj;
+    }
+    obj->ctx.str_tp_new = str_new;
+    obj->ctx.mode = (uint8_t)mode;
+    obj->ctx.passthrough_self = passthrough_self ? 1 : 0;
+    obj->header.fn = abi_html_escape;
+    obj->header.ctx = &obj->ctx;
+
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_html_escape_capsule);
+    if (!cap) {
+        Py_XDECREF((PyObject *)obj->ctx.target_cls);
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
+typedef struct {
+    PyObject_HEAD
+    ZaHtmlEscapeCtx ctx;
+    PyObject *fallback;
+    uint64_t hits;
+    uint64_t fallbacks;
+} HtmlEscaperObject;
+
+static void HtmlEscaper_dealloc(HtmlEscaperObject *self) {
+    Py_CLEAR(self->ctx.target_cls);
+    Py_CLEAR(self->fallback);
+    PyTypeObject *tp = Py_TYPE((PyObject *)self);
+    ((freefunc)PyType_GetSlot(tp, Py_tp_free))((PyObject *)self);
+    Py_DECREF((PyObject *)tp);
+}
+
+static PyObject *HtmlEscaper_call(HtmlEscaperObject *self, PyObject *args, PyObject *kwargs) {
+    if (kwargs == NULL && PyTuple_Size(args) == 1) {
+        PyObject *arg = PyTuple_GetItem(args, 0);
+        int is_hit = 0;
+        PyObject *res = html_escape_fast_core(&self->ctx, arg, &is_hit);
+        if (is_hit) {
+            if (res != NULL) self->hits++;
+            return res;
+        }
+    }
+    self->fallbacks++;
+    if (self->fallback != NULL) {
+        return PyObject_Call(self->fallback, args, kwargs);
+    }
+    PyErr_SetString(PyExc_TypeError, "HtmlEscaper fallback not configured");
+    return NULL;
+}
+
+static PyObject *HtmlEscaper_stats(HtmlEscaperObject *self, PyObject *Py_UNUSED(ignored)) {
+    return Py_BuildValue("(KK)", (unsigned long long)self->hits, (unsigned long long)self->fallbacks);
+}
+
+static PyMethodDef HtmlEscaper_methods[] = {
+    {"stats", (PyCFunction)HtmlEscaper_stats, METH_NOARGS, "Return (hits, fallbacks)."},
+    {NULL, NULL, 0, NULL}
+};
+
+static PyType_Slot HtmlEscaper_slots[] = {
+    {Py_tp_dealloc, HtmlEscaper_dealloc},
+    {Py_tp_call, HtmlEscaper_call},
+    {Py_tp_methods, HtmlEscaper_methods},
+    {0, NULL}
+};
+
+static PyType_Spec HtmlEscaper_spec = {
+    .name = "_epona_core.HtmlEscaper",
+    .basicsize = sizeof(HtmlEscaperObject),
+    .flags = Py_TPFLAGS_DEFAULT,
+    .slots = HtmlEscaper_slots,
+};
+
+static PyObject *py_make_html_escaper(PyObject *m, PyObject *args) {
+    PyObject *cls_obj = Py_None;
+    unsigned int mode = 0;
+    int passthrough_self = 1;
+    PyObject *fallback = NULL;
+    if (!PyArg_ParseTuple(args, "OIpO", &cls_obj, &mode, &passthrough_self, &fallback)) return NULL;
+    if (cls_obj != Py_None && !PyType_Check(cls_obj)) {
+        PyErr_SetString(PyExc_TypeError, "target_cls must be a type or None");
+        return NULL;
+    }
+    if (mode > 1) {
+        PyErr_SetString(PyExc_ValueError, "mode must be 0 (markupsafe) or 1 (django)");
+        return NULL;
+    }
+    newfunc str_new = (newfunc)PyType_GetSlot(&PyUnicode_Type, Py_tp_new);
+    if (!str_new) return NULL;
+    ModuleState *st = PyModule_GetState(m);
+    HtmlEscaperObject *obj = (HtmlEscaperObject *)st->html_escaper_alloc(st->html_escaper_type, 0);
+    if (!obj) return NULL;
+    if (cls_obj != Py_None) {
+        Py_INCREF(cls_obj);
+        obj->ctx.target_cls = (PyTypeObject *)cls_obj;
+    } else {
+        obj->ctx.target_cls = NULL;
+    }
+    obj->ctx.str_tp_new = str_new;
+    obj->ctx.mode = (uint8_t)mode;
+    obj->ctx.passthrough_self = passthrough_self ? 1 : 0;
+    Py_INCREF(fallback);
+    obj->fallback = fallback;
+    obj->hits = 0;
+    obj->fallbacks = 0;
+    return (PyObject *)obj;
+}
+
+/* ---- NetworkX CSR Builder & Graph Kernels ---- */
+
+typedef struct {
+    uint32_t n;
+    uint32_t m;
+    PyObject *node_to_idx;   /* owned dict: node -> PyLong(idx) */
+    PyObject **idx_to_node;  /* borrowed refs from adj keys */
+    uint32_t *offsets;       /* len n + 1 */
+    uint32_t *neighbors;     /* len m */
+    double *weights;         /* NULL unless need_weights */
+    int all_int_weights;
+} CsrGraph;
+
+static void csr_free(CsrGraph *g) {
+    Py_XDECREF(g->node_to_idx);
+    free(g->idx_to_node);
+    free(g->offsets);
+    free(g->neighbors);
+    free(g->weights);
+    memset(g, 0, sizeof(*g));
+}
+
+/* Returns: 1 = ok, 0 = guard fallback (no exception), -1 = Python error */
+static int build_csr_from_adj(
+    PyObject *adj,
+    int need_weights,
+    PyObject *weight_key,
+    CsrGraph *out
+) {
+    memset(out, 0, sizeof(*out));
+    if (!PyDict_CheckExact(adj)) return 0;
+    Py_ssize_t n_ss = PyDict_Size(adj);
+    if (n_ss < 0) return -1;
+    if ((uint64_t)n_ss > 0x7FFFFFFFu) return 0;
+    uint32_t n = (uint32_t)n_ss;
+    out->n = n;
+    out->all_int_weights = 1;
+
+    out->node_to_idx = PyDict_New();
+    out->idx_to_node = (PyObject **)malloc((size_t)(n > 0 ? n : 1) * sizeof(PyObject *));
+    out->offsets = (uint32_t *)malloc((size_t)(n + 1) * sizeof(uint32_t));
+    if (!out->node_to_idx || !out->idx_to_node || !out->offsets) {
+        csr_free(out);
+        PyErr_NoMemory();
+        return -1;
+    }
+
+    Py_ssize_t pos = 0;
+    PyObject *key = NULL, *val = NULL;
+    uint32_t idx = 0;
+    uint64_t total_edges = 0;
+    while (PyDict_Next(adj, &pos, &key, &val)) {
+        if (!PyDict_CheckExact(val)) {
+            csr_free(out);
+            return 0;
+        }
+        out->idx_to_node[idx] = key;
+        PyObject *py_idx = PyLong_FromUnsignedLong((unsigned long)idx);
+        if (!py_idx) {
+            csr_free(out);
+            return -1;
+        }
+        if (PyDict_SetItem(out->node_to_idx, key, py_idx) < 0) {
+            Py_DECREF(py_idx);
+            csr_free(out);
+            return -1;
+        }
+        Py_DECREF(py_idx);
+        Py_ssize_t deg = PyDict_Size(val);
+        if (deg < 0) {
+            csr_free(out);
+            return -1;
+        }
+        total_edges += (uint64_t)deg;
+        idx++;
+    }
+    if (total_edges > 0x7FFFFFFFu) {
+        csr_free(out);
+        return 0;
+    }
+
+    out->neighbors = (uint32_t *)malloc((size_t)(total_edges > 0 ? total_edges : 1) * sizeof(uint32_t));
+    if (!out->neighbors) {
+        csr_free(out);
+        PyErr_NoMemory();
+        return -1;
+    }
+    if (need_weights) {
+        out->weights = (double *)malloc((size_t)(total_edges > 0 ? total_edges : 1) * sizeof(double));
+        if (!out->weights) {
+            csr_free(out);
+            PyErr_NoMemory();
+            return -1;
+        }
+    }
+
+    uint32_t epos = 0;
+    pos = 0;
+    idx = 0;
+    while (PyDict_Next(adj, &pos, &key, &val)) {
+        out->offsets[idx] = epos;
+        Py_ssize_t npos = 0;
+        PyObject *nbr = NULL, *ed = NULL;
+        while (PyDict_Next(val, &npos, &nbr, &ed)) {
+            PyObject *nbr_idx_obj = PyDict_GetItemWithError(out->node_to_idx, nbr);
+            if (!nbr_idx_obj) {
+                if (PyErr_Occurred()) {
+                    csr_free(out);
+                    return -1;
+                }
+                csr_free(out);
+                return 0;
+            }
+            unsigned long nidx = PyLong_AsUnsignedLong(nbr_idx_obj);
+            if (nidx == (unsigned long)-1 && PyErr_Occurred()) {
+                csr_free(out);
+                return -1;
+            }
+            if (need_weights) {
+                if (!PyDict_CheckExact(ed)) {
+                    csr_free(out);
+                    return 0;
+                }
+                PyObject *wobj = PyDict_GetItemWithError(ed, weight_key);
+                double wv = 1.0;
+                if (wobj == NULL) {
+                    if (PyErr_Occurred()) {
+                        csr_free(out);
+                        return -1;
+                    }
+                    wv = 1.0;
+                } else if (wobj == Py_None) {
+                    /* Hidden edge in NetworkX */
+                    continue;
+                } else if (PyLong_CheckExact(wobj)) {
+                    int ov = 0;
+                    long long iv = PyLong_AsLongLongAndOverflow(wobj, &ov);
+                    if (ov != 0 || (iv == -1 && PyErr_Occurred()) || iv < 0 || iv > (1LL << 50)) {
+                        if (PyErr_Occurred()) PyErr_Clear();
+                        csr_free(out);
+                        return 0;
+                    }
+                    wv = (double)iv;
+                } else if (PyFloat_CheckExact(wobj)) {
+                    wv = PyFloat_AsDouble(wobj);
+                    if (wv != wv || wv < 0.0) { /* NaN or negative -> let NetworkX handle/raise */
+                        csr_free(out);
+                        return 0;
+                    }
+                    out->all_int_weights = 0;
+                } else {
+                    csr_free(out);
+                    return 0;
+                }
+                out->weights[epos] = wv;
+            }
+            out->neighbors[epos] = (uint32_t)nidx;
+            epos++;
+        }
+        idx++;
+    }
+    out->offsets[n] = epos;
+    out->m = epos;
+    return 1;
+}
+
+static PyObject *py_try_nx_betweenness_unweighted(PyObject *m, PyObject *args) {
+    PyObject *adj = NULL;
+    PyObject *sources_obj = Py_None;
+    int directed = 0, normalized = 1, endpoints = 0;
+    if (!PyArg_ParseTuple(args, "OOppp", &adj, &sources_obj, &directed, &normalized, &endpoints)) {
+        return NULL;
+    }
+    ModuleState *st = PyModule_GetState(m);
+    CsrGraph g;
+    int rc = build_csr_from_adj(adj, 0, NULL, &g);
+    if (rc < 0) return NULL;
+    if (rc == 0) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    uint32_t *sources = NULL;
+    uint32_t nsources = 0;
+    uint8_t is_sampled = 0;
+    if (sources_obj == Py_None) {
+        nsources = g.n;
+        sources = (uint32_t *)malloc((size_t)(nsources > 0 ? nsources : 1) * sizeof(uint32_t));
+        if (!sources) {
+            csr_free(&g);
+            return PyErr_NoMemory();
+        }
+        for (uint32_t i = 0; i < nsources; i++) sources[i] = i;
+    } else if (PyList_CheckExact(sources_obj) || PyTuple_CheckExact(sources_obj)) {
+        is_sampled = 1;
+        Py_ssize_t slen = PyList_CheckExact(sources_obj) ? PyList_Size(sources_obj) : PyTuple_Size(sources_obj);
+        if (slen < 0 || (uint64_t)slen > 0x7FFFFFFFu) {
+            csr_free(&g);
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+        nsources = (uint32_t)slen;
+        sources = (uint32_t *)malloc((size_t)(nsources > 0 ? nsources : 1) * sizeof(uint32_t));
+        if (!sources) {
+            csr_free(&g);
+            return PyErr_NoMemory();
+        }
+        int is_list = PyList_CheckExact(sources_obj);
+        for (uint32_t i = 0; i < nsources; i++) {
+            PyObject *sobj = is_list ? PyList_GetItem(sources_obj, (Py_ssize_t)i) : PyTuple_GetItem(sources_obj, (Py_ssize_t)i);
+            PyObject *sidx_obj = PyDict_GetItemWithError(g.node_to_idx, sobj);
+            if (!sidx_obj) {
+                free(sources);
+                csr_free(&g);
+                if (PyErr_Occurred()) return NULL;
+                Py_INCREF(st->guard_fallback);
+                return st->guard_fallback;
+            }
+            sources[i] = (uint32_t)PyLong_AsUnsignedLong(sidx_obj);
+        }
+    } else {
+        csr_free(&g);
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    double *out_bc = (double *)malloc((size_t)(g.n > 0 ? g.n : 1) * sizeof(double));
+    if (!out_bc) {
+        free(sources);
+        csr_free(&g);
+        return PyErr_NoMemory();
+    }
+
+    int zrc = za_graph_betweenness_unweighted(
+        g.n, g.offsets, g.neighbors, sources, nsources,
+        is_sampled, (uint8_t)(directed ? 1 : 0),
+        (uint8_t)(normalized ? 1 : 0), (uint8_t)(endpoints ? 1 : 0),
+        out_bc
+    );
+    free(sources);
+    if (zrc != 0) {
+        free(out_bc);
+        csr_free(&g);
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *res = PyDict_New();
+    if (!res) {
+        free(out_bc);
+        csr_free(&g);
+        return NULL;
+    }
+    for (uint32_t i = 0; i < g.n; i++) {
+        PyObject *fv = PyFloat_FromDouble(out_bc[i]);
+        if (!fv || PyDict_SetItem(res, g.idx_to_node[i], fv) < 0) {
+            Py_XDECREF(fv);
+            Py_DECREF(res);
+            free(out_bc);
+            csr_free(&g);
+            return NULL;
+        }
+        Py_DECREF(fv);
+    }
+    free(out_bc);
+    csr_free(&g);
+    return res;
+}
+
+static PyObject *py_try_nx_triangles(PyObject *m, PyObject *args) {
+    PyObject *adj = NULL;
+    PyObject *nodes_obj = Py_None;
+    if (!PyArg_ParseTuple(args, "O|O", &adj, &nodes_obj)) return NULL;
+    ModuleState *st = PyModule_GetState(m);
+
+    CsrGraph g;
+    int rc = build_csr_from_adj(adj, 0, NULL, &g);
+    if (rc < 0) return NULL;
+    if (rc == 0) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    uint64_t *out_tri = (uint64_t *)malloc((size_t)(g.n > 0 ? g.n : 1) * sizeof(uint64_t));
+    if (!out_tri) {
+        csr_free(&g);
+        return PyErr_NoMemory();
+    }
+    int zrc = za_graph_triangles(g.n, g.offsets, g.neighbors, out_tri);
+    if (zrc != 0) {
+        free(out_tri);
+        csr_free(&g);
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *res = NULL;
+    if (nodes_obj == Py_None) {
+        res = PyDict_New();
+        if (res) {
+            for (uint32_t i = 0; i < g.n; i++) {
+                PyObject *iv = PyLong_FromUnsignedLongLong((unsigned long long)out_tri[i]);
+                if (!iv || PyDict_SetItem(res, g.idx_to_node[i], iv) < 0) {
+                    Py_XDECREF(iv);
+                    Py_CLEAR(res);
+                    break;
+                }
+                Py_DECREF(iv);
+            }
+        }
+    } else {
+        /* Check if nodes_obj is a single node in G */
+        PyObject *single_idx = PyDict_GetItemWithError(g.node_to_idx, nodes_obj);
+        if (single_idx != NULL) {
+            uint32_t idx = (uint32_t)PyLong_AsUnsignedLong(single_idx);
+            res = PyLong_FromUnsignedLongLong((unsigned long long)out_tri[idx]);
+        } else {
+            if (PyErr_Occurred()) PyErr_Clear();
+            /* Iterable of nodes */
+            PyObject *it = PyObject_GetIter(nodes_obj);
+            if (!it) {
+                PyErr_Clear();
+                free(out_tri);
+                csr_free(&g);
+                Py_INCREF(st->guard_fallback);
+                return st->guard_fallback;
+            }
+            res = PyDict_New();
+            if (res) {
+                PyObject *item = NULL;
+                while ((item = PyIter_Next(it)) != NULL) {
+                    PyObject *idx_o = PyDict_GetItemWithError(g.node_to_idx, item);
+                    if (!idx_o) {
+                        Py_DECREF(item);
+                        Py_DECREF(it);
+                        Py_DECREF(res);
+                        if (PyErr_Occurred()) PyErr_Clear();
+                        free(out_tri);
+                        csr_free(&g);
+                        Py_INCREF(st->guard_fallback);
+                        return st->guard_fallback;
+                    }
+                    uint32_t idx = (uint32_t)PyLong_AsUnsignedLong(idx_o);
+                    PyObject *iv = PyLong_FromUnsignedLongLong((unsigned long long)out_tri[idx]);
+                    if (!iv || PyDict_SetItem(res, item, iv) < 0) {
+                        Py_XDECREF(iv);
+                        Py_DECREF(item);
+                        Py_CLEAR(res);
+                        break;
+                    }
+                    Py_DECREF(iv);
+                    Py_DECREF(item);
+                }
+                if (PyErr_Occurred()) {
+                    Py_CLEAR(res);
+                }
+            }
+            Py_DECREF(it);
+        }
+    }
+    free(out_tri);
+    csr_free(&g);
+    return res;
+}
+
+static PyObject *py_try_nx_dijkstra_length(PyObject *m, PyObject *args) {
+    PyObject *adj = NULL;
+    PyObject *source_obj = NULL;
+    PyObject *cutoff_obj = Py_None;
+    PyObject *weight_key = NULL;
+    if (!PyArg_ParseTuple(args, "OOOO", &adj, &source_obj, &cutoff_obj, &weight_key)) return NULL;
+    ModuleState *st = PyModule_GetState(m);
+
+    if (!PyUnicode_CheckExact(weight_key)) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+    uint8_t has_cutoff = 0;
+    double cutoff = 0.0;
+    if (cutoff_obj != Py_None) {
+        if (PyLong_CheckExact(cutoff_obj)) {
+            int ov = 0;
+            long long cv = PyLong_AsLongLongAndOverflow(cutoff_obj, &ov);
+            if (ov != 0 || (cv == -1 && PyErr_Occurred()) || cv < 0 || cv > (1LL << 50)) {
+                if (PyErr_Occurred()) PyErr_Clear();
+                Py_INCREF(st->guard_fallback);
+                return st->guard_fallback;
+            }
+            cutoff = (double)cv;
+            has_cutoff = 1;
+        } else if (PyFloat_CheckExact(cutoff_obj)) {
+            cutoff = PyFloat_AsDouble(cutoff_obj);
+            if (cutoff != cutoff || cutoff < 0.0) {
+                Py_INCREF(st->guard_fallback);
+                return st->guard_fallback;
+            }
+            has_cutoff = 1;
+        } else {
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+    }
+
+    CsrGraph g;
+    int rc = build_csr_from_adj(adj, 1, weight_key, &g);
+    if (rc < 0) return NULL;
+    if (rc == 0) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *src_idx_obj = PyDict_GetItemWithError(g.node_to_idx, source_obj);
+    if (!src_idx_obj) {
+        csr_free(&g);
+        if (PyErr_Occurred()) return NULL;
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+    uint32_t src_idx = (uint32_t)PyLong_AsUnsignedLong(src_idx_obj);
+
+    double *out_dist = (double *)malloc((size_t)(g.n > 0 ? g.n : 1) * sizeof(double));
+    uint8_t *out_reached = (uint8_t *)malloc((size_t)(g.n > 0 ? g.n : 1) * sizeof(uint8_t));
+    if (!out_dist || !out_reached) {
+        free(out_dist);
+        free(out_reached);
+        csr_free(&g);
+        return PyErr_NoMemory();
+    }
+
+    int zrc = za_graph_dijkstra_length(
+        g.n, g.offsets, g.neighbors, g.weights, src_idx,
+        has_cutoff, cutoff, (uint8_t)(g.all_int_weights ? 1 : 0),
+        out_dist, out_reached
+    );
+    if (zrc != 0) {
+        free(out_dist);
+        free(out_reached);
+        csr_free(&g);
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *res = PyDict_New();
+    if (!res) {
+        free(out_dist);
+        free(out_reached);
+        csr_free(&g);
+        return NULL;
+    }
+    for (uint32_t i = 0; i < g.n; i++) {
+        if (!out_reached[i]) continue;
+        PyObject *dv = (i == src_idx || g.all_int_weights)
+            ? PyLong_FromLongLong((long long)out_dist[i])
+            : PyFloat_FromDouble(out_dist[i]);
+        if (!dv || PyDict_SetItem(res, g.idx_to_node[i], dv) < 0) {
+            Py_XDECREF(dv);
+            Py_DECREF(res);
+            free(out_dist);
+            free(out_reached);
+            csr_free(&g);
+            return NULL;
+        }
+        Py_DECREF(dv);
+    }
+    free(out_dist);
+    free(out_reached);
+    csr_free(&g);
+    return res;
+}
+
 static PyMethodDef module_methods[] = {
     {"compile_schema", py_compile_schema, METH_VARARGS, "Compile recursive runtime schema descriptor."},
     {"compile_binary_schema", py_compile_binary_schema, METH_VARARGS, "Compile generalized binary layout descriptor."},
@@ -2277,6 +3026,11 @@ static PyMethodDef module_methods[] = {
     {"make_poly_kernel", py_make_poly_kernel, METH_O, "Create direct C-ABI context-bound Faulhaber degree-2/3 polynomial range-sum kernel capsule."},
     {"make_recurrence_kernel", py_make_recurrence_kernel, METH_VARARGS, "Create direct C-ABI context-bound O(log n) 2-state linear recurrence kernel capsule."},
     {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
+    {"make_html_escape_capsule", py_make_html_escape_capsule, METH_VARARGS, "Create direct C-ABI SIMD HTML escape kernel capsule."},
+    {"make_html_escaper", py_make_html_escaper, METH_VARARGS, "Create zero-Python-frame C HtmlEscaper callable."},
+    {"try_nx_betweenness_unweighted", py_try_nx_betweenness_unweighted, METH_VARARGS, "Guarded Zig Brandes unweighted betweenness centrality over CSR."},
+    {"try_nx_triangles", py_try_nx_triangles, METH_VARARGS, "Guarded Zig oriented-DAG triangle counting over CSR."},
+    {"try_nx_dijkstra_length", py_try_nx_dijkstra_length, METH_VARARGS, "Guarded Zig binary-heap weighted Dijkstra shortest path lengths."},
     {"try_poly_range_sum", py_try_poly_range_sum, METH_VARARGS, "Exact Faulhaber degree<=3 polynomial range sum in i256."},
     {"try_linear_recurrence2", py_try_linear_recurrence2, METH_VARARGS, "Exact O(log n) 2-state linear recurrence fast doubling."},
     {"make_mod_ring", py_make_mod_ring, METH_O, "Create native-resident u256 Montgomery modular arithmetic ring."},
@@ -2330,12 +3084,15 @@ static int module_exec(PyObject *module) {
     st->bin_schema_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &BinarySchema_spec, NULL);
     st->lazy_record_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &LazyRecord_spec, NULL);
     st->modring_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &WideModRing_spec, NULL);
-    if (!st->schema_type || !st->bin_schema_type || !st->lazy_record_type || !st->modring_type) return -1;
+    st->html_escaper_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &HtmlEscaper_spec, NULL);
+    if (!st->schema_type || !st->bin_schema_type || !st->lazy_record_type ||
+        !st->modring_type || !st->html_escaper_type) return -1;
 
     st->schema_alloc = (allocfunc)PyType_GetSlot(st->schema_type, Py_tp_alloc);
     st->bin_schema_alloc = (allocfunc)PyType_GetSlot(st->bin_schema_type, Py_tp_alloc);
     st->lazy_record_alloc = (allocfunc)PyType_GetSlot(st->lazy_record_type, Py_tp_alloc);
     st->modring_alloc = (allocfunc)PyType_GetSlot(st->modring_type, Py_tp_alloc);
+    st->html_escaper_alloc = (allocfunc)PyType_GetSlot(st->html_escaper_type, Py_tp_alloc);
 
     if (PyModule_AddObjectRef(module, "GUARD_FALLBACK", st->guard_fallback) < 0) return -1;
     if (PyModule_AddObjectRef(module, "_RANGE_TYPE", (PyObject *)&PyRange_Type) < 0) return -1;
@@ -2344,6 +3101,7 @@ static int module_exec(PyObject *module) {
     if (PyModule_AddObjectRef(module, "BinarySchema", (PyObject *)st->bin_schema_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "LazyRecord", (PyObject *)st->lazy_record_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "WideModRing", (PyObject *)st->modring_type) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "HtmlEscaper", (PyObject *)st->html_escaper_type) < 0) return -1;
     return 0;
 }
 
@@ -2366,6 +3124,7 @@ static void module_free(void *module_ptr) {
         Py_CLEAR(st->bin_schema_type);
         Py_CLEAR(st->lazy_record_type);
         Py_CLEAR(st->modring_type);
+        Py_CLEAR(st->html_escaper_type);
     }
     za_deinit_pools();
 }

@@ -62,3 +62,7 @@ def register_builtin_kernels(registry: KernelRegistry) -> None:
 
     from epona.tier1.eth_hooks import register_eth_hooks
     register_eth_hooks(registry)
+
+    from epona.tier1.app_hooks import register_app_hooks
+    register_app_hooks(registry)
+
