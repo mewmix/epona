@@ -58,6 +58,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cpython_source', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--sanitize', action='store_true')
     args = parser.parse_args()
     if sys.version_info[:3] != (3, 12, 14):
         raise RuntimeError('The private API probe targets CPython 3.12.14')
@@ -68,8 +69,10 @@ def main():
     original = raw.decode()
     args.output.mkdir(parents=True, exist_ok=True)
     quoted_obj = args.output / 'quoted_ascii.o'
+    zig_flags = ['-O', 'Debug', '-fno-stack-check'] if args.sanitize else ['-O', 'ReleaseFast']
+    c_flags = ['-O1', '-g', '-fsanitize=address,undefined'] if args.sanitize else ['-O3']
     subprocess.run([sys.executable, '-m', 'ziglang', 'build-obj', str(HERE / 'quoted_ascii.zig'),
-                    '-O', 'ReleaseFast', '-mcpu=baseline', '-fPIC', f'-femit-bin={quoted_obj}'], check=True)
+                    *zig_flags, '-mcpu=baseline', '-fPIC', f'-femit-bin={quoted_obj}'], check=True)
     include = Path(sysconfig.get_path('include'))
     for variant, source in (('control', original), ('candidate', experimental(original))):
         name = f'_json_lab_{variant}'
@@ -79,7 +82,7 @@ def main():
         file.write_text(source)
         objects = [str(quoted_obj)] if variant == 'candidate' else []
         extension = args.output / (name + sysconfig.get_config_var('EXT_SUFFIX'))
-        subprocess.run(['gcc', '-O3', '-fPIC', '-shared', f'-I{include}', f'-I{include / "internal"}',
+        subprocess.run(['gcc', *c_flags, '-fPIC', '-shared', f'-I{include}', f'-I{include / "internal"}',
                         f'-I{HERE}', str(file), *objects, '-o', str(extension)], check=True)
         print(extension)
 

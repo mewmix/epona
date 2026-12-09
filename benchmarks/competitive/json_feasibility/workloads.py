@@ -11,7 +11,8 @@ HERE = Path(__file__).resolve().parent
 MANIFEST = json.loads((HERE / 'inputs.json').read_text())
 PUBLIC = ('twitter', 'canada', 'citm_catalog')
 DIAGNOSTICS = (*PUBLIC, 'api', 'repeated', 'unicode', 'long-string', 'deep')
-APPLICATIONS = ('pyperf-load', 'pyperf-dump', 'requests-load', 'django-load', 'django-dump', 'web3-load')
+APPLICATIONS = ('pyperf-load', 'pyperf-dump', 'requests-load', 'requests-dump-twitter',
+                'requests-dump-citm_catalog', 'django-load', 'django-dump', 'web3-load')
 CONTROLS = ('malformed', 'hooks', 'pretty')
 
 
@@ -72,13 +73,27 @@ def setup(case):
         response._content = text.encode()
         response.encoding = 'utf-8'
         return response.json, (), 1, len(response.content)
+    if case.startswith('requests-dump-'):
+        from requests import Request
+        from requests.compat import json as request_json
+
+        if request_json.__name__ != 'json':
+            raise RuntimeError('Requests must use the standard library for this comparison')
+        data = json.loads(public(case.removeprefix('requests-dump-')))
+        request = Request('POST', 'https://example.invalid/api/import', json=data)
+
+        def prepare():
+            prepared = request.prepare()
+            return prepared.body, tuple(prepared.headers.items())
+
+        return prepare, (), 1, None
     if case.startswith('django-'):
         from django.core.signing import JSONSerializer
 
         text = public('citm_catalog')
         serializer = JSONSerializer()
         if case == 'django-load':
-            raw = text.encode('latin-1')
+            raw = serializer.dumps(json.loads(text))
             return serializer.loads, (raw,), 1, len(raw)
         return serializer.dumps, (json.loads(text),), 1, None
     if case == 'web3-load':

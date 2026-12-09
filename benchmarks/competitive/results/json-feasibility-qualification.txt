@@ -1,0 +1,11 @@
+Original frontier regression suite
+
+........................................................................ [ 65%]
+......................................                                   [100%]
+110 passed in 54.51s
+
+ASan and UBSan on the C probe with Zig debug checks
+
+/workspace/scratch/epona-json/sanitized/_json_lab_control.cpython-312-x86_64-linux-gnu.so
+/workspace/scratch/epona-json/sanitized/_json_lab_candidate.cpython-312-x86_64-linux-gnu.so
+750 differential encoding cases and 29 targeted contracts passed

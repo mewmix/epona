@@ -108,6 +108,8 @@ def worker(engine, case, contract, warm_calls):
         telemetry = runtime.stats()['tier3'] if runtime else {}
         if size is None and isinstance(result, (str, bytes)):
             size = len(result.encode('utf-8', 'surrogatepass')) if isinstance(result, str) else len(result)
+        if case.startswith('requests-dump-'):
+            size = len(result[0])
         if case == 'pyperf-dump':
             size = sum(len(json.dumps(v)) * len(repetitions) for v, repetitions in args[0])
         if telemetry.get('zig_compiled', 0) != 0:
@@ -179,7 +181,7 @@ def run(args):
     for case in args.case:
         rows = [s for s in samples if s['case'] == case]
         stock = {s['result_sha256'] for s in rows if s['engine'] == 'stock'}
-        stock_text = {s['text_sha256'] for s in rows if s['engine'] == 'stock'}
+        stock_text = {s['text_sha256'] for s in rows if s['engine'] == 'stock' and s['text_sha256'] is not None}
         for engine in args.engine:
             selected = [s for s in rows if s['engine'] == engine]
             if not selected:
@@ -188,7 +190,7 @@ def run(args):
             if not parity and engine != 'yyjson-parse' and stock:
                 mismatches.append({'case': case, 'engine': engine})
             summary.append(dict(case=case, engine=engine, semantic_parity=parity,
-                                exact_text=bool(stock_text) and {s['text_sha256'] for s in selected} == stock_text,
+                                exact_text=({s['text_sha256'] for s in selected} == stock_text) if stock_text else None,
                                 warm_ns_per_call=statistics.median(s['warm_ns'] / s['warm_calls'] for s in selected),
                                 process_ns=statistics.median(s['process_ns'] for s in selected)))
     args.output.write_text(json.dumps(dict(contract=args.contract, python=sys.version, versions=modules, cpu=args.cpu,

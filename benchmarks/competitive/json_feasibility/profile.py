@@ -18,8 +18,14 @@ from workloads import setup
 
 @lru_cache(maxsize=None)
 def symbols(path):
-    header = subprocess.check_output(['readelf', '-Wh', path], text=True)
+    header = subprocess.check_output(['readelf', '-Whl', path], text=True)
     executable = bool(re.search(r'Type:\s+EXEC', header))
+    page = os.sysconf('SC_PAGE_SIZE')
+    segments = {}
+    for line in header.splitlines():
+        fields = line.split()
+        if fields and fields[0] == 'LOAD' and 'E' in ''.join(fields[6:-1]):
+            segments[int(fields[1], 16) // page * page] = int(fields[2], 16) // page * page
     for flags in (['-an', '-S'], ['-Dn', '-S']):
         proc = subprocess.run(['nm', *flags, path], capture_output=True, text=True)
         records = []
@@ -30,8 +36,8 @@ def symbols(path):
                 records.append((int(start, 16), int(size, 16), name))
         if records:
             records.sort()
-            return executable, [r[0] for r in records], records
-    return executable, [], []
+            return executable, segments, [r[0] for r in records], records
+    return executable, segments, [], []
 
 
 def code_ranges():
@@ -46,8 +52,8 @@ def code_ranges():
 def resolve(pc, mappings):
     for start, stop, offset, path in mappings:
         if start <= pc < stop:
-            executable, starts, records = symbols(path)
-            address = pc if executable else pc - start + offset
+            executable, segments, starts, records = symbols(path)
+            address = pc if executable else pc - start + segments.get(offset, offset)
             i = bisect_right(starts, address) - 1
             if i >= 0 and address < starts[i] + records[i][1]:
                 return Path(path).name, records[i][2]
@@ -76,6 +82,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--case', action='append', required=True)
     parser.add_argument('--sampler', required=True)
+    parser.add_argument('--engine', choices=('stock', 'orjson', 'msgspec', 'simdjson', 'yyjson'), default='stock')
     parser.add_argument('--duration', type=float, default=1.25)
     parser.add_argument('--cpu', type=int, default=min(os.sched_getaffinity(0)))
     parser.add_argument('--output', type=Path, required=True)
@@ -86,7 +93,12 @@ def main():
     output = (ctypes.c_uint64 * 65536)()
     results = {}
     for case in args.case:
-        fn, inputs, units, _ = setup(case)
+        if args.engine == 'stock':
+            fn, inputs, units, _ = setup(case)
+        else:
+            from bench import make_function
+
+            fn, inputs, units, _ = make_function(case, args.engine, 'equivalent')
         fn(*inputs)
         start = time.process_time()
         if sampler.sample_start() != 0:
@@ -110,7 +122,8 @@ def main():
             by_phase[phase(symbol)] += n
         results[case] = {'samples': count, 'calls': calls, 'phases': dict(by_phase.most_common()),
                          'symbols': dict(by_symbol.most_common()), 'raw_pc_counts': dict(pcs)}
-    args.output.write_text(json.dumps({'python': sys.version, 'cpu': args.cpu, 'results': results}, indent=2) + '\n')
+    args.output.write_text(json.dumps({'engine': args.engine, 'python': sys.version, 'cpu': args.cpu,
+                                      'results': results}, indent=2) + '\n')
 
 
 if __name__ == '__main__':
