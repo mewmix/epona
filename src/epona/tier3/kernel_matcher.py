@@ -204,14 +204,26 @@ def _match_affine_range_sum(ir: IRFunction, reachable: set[int]) -> tuple[str, A
         old_acc, term = term, old_acc
     if _loaded_slot(rmap, old_acc) != acc_slot:
         return None
+    division = rmap.get(term)
+    divisor = None
+    floor_regs = set()
+    if division is not None and division.op == "i64_floordiv":
+        numerator, denominator = division.args
+        divisor = _range_operand(rmap, denominator, params)
+        if divisor is None:
+            return None
+        floor_regs.update((term, denominator))
+        term = numerator
     affine = _match_affine_term(rmap, term, index_slot, params)
     if affine is None:
         return None
     scale, bias, used = affine
-    if set(rmap) != used | {old_acc, update_reg}:
+    if set(rmap) != used | floor_regs | {old_acc, update_reg}:
         return None
 
     plan = (start, stop, step, scale, bias, seed)
+    if divisor is not None:
+        return "core.affine_floor_sum", functools.partial(core._try_affine_range_sum, (*plan, divisor))
     if len(params) == 1 and plan == (0, (0,), 1, 1, 0, 0):
         capsule = core.get_direct_kernel("range_sum_0")
         if capsule is not None:

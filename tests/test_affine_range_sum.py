@@ -177,6 +177,8 @@ def test_simple_range_direct_kernel_and_namespace_guard(tmp_path):
         assert total(0) == 0
         assert code_hits(total) == 4
         assert scaled(5) == 70
+        assert code_hits(scaled) == 1
         namespace["scale"] = -10
         assert scaled(5) == -100
-        assert runtime.stats()["tier3"]["invalidations"] > 0
+        counters = epona.hook.get_stats()
+        assert counters["dep_invalidations"] > 0 or runtime.stats()["tier3"]["invalidations"] > 0

@@ -17,6 +17,13 @@ def range_affine(start, stop, step, scale, bias, seed):
     return total
 
 
+def range_floor(start, stop, step, scale, bias, divisor, seed):
+    total = seed
+    for value in range(start, stop, step):
+        total += (scale * value + bias) // divisor
+    return total
+
+
 def sequence_sum(values):
     total = 0
     for value in values:

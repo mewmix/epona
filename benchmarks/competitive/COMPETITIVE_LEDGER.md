@@ -63,3 +63,33 @@ Pyperformance 1.14.0, CPython 3.12.14, CPU 1 and matching calibrated loops ran D
 Richards ran in 35.9 ms stock, 47.3 ms on the compiler-free baseline wheel, and 45.2 ms on the candidate wheel. Pyperf flagged the other four stock comparisons as statistically indistinguishable in this run. Every Epona worker in this subset reported zero native hits and zero affine matches. The comparison measures unsupported-workload overhead. The full public suite, more interpreters and paired application repetitions are pending.
 
 [Pyperf comparison](results/pyperformance-comparison.txt) · [Stock samples](results/pyperformance-stock.json) · [Main wheel samples](results/pyperformance-main.json) · [Candidate wheel samples](results/pyperformance-affine.json) · [Worker telemetry](results/pyperformance-worker-telemetry.tar.gz) · [Worker dependencies](results/pyperformance-worker-versions.txt)
+
+## 2. Euclidean floor sums
+
+The next compiler-free kernel summarizes a pure affine numerator under Python floor division by an invariant exact integer. The final implementation handles i64 input operands and widened substituted coefficients and results. Exact floor normalization covers both divisor signs. [Proof and guards](../../docs/research/MATHEMATICAL_FRONTIER.md#euclidean-affine-floor-sums)
+
+The initial u32 domain guards were rejected. On the wide-modulus case, the guard caused complete CPython replay at about 237 µs per call, while the previous JIT handled the input in about 6.3 µs. Attaching the new kernel to one value could therefore displace eligible older JIT execution on later calls. The widened implementation handles that case in 258 ns with a native hit on every timed call. The rejected raw run is retained.
+
+| Warm trip count or case | A stock, ns/call | A old Zig JIT, ns/call | A Epona wheel, ns/call | B manual Python Euclidean algorithm, ns/call |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 96 | 111 | 297 | 97 |
+| 1 | 134 | 112 | 298 | 3,565 |
+| 16 | 778 | 150 | 300 | 3,599 |
+| 256 | 13,459 | 884 | 311 | 3,933 |
+| 4,096 | 335,472 | 12,245 | 317 | 4,261 |
+| 65,536 | 5,793,069 | 197,336 | 363 | 5,571 |
+| 262,144 | 24,177,211 | 782,406 | 389 | 6,774 |
+| Negative stride and divisor | 3,425,252 | 103,666 | 313 | 2,990 |
+| Wide modulus | 234,876 | 6,307 | 258 | 1,231 |
+| Wide transformed coefficient | 93,279 | 91,422 | 422 | 728 |
+| 1,000-bit Python inputs and scale | 934,413 | 946,817 | 936,115 | 2,590 |
+
+Fifteen paired randomized processes per mode and case ran on the same pinned CPython 3.12.14 Linux x86-64 host. The generic empty and bigint cases recorded zero native hits. Other cases assert native hits for every timed Epona wheel call and all modes agree on exact results. Empty and singleton cases lose to stock. The bigint row is a fallback and remains much slower than an equivalent hand-written Python algorithm. At 262,144 terms, the 95% paired interval for the candidate relative to stock was 60,215–64,282× on this diagnostic workload. This measures elimination of a linear Python loop.
+
+On common-domain native scalars, ACL v1.5.1 compiled by GCC 14.2.0 took 71 ns at 16 terms and 131 ns at 262,144. That path skips Python calls and object materialization and uses a narrower final arithmetic contract. Its checksums match the exact Python Euclidean reference for the selected inputs.
+
+[Rejected narrow implementation samples](results/floor-rejected-narrow.json.gz) · [Widened paired scaling](results/floor-scale.json.gz) · [ACL native ceiling](results/native-floor-acl.json)
+
+Validation passed 85 tests on CPython 3.12.14, plus 15 focused tests on each of CPython 3.11.18, 3.13.18, 3.14.10 and 3.15.2 on Linux x86-64. Nine focused tests passed with ASan/UBSan and Zig ReleaseSafe. The unchanged three-pair regression gate passed. Cross-version testing initially exposed two test assumptions. CPython 3.11 reports a dependency-guard invalidation through dictionary versions, and newer CPython uses a different zero-division message. The final tests assert native attachment, mutation result parity and exception arguments against the running CPython.
+
+[Regression gate](results/floor-regression-gate.txt)

@@ -170,7 +170,7 @@ class ZigNativeCompiler:
                     return None
                 bindings.append((name, "builtin"))
         # Bump the format when changing the lifter, optimizer, codegen or native ABI.
-        identity = ("manifest-4", BYTECODE_FRONTEND_FINGERPRINT,
+        identity = ("manifest-5", BYTECODE_FRONTEND_FINGERPRINT,
                     code.co_code, code.co_consts, code.co_names,
                     code.co_varnames, code.co_flags, code.co_argcount, code.co_kwonlyargcount,
                     code.co_exceptiontable, arg_types, bindings,
@@ -187,7 +187,7 @@ class ZigNativeCompiler:
 
     def _manifest_meta(self) -> dict[str, object]:
         return {
-            "schema_version": 4,
+            "schema_version": 5,
             "frontend": BYTECODE_FRONTEND_FINGERPRINT,
             "abi": f"{sys.implementation.cache_tag}:{self._abi_tag()}:{sys.version_info[:3]}",
             "target": f"{platform.machine()}:{sys.platform}:zig-0.14.1-ReleaseFast-baseline",

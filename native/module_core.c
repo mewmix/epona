@@ -252,7 +252,7 @@ extern PyObject *za_validate_ascii_str(PyObject *, PyObject *, int);
 extern PyObject *za_try_sum_i64_seq(PyObject *, PyObject *, int64_t);
 extern PyObject *za_try_range_sum_0(PyObject *, PyObject *);
 extern PyObject *za_try_affine_range_sum(PyObject *, PyObject *, PyObject *, PyObject *,
-                                        PyObject *, PyObject *, PyObject *);
+                                        PyObject *, PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_sum_f64_loop(PyObject *, PyObject *, double);
 extern PyObject *za_try_dot_i64_loop(PyObject *, PyObject *, PyObject *, int64_t);
 extern PyObject *za_try_dot_f64_loop(PyObject *, PyObject *, PyObject *, double);
@@ -1139,12 +1139,13 @@ static PyObject *py_try_sum_i64_seq(PyObject *m, PyObject *args) {
 static PyObject *py_try_affine_range_sum(PyObject *m, PyObject *args) {
     PyObject *plan = PyTuple_GetItem(args, 0);
     if (plan == NULL) return NULL;
-    if (!PyTuple_CheckExact(plan) || PyTuple_Size(plan) != 6) {
-        PyErr_SetString(PyExc_TypeError, "expected six affine range operands");
+    Py_ssize_t operand_count = PyTuple_CheckExact(plan) ? PyTuple_Size(plan) : 0;
+    if (operand_count != 6 && operand_count != 7) {
+        PyErr_SetString(PyExc_TypeError, "expected six affine range operands and an optional divisor");
         return NULL;
     }
-    PyObject *operands[6];
-    for (Py_ssize_t i = 0; i < 6; ++i) {
+    PyObject *operands[7] = {NULL};
+    for (Py_ssize_t i = 0; i < operand_count; ++i) {
         PyObject *operand = PyTuple_GetItem(plan, i);
         if (PyTuple_CheckExact(operand)) {
             PyObject *index = PyTuple_GetItem(operand, 0);
@@ -1161,7 +1162,7 @@ static PyObject *py_try_affine_range_sum(PyObject *m, PyObject *args) {
         operands[i] = operand;
     }
     return za_try_affine_range_sum(m, operands[0], operands[1], operands[2],
-                                   operands[3], operands[4], operands[5]);
+                                   operands[3], operands[4], operands[5], operands[6]);
 }
 
 static PyObject *py_try_sum_f64_loop(PyObject *m, PyObject *args) {
