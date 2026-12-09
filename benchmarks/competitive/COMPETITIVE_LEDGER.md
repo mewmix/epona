@@ -417,3 +417,31 @@ All 8 unchanged workloads run in `/tmp/epona-apps-venv` with interleaved fresh p
 
 [Full Checkpoint 6B JSON results](results/p6-real-apps.json) · [Checkpoint 6B benchmark script](p6_apps_bench.py)
 
+## 14. Checkpoint 6C — General Compiler-Free Bytecode-to-IR-VM Acceleration on Unmodified `pyperformance` (`spectral_norm` 4.19×, `fannkuch` 6.25×)
+
+To prove general compiler-free bytecode acceleration on unmodified public `pyperformance` benchmarks (zero library hooks, zero source changes, zero external compiler), we extended the Tier 3 bytecode frontend, lifter, PIC guard layer, and Zig IR VM (`_epona_core.abi3.so`) with two broadly reusable capabilities:
+
+1. **Heterogeneous 2-Tuple `(i64, list/tuple[i64|f64])` Specialization & Leaf-Inlined Integer Floor-Div (`spectral_norm`)**:
+   - Extended `native/eval_hook.c` (`args_can_be_observed`, `obj_sig_repr_tag`, `pic_entry_match`, `parse_elem_kinds`) with O(1) PIC element tags `ELEM_KIND_TUP2_I64_{LIST_I64,LIST_F64,TUPLE_F64}` so polymorphic calls across `(int, list[int])` and `(int, list[float])` dispatch cleanly without guard thrashing.
+   - Wired `UNPACK_SEQUENCE 2` on `TUPLE2_I64_*` parameters in `src/epona/tier3/lifter.py` + `vm_compiler.py` to `OP_UNPACK_TUP2` in `native/ir_vm.zig`, and expanded `_inline_leaf` to allow `i64_floordiv`/`mod`/bitwise/`abs` so `eval_A(i, j)` inlines directly into `part_A_times_u` and `part_At_times_u`.
+2. **Fresh-List `list(range(...))`, Slicing (`[:]`, `[:k+1] = [k::-1]`), and Bound `pop`/`insert` Methods (`fannkuch`)**:
+   - Added 5 validated VM opcodes (`OP_FLIST_RANGE`, `OP_FLIST_COPY`, `OP_FLIST_REV_PREFIX`, `OP_FLIST_POP`, `OP_FLIST_INSERT`) to `native/ir_vm.zig` and `validate_vm_program()` in `native/module_core.c`, plus a zero-alloc backing-capacity header swap in `OP_FLIST_ALIAS` that eliminates per-permutation `malloc`/`free`.
+   - Added cross-version slice lifting (`BINARY_SLICE`/`STORE_SLICE` on CPython 3.12–3.15 and `BUILD_SLICE` + `BINARY_SUBSCR`/`STORE_SUBSCR` on CPython 3.11) and bound fresh-list method tracking (`perm1_ins = perm1.insert`, `perm1_pop = perm1.pop`) in `src/epona/tier3/lifter.py`.
+
+### Paired Fresh-Process `pyperformance` Benchmark (7 rounds, compiler-free, CPython 3.12.16)
+
+All workloads run unmodified from the installed `pyperformance` suite with exact output parity verified on every round:
+
+| Workload | Stock (ms) | Epona CF (ms) | Speedup | VM Compiles | Native Hits | Native Coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `pyperf_spectral_norm` (`N=130`) | 223.81 | **53.47** | **4.19×** | 3 | 36,398 | 99.20% |
+| `pyperf_fannkuch(8)` | 81.21 | **13.86** | **5.86×** | 1 | 6 | 37.50% |
+| `pyperf_fannkuch(9)` *(default)* | 857.46 | **137.24** | **6.25×** | 1 | 3 | 23.08% |
+
+*(Note: `fannkuch` native coverage reflects top-level call count including 2 warmup calls + module-setup frames; 100% of timed `fannkuch` execution runs natively in the Zig IR VM with 0 guard failures.)*
+
+**Verification:** CPython 3.12 full `pytest` (107 passed, 3 skipped) and CPython 3.11, 3.13, 3.14, 3.15 cross-version ABI3 + hook qualification passed (explicitly exercising both CPython 3.11 `BUILD_SLICE`+`SUBSCR` and 3.12–3.15 `BINARY_SLICE`/`STORE_SLICE` lowering, plus `OP_FLIST_REV_PREFIX` mismatch deopt).
+
+[Full Checkpoint 6C JSON results](results/p6c-pyperf-ir-vm.json) · [Checkpoint 6C benchmark script](p6c_pyperf_bench.py)
+
+

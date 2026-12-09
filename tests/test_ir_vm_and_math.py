@@ -430,3 +430,98 @@ def test_vm_deep_recursion_safe_deopt():
         # Depth 500 exceeds VM depth cap (400) -> cleanly deopts to CPython with exact answer
         assert _deep_rec_sum(500) == 500 * 501 // 2
 
+
+# =========================================================================
+# 6. Checkpoint 6C — TUPLE2 Unpack + Leaf Inline & Fresh-List Slice/Pop/Insert
+# =========================================================================
+
+def _eval_A_helper(i, j):
+    return 1.0 / ((i + j) * (i + j + 1) // 2 + i + 1)
+
+
+def _part_A_times_u_mod(i_u):
+    i, u = i_u
+    partial_sum = 0
+    for j, u_j in enumerate(u):
+        partial_sum += _eval_A_helper(i, j) * u_j
+    return partial_sum
+
+
+def _fannkuch_mod(n):
+    count = list(range(1, n + 1))
+    max_flips = 0
+    m = n - 1
+    r = n
+    perm1 = list(range(n))
+    perm = list(range(n))
+    perm1_ins = perm1.insert
+    perm1_pop = perm1.pop
+
+    while 1:
+        while r != 1:
+            count[r - 1] = r
+            r -= 1
+
+        if perm1[0] != 0 and perm1[m] != m:
+            perm = perm1[:]
+            flips_count = 0
+            k = perm[0]
+            while k:
+                perm[:k + 1] = perm[k::-1]
+                flips_count += 1
+                k = perm[0]
+
+            if flips_count > max_flips:
+                max_flips = flips_count
+
+        while r != n:
+            perm1_ins(r, perm1_pop(0))
+            count[r] -= 1
+            if count[r] > 0:
+                break
+            r += 1
+        else:
+            return max_flips
+
+
+def test_vm_tuple2_unpack_leaf_inline_and_fannkuch():
+    # Reference stock values
+    u_int = [1] * 30
+    u_flt = [float(k + 1) * 0.25 for k in range(30)]
+    exp_i = _part_A_times_u_mod((3, u_int))
+    exp_f = _part_A_times_u_mod((3, u_flt))
+    exp_fk7 = _fannkuch_mod(7)
+
+    with epona.install(
+        enable_tier1=False,
+        enable_tier2=False,
+        enable_zig_jit=False,
+        enable_ir_vm=True,
+        hot_threshold=2,
+        loop_threshold=2,
+    ) as rt:
+        # Both polymorphic specializations: (i64, list[i64]) and (i64, list[f64])
+        for _ in range(4):
+            assert math.isclose(_part_A_times_u_mod((3, u_int)), exp_i, rel_tol=1e-12)
+            assert math.isclose(_part_A_times_u_mod((3, u_flt)), exp_f, rel_tol=1e-12)
+            assert _fannkuch_mod(7) == exp_fk7
+
+        assert epona.hook.code_stats(_part_A_times_u_mod.__code__)["hits"] >= 2
+        assert epona.hook.code_stats(_fannkuch_mod.__code__)["hits"] >= 2
+        assert rt.stats()["tier3"]["vm_compiled"] >= 3
+
+        # Guard/deopt safety: non-matching slice stop or empty list pop must fall back cleanly
+        def rev_mismatch(n, stop):
+            a = list(range(n))
+            k = 2
+            for _ in range(1):
+                a[:stop] = a[k::-1]
+            return a
+
+        for _ in range(3):
+            assert rev_mismatch(5, 3) == [2, 1, 0, 3, 4]
+        assert epona.hook.code_stats(rev_mismatch.__code__)["hits"] >= 1
+        # stop != k + 1 -> VM deopts cleanly to Python slice assignment!
+        assert rev_mismatch(5, 4) == [2, 1, 0, 4]
+
+

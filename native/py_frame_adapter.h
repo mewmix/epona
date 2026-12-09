@@ -704,6 +704,15 @@ static void epona_init_supported_opcodes(uint8_t table[256]) {
 #ifdef STORE_SUBSCR
     EPONA_ALLOW_OP(STORE_SUBSCR);
 #endif
+#ifdef BINARY_SLICE
+    EPONA_ALLOW_OP(BINARY_SLICE);
+#endif
+#ifdef STORE_SLICE
+    EPONA_ALLOW_OP(STORE_SLICE);
+#endif
+#ifdef BUILD_SLICE
+    EPONA_ALLOW_OP(BUILD_SLICE);
+#endif
 #ifdef CALL
     EPONA_ALLOW_OP(CALL);
 #endif
@@ -765,7 +774,8 @@ static inline int epona_is_supported_attr_name(PyObject *name_obj) {
         case 3:
             return memcmp(s, "sin", 3) == 0 || memcmp(s, "cos", 3) == 0 ||
                    memcmp(s, "tan", 3) == 0 || memcmp(s, "exp", 3) == 0 ||
-                   memcmp(s, "log", 3) == 0 || memcmp(s, "tau", 3) == 0;
+                   memcmp(s, "log", 3) == 0 || memcmp(s, "tau", 3) == 0 ||
+                   memcmp(s, "pop", 3) == 0;
         case 4:
             return memcmp(s, "sqrt", 4) == 0 || memcmp(s, "asin", 4) == 0 ||
                    memcmp(s, "acos", 4) == 0 || memcmp(s, "atan", 4) == 0 ||
@@ -775,7 +785,7 @@ static inline int epona_is_supported_attr_name(PyObject *name_obj) {
             return memcmp(s, "atan2", 5) == 0 || memcmp(s, "log10", 5) == 0 ||
                    memcmp(s, "floor", 5) == 0 || memcmp(s, "hypot", 5) == 0;
         case 6:
-            return memcmp(s, "append", 6) == 0;
+            return memcmp(s, "append", 6) == 0 || memcmp(s, "insert", 6) == 0;
         case 7:
             return memcmp(s, "radians", 7) == 0 || memcmp(s, "degrees", 7) == 0;
         default:

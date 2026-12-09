@@ -39,6 +39,9 @@ typedef struct {
 #define ELEM_KIND_INT   1
 #define ELEM_KIND_FLOAT 2
 #define ELEM_KIND_OTHER 3
+#define ELEM_KIND_TUP2_I64_LIST_I64  4
+#define ELEM_KIND_TUP2_I64_LIST_F64  5
+#define ELEM_KIND_TUP2_I64_TUPLE_F64 6
 
 typedef enum {
     ZA_STATUS_OK = 0,
@@ -608,6 +611,45 @@ static int args_can_be_observed(PyObject *const *args, int nargs) {
             PyObject *e0 = is_list ? PyList_GET_ITEM(v, 0) : PyTuple_GET_ITEM(v, 0);
             PyTypeObject *etp = Py_TYPE(e0);
             Py_ssize_t limit = n < 16 ? n : 16;
+            if (!is_list && n == 2 && etp == &PyLong_Type) {
+                PyObject *e1 = PyTuple_GET_ITEM(v, 1);
+                PyTypeObject *e1tp = Py_TYPE(e1);
+                if (e1tp == &PyList_Type || e1tp == &PyTuple_Type) {
+                    int ov0 = 0;
+                    (void)PyLong_AsLongLongAndOverflow(e0, &ov0);
+                    if (ov0 != 0) {
+                        if (PyErr_Occurred()) PyErr_Clear();
+                        return 0;
+                    }
+                    int s_is_list = (e1tp == &PyList_Type);
+                    Py_ssize_t sn = s_is_list ? PyList_GET_SIZE(e1) : PyTuple_GET_SIZE(e1);
+                    if (sn == 0) return 0;
+                    PyObject *se0 = s_is_list ? PyList_GET_ITEM(e1, 0) : PyTuple_GET_ITEM(e1, 0);
+                    PyTypeObject *setp = Py_TYPE(se0);
+                    Py_ssize_t slimit = sn < 16 ? sn : 16;
+                    if (setp == &PyFloat_Type) {
+                        for (Py_ssize_t i = 1; i < slimit; i++) {
+                            PyObject *si = s_is_list ? PyList_GET_ITEM(e1, i) : PyTuple_GET_ITEM(e1, i);
+                            if (Py_TYPE(si) != &PyFloat_Type) return 0;
+                        }
+                        continue;
+                    }
+                    if (s_is_list && setp == &PyLong_Type) {
+                        for (Py_ssize_t i = 0; i < slimit; i++) {
+                            PyObject *si = PyList_GET_ITEM(e1, i);
+                            if (Py_TYPE(si) != &PyLong_Type) return 0;
+                            int ov = 0;
+                            (void)PyLong_AsLongLongAndOverflow(si, &ov);
+                            if (ov != 0) {
+                                if (PyErr_Occurred()) PyErr_Clear();
+                                return 0;
+                            }
+                        }
+                        continue;
+                    }
+                    return 0;
+                }
+            }
             if (etp == &PyLong_Type) {
                 for (Py_ssize_t i = 0; i < limit; i++) {
                     PyObject *ei = is_list ? PyList_GET_ITEM(v, i) : PyTuple_GET_ITEM(v, i);
@@ -768,6 +810,21 @@ static inline uint8_t obj_sig_repr_tag(PyObject *lv) {
                 if (PyErr_Occurred()) PyErr_Clear();
                 return ELEM_KIND_OTHER;
             }
+            if (n == 2) {
+                PyObject *e1 = PyTuple_GET_ITEM(lv, 1);
+                PyTypeObject *e1tp = Py_TYPE(e1);
+                if (e1tp == &PyList_Type && PyList_GET_SIZE(e1) > 0) {
+                    PyTypeObject *s0 = Py_TYPE(PyList_GET_ITEM(e1, 0));
+                    if (s0 == &PyFloat_Type) return ELEM_KIND_TUP2_I64_LIST_F64;
+                    if (s0 == &PyLong_Type) return ELEM_KIND_TUP2_I64_LIST_I64;
+                    return ELEM_KIND_OTHER;
+                }
+                if (e1tp == &PyTuple_Type && PyTuple_GET_SIZE(e1) > 0) {
+                    PyTypeObject *s0 = Py_TYPE(PyTuple_GET_ITEM(e1, 0));
+                    if (s0 == &PyFloat_Type) return ELEM_KIND_TUP2_I64_TUPLE_F64;
+                    return ELEM_KIND_OTHER;
+                }
+            }
             return ELEM_KIND_INT;
         }
         if (etp == &PyFloat_Type) return ELEM_KIND_FLOAT;
@@ -844,6 +901,33 @@ static inline ZaGuardStatus pic_entry_match(
             }
             if (EPONA_UNLIKELY(check_ek && ent->elem_kinds[a] != ELEM_KIND_ANY)) {
                 uint8_t ek = ent->elem_kinds[a];
+                if (ek >= ELEM_KIND_TUP2_I64_LIST_I64) {
+                    if (EPONA_UNLIKELY(gt != (PyObject *)&PyTuple_Type || PyTuple_GET_SIZE(lv) != 2)) {
+                        return ZA_STATUS_REPR_MISMATCH;
+                    }
+                    PyObject *e0 = PyTuple_GET_ITEM(lv, 0);
+                    PyObject *e1 = PyTuple_GET_ITEM(lv, 1);
+                    if (EPONA_UNLIKELY(Py_TYPE(e0) != &PyLong_Type)) {
+                        return ZA_STATUS_REPR_MISMATCH;
+                    }
+                    if (ek == ELEM_KIND_TUP2_I64_LIST_F64) {
+                        if (EPONA_UNLIKELY(Py_TYPE(e1) != &PyList_Type || PyList_GET_SIZE(e1) == 0 ||
+                                           Py_TYPE(PyList_GET_ITEM(e1, 0)) != &PyFloat_Type)) {
+                            return ZA_STATUS_REPR_MISMATCH;
+                        }
+                    } else if (ek == ELEM_KIND_TUP2_I64_LIST_I64) {
+                        if (EPONA_UNLIKELY(Py_TYPE(e1) != &PyList_Type || PyList_GET_SIZE(e1) == 0 ||
+                                           Py_TYPE(PyList_GET_ITEM(e1, 0)) != &PyLong_Type)) {
+                            return ZA_STATUS_REPR_MISMATCH;
+                        }
+                    } else if (ek == ELEM_KIND_TUP2_I64_TUPLE_F64) {
+                        if (EPONA_UNLIKELY(Py_TYPE(e1) != &PyTuple_Type || PyTuple_GET_SIZE(e1) == 0 ||
+                                           Py_TYPE(PyTuple_GET_ITEM(e1, 0)) != &PyFloat_Type)) {
+                            return ZA_STATUS_REPR_MISMATCH;
+                        }
+                    }
+                    continue;
+                }
                 PyObject *e0 = NULL;
                 if (gt == (PyObject *)&PyList_Type) {
                     if (EPONA_UNLIKELY(PyList_GET_SIZE(lv) == 0)) {
@@ -2243,8 +2327,8 @@ static int parse_elem_kinds(PyObject *elem_kinds, Py_ssize_t nargs, uint8_t out_
     for (Py_ssize_t i = 0; i < nargs && i < 8; i++) {
         long v = PyLong_AsLong(PyTuple_GET_ITEM(elem_kinds, i));
         if (v == -1 && PyErr_Occurred()) return -1;
-        if (v < 0 || v > 2) {
-            PyErr_SetString(PyExc_ValueError, "elem_kinds values must be in 0..2");
+        if (v < 0 || v > 6 || v == ELEM_KIND_OTHER) {
+            PyErr_SetString(PyExc_ValueError, "elem_kinds values must be in 0..2 or 4..6");
             return -1;
         }
         out_ek[i] = (uint8_t)v;

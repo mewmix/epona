@@ -43,6 +43,9 @@ _TY_MAP = {
     TypeKind.LIST_F64: TY_LIST_F64,
     TypeKind.TUPLE_I64: TY_TUPLE_I64,
     TypeKind.TUPLE_F64: TY_TUPLE_F64,
+    TypeKind.TUPLE2_I64_LIST_F64: TY_TUPLE2_I64_LIST_F64,
+    TypeKind.TUPLE2_I64_LIST_I64: TY_TUPLE2_I64_LIST_I64,
+    TypeKind.TUPLE2_I64_TUPLE_F64: TY_TUPLE2_I64_TUPLE_F64,
 }
 
 # Opcodes (must match native/ir_vm.zig)
@@ -123,9 +126,14 @@ OP_FLIST_NEXT = 87
 OP_FLIST_MAT = 88
 OP_FLIST_SUM_I64 = 89
 OP_FLIST_SUM_F64 = 90
+OP_FLIST_RANGE = 91
+OP_FLIST_COPY = 92
+OP_FLIST_REV_PREFIX = 93
+OP_FLIST_POP = 94
 
 OP_SET_CALL_ARG = 95
 OP_SELF_CALL = 96
+OP_FLIST_INSERT = 97
 OP_UNPACK_TUP2 = 98
 
 _BINOP_MAP = {
@@ -216,9 +224,9 @@ def _allocate_regs(ir: IRFunction, block_order: list[int]) -> tuple[dict[int, in
         op = inst.op
         a = inst.args
         if op in ("const_i64", "const_f64", "const_bool", "const_none", "load_slot",
-                  "range_has_next", "range_next", "seq_has_next", "list_new",
+                  "range_has_next", "range_next", "seq_has_next", "list_new", "list_copy",
                   "fresh_list_len", "fresh_list_materialize", "fresh_list_sum_i64",
-                  "fresh_list_sum_f64", "alias_list"):
+                  "fresh_list_sum_f64", "alias_list", "unpack_tup2"):
             return []
         if op == "store_slot":
             return [int(a[1])]
@@ -230,11 +238,15 @@ def _allocate_regs(ir: IRFunction, block_order: list[int]) -> tuple[dict[int, in
             return [int(inst.attrs["cond_reg"])]
         if op == "list_repeat":
             return [int(a[1]), int(a[2])]
+        if op == "list_range":
+            return [int(a[1]), int(a[2]), int(a[3])]
+        if op == "list_rev_prefix":
+            return [int(a[1]), int(a[2])]
         if op == "list_append":
             return [int(a[1])]
-        if op in ("fresh_list_get_i64", "fresh_list_get_f64"):
+        if op in ("fresh_list_get_i64", "fresh_list_get_f64", "fresh_list_pop"):
             return [int(a[1])]
-        if op == "fresh_list_set":
+        if op in ("fresh_list_set", "fresh_list_insert"):
             return [int(a[1]), int(a[2])]
         return [int(x) for x in a if isinstance(x, int)]
 
@@ -243,6 +255,8 @@ def _allocate_regs(ir: IRFunction, block_order: list[int]) -> tuple[dict[int, in
         for inst in blk.insts:
             if inst.dst is not None:
                 def_block[inst.dst] = bid
+            if inst.op == "unpack_tup2":
+                def_block[int(inst.attrs["r1"])] = bid
 
     for bid in block_order:
         blk = ir.blocks[bid]
@@ -535,6 +549,19 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
                 emit(OP_FLIST_SUM_I64, d, fmap[int(a[0])])
             elif op == "fresh_list_sum_f64":
                 emit(OP_FLIST_SUM_F64, d, fmap[int(a[0])])
+            elif op == "list_range":
+                emit(OP_FLIST_RANGE, fmap[int(a[0])], rmap[int(a[1])], rmap[int(a[2])], rmap[int(a[3])])
+            elif op == "list_copy":
+                emit(OP_FLIST_COPY, fmap[int(a[0])], fmap[int(a[1])])
+            elif op == "list_rev_prefix":
+                emit(OP_FLIST_REV_PREFIX, fmap[int(a[0])], rmap[int(a[1])], rmap[int(a[2])])
+            elif op == "fresh_list_pop":
+                emit(OP_FLIST_POP, d, fmap[int(a[0])], rmap[int(a[1])])
+            elif op == "fresh_list_insert":
+                emit(OP_FLIST_INSERT, fmap[int(a[0])], rmap[int(a[1])], rmap[int(a[2])])
+            elif op == "unpack_tup2":
+                r1 = rmap[int(inst.attrs["r1"])]
+                emit(OP_UNPACK_TUP2, d, r1, int(a[0]))
             else:
                 return None
 

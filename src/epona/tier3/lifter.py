@@ -77,12 +77,13 @@ class _SavedLocal(_Val):
 
 
 class _Reg(_Val):
-    __slots__ = ("reg", "ty", "is_char")
+    __slots__ = ("reg", "ty", "is_char", "param_idx")
 
-    def __init__(self, reg: int, ty: TypeKind, is_char: bool = False) -> None:
+    def __init__(self, reg: int, ty: TypeKind, is_char: bool = False, param_idx: int | None = None) -> None:
         self.reg = reg
         self.ty = ty
         self.is_char = is_char
+        self.param_idx = param_idx
 
 
 class _BuiltinRef(_Val):
@@ -125,11 +126,29 @@ class _SingletonListVal(_Val):
         self.elem = elem
 
 
-class _BoundAppendRef(_Val):
-    __slots__ = ("slot_id",)
+class _BoundListMethodRef(_Val):
+    __slots__ = ("slot_id", "method")
 
-    def __init__(self, slot_id: int) -> None:
+    def __init__(self, slot_id: int, method: str) -> None:
         self.slot_id = slot_id
+        self.method = method
+
+
+class _SliceVal(_Val):
+    __slots__ = ("start", "stop", "step")
+
+    def __init__(self, start: Any, stop: Any, step: Any) -> None:
+        self.start = start
+        self.stop = stop
+        self.step = step
+
+
+class _FreshListRevPrefixVal(_Val):
+    __slots__ = ("slot_id", "k_reg")
+
+    def __init__(self, slot_id: int, k_reg: int) -> None:
+        self.slot_id = slot_id
+        self.k_reg = k_reg
 
 
 class _RangeVal(_Val):
@@ -195,6 +214,7 @@ class _TupleVal(_Val):
 
 _SUPPORTED_BUILTINS = {
     "range",
+    "list",
     "len",
     "abs",
     "min",
@@ -369,8 +389,12 @@ def _inline_leaf(ir, block, fn, arguments):
         raise LiftError("callee requires non-scalar or branching lowering")
     values = {}
     slots = {i: arg.reg for i, arg in enumerate(arguments)}
-    arithmetic = {"i64_add", "i64_sub", "i64_mul", "i64_neg", "f64_add",
-                  "f64_sub", "f64_mul", "f64_div", "f64_neg", "cast_i64_to_f64"}
+    arithmetic = {
+        "i64_add", "i64_sub", "i64_mul", "i64_floordiv", "i64_mod", "i64_neg",
+        "i64_abs", "i64_bitand", "i64_bitor", "i64_bitxor", "i64_lshift", "i64_rshift",
+        "f64_add", "f64_sub", "f64_mul", "f64_div", "f64_neg", "f64_abs",
+        "cast_i64_to_f64",
+    }
     for ins in body.insts:
         if ins.op == "store_slot":
             slots[ins.args[0]] = values[ins.args[1]]
@@ -481,6 +505,7 @@ def lift_code_to_ir(
         ir.return_type = TypeKind.UNKNOWN
         ir.return_tuple_types = ()
         need_retry = False
+        bound_list_methods: dict[int, _BoundListMethodRef] = {}
 
         def alloc_slot(name: str, ty: TypeKind, *, is_fresh_list: bool = False) -> int:
             nonlocal next_synth_slot
@@ -752,12 +777,23 @@ def lift_code_to_ir(
                         if not ok:
                             raise LiftError("unsupported constant tuple element")
                         stack.append(_TupleVal(tuple(items)))
+                    elif tp is slice:
+                        if val.start is None and val.stop is None and val.step is None:
+                            r_none = ir.new_reg(TypeKind.NONE)
+                            blk.insts.append(IRInst("const_none", dst=r_none, ty=TypeKind.NONE, args=()))
+                            nv = _Reg(r_none, TypeKind.NONE)
+                            stack.append(_SliceVal(nv, nv, None))
+                        else:
+                            raise LiftError(f"unsupported constant slice {val!r}")
                     else:
                         raise LiftError(f"unsupported constant type {tp.__name__}")
                     continue
 
                 if op in ("LOAD_FAST", "LOAD_FAST_CHECK"):
                     sid = int(ins.arg)
+                    if sid in bound_list_methods:
+                        stack.append(bound_list_methods[sid])
+                        continue
                     if sid not in ir.slots:
                         raise LiftError(f"load of uninitialized local slot {sid}")
                     slot = ir.slots[sid]
@@ -766,7 +802,7 @@ def lift_code_to_ir(
                     else:
                         r = ir.new_reg(slot.ty)
                         blk.insts.append(IRInst("load_slot", dst=r, ty=slot.ty, args=(sid,)))
-                        stack.append(_Reg(r, slot.ty, is_char=slot.is_char))
+                        stack.append(_Reg(r, slot.ty, is_char=slot.is_char, param_idx=sid if slot.is_param else None))
                     continue
 
                 if op == "LOAD_FAST_AND_CLEAR":
@@ -780,6 +816,10 @@ def lift_code_to_ir(
                     val = stack.pop()
                     if isinstance(val, _SavedLocal):
                         continue
+                    if isinstance(val, _BoundListMethodRef):
+                        bound_list_methods[sid] = val
+                        continue
+                    bound_list_methods.pop(sid, None)
                     if isinstance(val, _FreshListRef):
                         ensure_local_slot(sid, ir.slots[val.slot_id].ty, is_fresh_list=True)
                         blk.insts.append(IRInst("alias_list", args=(sid, val.slot_id)))
@@ -883,8 +923,8 @@ def lift_code_to_ir(
                         blk.insts.append(IRInst("const_f64", dst=r, ty=TypeKind.F64, args=(value,)))
                         stack.append(_Reg(r, TypeKind.F64))
                         continue
-                    if isinstance(obj, _FreshListRef) and attr_name == "append":
-                        ref = _BoundAppendRef(obj.slot_id)
+                    if isinstance(obj, _FreshListRef) and attr_name in ("append", "pop", "insert"):
+                        ref = _BoundListMethodRef(obj.slot_id, attr_name)
                         if push_self_or_null:
                             if CALL_NULL_BEFORE_CALLABLE:
                                 stack.append(_Null())
@@ -950,6 +990,17 @@ def lift_code_to_ir(
                     if isinstance(val, _TupleVal) and len(val.items) == count:
                         for item in reversed(val.items):
                             stack.append(item)
+                        continue
+                    if count == 2 and isinstance(val, _Reg) and val.ty.tup2_seq_type is not None and val.param_idx is not None:
+                        seq_ty = val.ty.tup2_seq_type
+                        r0 = ir.new_reg(TypeKind.I64)
+                        r1 = ir.new_reg(seq_ty)
+                        blk.insts.append(
+                            IRInst("unpack_tup2", dst=r0, ty=TypeKind.I64, args=(val.param_idx,), attrs={"r1": r1, "ty1": seq_ty})
+                        )
+                        # Push in reverse order so first STORE_FAST pops r0 and second pops r1
+                        stack.append(_Reg(r1, seq_ty))
+                        stack.append(_Reg(r0, TypeKind.I64))
                         continue
                     raise LiftError("UNPACK_SEQUENCE only supported on static tuples / zip / enumerate")
 
@@ -1081,9 +1132,86 @@ def lift_code_to_ir(
                         raise LiftError(f"unsupported compare '{cmp_sym}' on {lhs.ty.value}, {rhs.ty.value}")
                     continue
 
+                if op == "BUILD_SLICE":
+                    cnt = int(ins.arg)
+                    if cnt == 2:
+                        stop_v = stack.pop()
+                        start_v = stack.pop()
+                        stack.append(_SliceVal(start_v, stop_v, None))
+                        continue
+                    if cnt == 3:
+                        step_v = stack.pop()
+                        stop_v = stack.pop()
+                        start_v = stack.pop()
+                        stack.append(_SliceVal(start_v, stop_v, step_v))
+                        continue
+                    raise LiftError(f"unsupported BUILD_SLICE {cnt}")
+
+                if op == "BINARY_SLICE":
+                    stop_v = stack.pop()
+                    start_v = stack.pop()
+                    seq_val = stack.pop()
+                    if (
+                        isinstance(seq_val, _FreshListRef)
+                        and isinstance(start_v, _Reg) and start_v.ty == TypeKind.NONE
+                        and isinstance(stop_v, _Reg) and stop_v.ty == TypeKind.NONE
+                    ):
+                        src_slot = ir.slots[seq_val.slot_id]
+                        if src_slot.ty not in (TypeKind.LIST_I64, TypeKind.LIST_F64):
+                            raise LiftError("BINARY_SLICE copy on untyped fresh list")
+                        dst_sid = alloc_slot(f"_copy_{next_synth_slot}", src_slot.ty, is_fresh_list=True)
+                        blk.insts.append(IRInst("list_copy", args=(dst_sid, seq_val.slot_id)))
+                        stack.append(_FreshListRef(dst_sid))
+                        continue
+                    raise LiftError("BINARY_SLICE only supported for fresh_list[:]")
+
+                if op == "STORE_SLICE":
+                    stop_v = stack.pop()
+                    start_v = stack.pop()
+                    container = stack.pop()
+                    rhs_val = stack.pop()
+                    if (
+                        isinstance(container, _FreshListRef)
+                        and isinstance(rhs_val, _FreshListRevPrefixVal)
+                        and rhs_val.slot_id == container.slot_id
+                        and isinstance(start_v, _Reg) and start_v.ty == TypeKind.NONE
+                        and isinstance(stop_v, _Reg) and stop_v.ty == TypeKind.I64
+                    ):
+                        blk.insts.append(IRInst("list_rev_prefix", args=(container.slot_id, rhs_val.k_reg, stop_v.reg)))
+                        continue
+                    raise LiftError("STORE_SLICE only supported for in-place fresh_list[:k+1] = fresh_list[k::-1]")
+
                 if op == "BINARY_SUBSCR":
                     idx_val = stack.pop()
                     seq_val = stack.pop()
+                    if isinstance(idx_val, _SliceVal) and isinstance(seq_val, _FreshListRef):
+                        is_none_start = isinstance(idx_val.start, _Reg) and idx_val.start.ty == TypeKind.NONE
+                        is_none_stop = isinstance(idx_val.stop, _Reg) and idx_val.stop.ty == TypeKind.NONE
+                        is_none_step = idx_val.step is None or (isinstance(idx_val.step, _Reg) and idx_val.step.ty == TypeKind.NONE)
+                        if is_none_start and is_none_stop and is_none_step:
+                            src_slot = ir.slots[seq_val.slot_id]
+                            if src_slot.ty not in (TypeKind.LIST_I64, TypeKind.LIST_F64):
+                                raise LiftError("slice copy on untyped fresh list")
+                            dst_sid = alloc_slot(f"_copy_{next_synth_slot}", src_slot.ty, is_fresh_list=True)
+                            blk.insts.append(IRInst("list_copy", args=(dst_sid, seq_val.slot_id)))
+                            stack.append(_FreshListRef(dst_sid))
+                            continue
+                        # Recognize fresh_list[k::-1] (start=k:i64, stop=None, step=const(-1))
+                        if (
+                            isinstance(idx_val.start, _Reg) and idx_val.start.ty == TypeKind.I64
+                            and is_none_stop
+                            and isinstance(idx_val.step, _Reg) and idx_val.step.ty == TypeKind.I64
+                        ):
+                            step_const = None
+                            for pi in reversed(blk.insts):
+                                if pi.dst == idx_val.step.reg:
+                                    if pi.op == "const_i64":
+                                        step_const = pi.args[0]
+                                    break
+                            if step_const == -1:
+                                stack.append(_FreshListRevPrefixVal(seq_val.slot_id, idx_val.start.reg))
+                                continue
+                        raise LiftError("unsupported fresh list slice expression")
                     if not (isinstance(idx_val, _Reg) and idx_val.ty == TypeKind.I64):
                         raise LiftError("BINARY_SUBSCR requires i64 index")
                     if isinstance(seq_val, _FreshListRef):
@@ -1129,6 +1257,16 @@ def lift_code_to_ir(
                     val = stack.pop()
                     if not isinstance(container, _FreshListRef):
                         raise LiftError("STORE_SUBSCR only allowed on freshly allocated local lists (side-effect safety)")
+                    if (
+                        isinstance(idx_val, _SliceVal)
+                        and isinstance(val, _FreshListRevPrefixVal)
+                        and val.slot_id == container.slot_id
+                        and isinstance(idx_val.start, _Reg) and idx_val.start.ty == TypeKind.NONE
+                        and isinstance(idx_val.stop, _Reg) and idx_val.stop.ty == TypeKind.I64
+                        and (idx_val.step is None or (isinstance(idx_val.step, _Reg) and idx_val.step.ty == TypeKind.NONE))
+                    ):
+                        blk.insts.append(IRInst("list_rev_prefix", args=(container.slot_id, val.k_reg, idx_val.stop.reg)))
+                        continue
                     if not (isinstance(idx_val, _Reg) and idx_val.ty == TypeKind.I64 and isinstance(val, _Reg)):
                         raise LiftError("STORE_SUBSCR requires i64 index and typed scalar value")
                     lslot = ir.slots[container.slot_id]
@@ -1200,6 +1338,14 @@ def lift_code_to_ir(
                                 stack.append(_RangeVal(st.reg, sp.reg, step.reg))
                             else:
                                 raise LiftError("range() expects 1..3 arguments")
+                        elif bname == "list" and nargs == 1:
+                            a0 = call_args[0]
+                            if isinstance(a0, _RangeVal):
+                                lsid = alloc_slot(f"_lrange_{next_synth_slot}", TypeKind.LIST_I64, is_fresh_list=True)
+                                blk.insts.append(IRInst("list_range", args=(lsid, a0.start_reg, a0.stop_reg, a0.step_reg)))
+                                stack.append(_FreshListRef(lsid))
+                            else:
+                                raise LiftError("list() only supported on range(...) in Tier 3 IR")
                         elif bname == "len" and nargs == 1:
                             a0 = call_args[0]
                             if isinstance(a0, _Reg) and a0.ty.is_sequence:
@@ -1322,25 +1468,57 @@ def lift_code_to_ir(
                                 stack.append(_Reg(r, TypeKind.F64))
                         else:
                             raise LiftError(f"unsupported math.{mname}({nargs} args)")
-                    elif isinstance(callee, _BoundAppendRef) and nargs == 1:
-                        val = call_args[0]
-                        if not isinstance(val, _Reg):
-                            raise LiftError("list.append requires typed scalar value")
+                    elif isinstance(callee, _BoundListMethodRef):
                         lslot = ir.slots[callee.slot_id]
-                        want = TypeKind.LIST_I64 if val.ty == TypeKind.I64 else TypeKind.LIST_F64 if val.ty == TypeKind.F64 else None
-                        if want is None:
-                            raise LiftError(f"list.append unsupported elem type {val.ty.value}")
-                        if lslot.ty == TypeKind.UNKNOWN:
-                            lslot.ty = want
-                        elif lslot.ty == TypeKind.LIST_I64 and want == TypeKind.LIST_F64:
-                            lslot.ty = TypeKind.LIST_F64
-                            need_retry = True
-                        elif lslot.ty != want:
-                            val = emit_cast_if_needed(blk, val, TypeKind.F64)
-                        blk.insts.append(IRInst("list_append", args=(callee.slot_id, val.reg)))
-                        r_none = ir.new_reg(TypeKind.NONE)
-                        blk.insts.append(IRInst("const_none", dst=r_none, ty=TypeKind.NONE, args=()))
-                        stack.append(_Reg(r_none, TypeKind.NONE))
+                        if callee.method == "append" and nargs == 1:
+                            val = call_args[0]
+                            if not isinstance(val, _Reg):
+                                raise LiftError("list.append requires typed scalar value")
+                            want = TypeKind.LIST_I64 if val.ty == TypeKind.I64 else TypeKind.LIST_F64 if val.ty == TypeKind.F64 else None
+                            if want is None:
+                                raise LiftError(f"list.append unsupported elem type {val.ty.value}")
+                            if lslot.ty == TypeKind.UNKNOWN:
+                                lslot.ty = want
+                            elif lslot.ty == TypeKind.LIST_I64 and want == TypeKind.LIST_F64:
+                                lslot.ty = TypeKind.LIST_F64
+                                need_retry = True
+                            elif lslot.ty != want:
+                                val = emit_cast_if_needed(blk, val, TypeKind.F64)
+                            blk.insts.append(IRInst("list_append", args=(callee.slot_id, val.reg)))
+                            r_none = ir.new_reg(TypeKind.NONE)
+                            blk.insts.append(IRInst("const_none", dst=r_none, ty=TypeKind.NONE, args=()))
+                            stack.append(_Reg(r_none, TypeKind.NONE))
+                        elif callee.method == "pop" and nargs in (0, 1):
+                            if lslot.ty not in (TypeKind.LIST_I64, TypeKind.LIST_F64):
+                                raise LiftError("list.pop on untyped fresh list")
+                            if nargs == 0:
+                                idx_r = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("const_i64", dst=idx_r, ty=TypeKind.I64, args=(-1,)))
+                            else:
+                                idx_arg = call_args[0]
+                                if not (isinstance(idx_arg, _Reg) and idx_arg.ty == TypeKind.I64):
+                                    raise LiftError("list.pop index must be i64")
+                                idx_r = idx_arg.reg
+                            elem_ty = TypeKind.I64 if lslot.ty == TypeKind.LIST_I64 else TypeKind.F64
+                            r = ir.new_reg(elem_ty)
+                            blk.insts.append(IRInst("fresh_list_pop", dst=r, ty=elem_ty, args=(callee.slot_id, idx_r)))
+                            stack.append(_Reg(r, elem_ty))
+                        elif callee.method == "insert" and nargs == 2:
+                            idx_arg, val = call_args
+                            if not (isinstance(idx_arg, _Reg) and idx_arg.ty == TypeKind.I64 and isinstance(val, _Reg)):
+                                raise LiftError("list.insert requires i64 index and typed scalar value")
+                            if lslot.ty == TypeKind.LIST_I64 and val.ty == TypeKind.I64:
+                                blk.insts.append(IRInst("fresh_list_insert", args=(callee.slot_id, idx_arg.reg, val.reg)))
+                            elif lslot.ty == TypeKind.LIST_F64 and val.ty.is_numeric:
+                                v2 = emit_cast_if_needed(blk, val, TypeKind.F64)
+                                blk.insts.append(IRInst("fresh_list_insert", args=(callee.slot_id, idx_arg.reg, v2.reg)))
+                            else:
+                                raise LiftError(f"list.insert type mismatch {lslot.ty.value} vs {val.ty.value}")
+                            r_none = ir.new_reg(TypeKind.NONE)
+                            blk.insts.append(IRInst("const_none", dst=r_none, ty=TypeKind.NONE, args=()))
+                            stack.append(_Reg(r_none, TypeKind.NONE))
+                        else:
+                            raise LiftError(f"unsupported list.{callee.method}({nargs} args)")
                     else:
                         raise LiftError(f"unsupported call target {callee!r}")
                     continue
@@ -1637,7 +1815,7 @@ def lift_code_to_ir(
         out: set[int] = set()
         for inst in blk.insts:
             op = inst.op
-            if op in ("store_slot", "list_new", "list_repeat", "alias_list"):
+            if op in ("store_slot", "list_new", "list_repeat", "list_range", "list_copy", "alias_list"):
                 out.add(int(inst.args[0]))
             elif op == "range_init":
                 out.add(int(inst.args[0]))
@@ -1675,7 +1853,7 @@ def lift_code_to_ir(
                 sid = int(inst.args[0])
                 if sid not in cur:
                     raise LiftError(f"local slot {sid} may be read before assignment")
-            elif op in ("store_slot", "list_new", "list_repeat", "alias_list"):
+            elif op in ("store_slot", "list_new", "list_repeat", "list_range", "list_copy", "alias_list"):
                 cur.add(int(inst.args[0]))
             elif op == "range_init":
                 cur.add(int(inst.args[0]))

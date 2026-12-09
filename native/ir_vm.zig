@@ -123,10 +123,15 @@ pub const OP_FLIST_NEXT: u8 = 87; // dst=val_r, a=idx_s, b=fl_id, imm=cond_r
 pub const OP_FLIST_MAT: u8 = 88; // dst=reg, a=fl_id (stores fl_id in reg for return)
 pub const OP_FLIST_SUM_I64: u8 = 89; // dst=val_r, a=fl_id
 pub const OP_FLIST_SUM_F64: u8 = 90; // dst=val_r, a=fl_id
+pub const OP_FLIST_RANGE: u8 = 91; // dst=fl_id, a=start_r, b=stop_r, imm=step_r
+pub const OP_FLIST_COPY: u8 = 92; // dst=fl_dst, a=fl_src
+pub const OP_FLIST_REV_PREFIX: u8 = 93; // dst=fl_id, a=k_r, b=stop_r
+pub const OP_FLIST_POP: u8 = 94; // dst=val_r, a=fl_id, b=idx_r
 
 // Self-recursion
 pub const OP_SET_CALL_ARG: u8 = 95; // dst=arg_idx, a=src_r
 pub const OP_SELF_CALL: u8 = 96; // dst=ret_r, a=nargs
+pub const OP_FLIST_INSERT: u8 = 97; // dst=fl_id, a=idx_r, b=val_r
 
 // Tuple-2 unpack from pre-unboxed parameter slots
 pub const OP_UNPACK_TUP2: u8 = 98; // dst=elem0_r, a=elem1_r, b=param_idx
@@ -1136,9 +1141,12 @@ fn vmExecFrame(
             continue :sw inst.op;
         },
         OP_FLIST_ALIAS => {
-            fresh[inst.dst].deinit(alloc);
-            fresh[inst.dst] = fresh[inst.a];
-            fresh[inst.a] = .{};
+            if (inst.dst != inst.a) {
+                const old = fresh[inst.dst];
+                fresh[inst.dst] = fresh[inst.a];
+                fresh[inst.a] = old;
+                fresh[inst.a].clearRetainingCapacity();
+            }
             inst = code[pc];
             pc += 1;
             continue :sw inst.op;
@@ -1204,6 +1212,109 @@ fn vmExecFrame(
             var acc: f64 = 0.0;
             for (fresh[inst.a].items) |w| acc += asF64(w);
             regs[inst.dst] = fromF64(acc);
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_FLIST_RANGE => {
+            const start_v = asI64(regs[inst.a]);
+            const stop_v = asI64(regs[inst.b]);
+            const step_v = asI64(regs[@intCast(inst.imm)]);
+            if (step_v == 0) {
+                deopt.* = true;
+                return 0;
+            }
+            var cnt: usize = 0;
+            if (step_v > 0 and start_v < stop_v) {
+                const diff: i128 = @as(i128, stop_v) - @as(i128, start_v);
+                const c128 = @divFloor(diff - 1, @as(i128, step_v)) + 1;
+                if (c128 > 10_000_000) {
+                    deopt.* = true;
+                    return 0;
+                }
+                cnt = @intCast(c128);
+            } else if (step_v < 0 and start_v > stop_v) {
+                const diff: i128 = @as(i128, start_v) - @as(i128, stop_v);
+                const c128 = @divFloor(diff - 1, -@as(i128, step_v)) + 1;
+                if (c128 > 10_000_000) {
+                    deopt.* = true;
+                    return 0;
+                }
+                cnt = @intCast(c128);
+            }
+            fresh[inst.dst].clearRetainingCapacity();
+            fresh[inst.dst].ensureTotalCapacity(alloc, cnt) catch {
+                deopt.* = true;
+                return 0;
+            };
+            fresh[inst.dst].items.len = cnt;
+            var cur = start_v;
+            var idx: usize = 0;
+            while (idx < cnt) : (idx += 1) {
+                fresh[inst.dst].items[idx] = fromI64(cur);
+                cur +%= step_v;
+            }
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_FLIST_COPY => {
+            if (inst.dst != inst.a) {
+                const src_items = fresh[inst.a].items;
+                fresh[inst.dst].clearRetainingCapacity();
+                fresh[inst.dst].appendSlice(alloc, src_items) catch {
+                    deopt.* = true;
+                    return 0;
+                };
+            }
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_FLIST_REV_PREFIX => {
+            const k_v = asI64(regs[inst.a]);
+            const stop_v = asI64(regs[inst.b]);
+            const items = fresh[inst.dst].items;
+            if (k_v < 0 or stop_v != k_v + 1 or @as(usize, @intCast(stop_v)) > items.len) {
+                deopt.* = true;
+                return 0;
+            }
+            var lo: usize = 0;
+            var hi: usize = @intCast(k_v);
+            while (lo < hi) {
+                const tmp = items[lo];
+                items[lo] = items[hi];
+                items[hi] = tmp;
+                lo += 1;
+                hi -= 1;
+            }
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_FLIST_POP => {
+            const ui = pyIndex(asI64(regs[inst.b]), fresh[inst.a].items.len) orelse {
+                deopt.* = true;
+                return 0;
+            };
+            regs[inst.dst] = fresh[inst.a].orderedRemove(ui);
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_FLIST_INSERT => {
+            const len_i: i64 = @intCast(fresh[inst.dst].items.len);
+            var pos_i = asI64(regs[inst.a]);
+            if (pos_i < 0) {
+                pos_i += len_i;
+                if (pos_i < 0) pos_i = 0;
+            } else if (pos_i > len_i) {
+                pos_i = len_i;
+            }
+            fresh[inst.dst].insert(alloc, @intCast(pos_i), regs[inst.b]) catch {
+                deopt.* = true;
+                return 0;
+            };
             inst = code[pc];
             pc += 1;
             continue :sw inst.op;

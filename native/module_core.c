@@ -1983,6 +1983,23 @@ static const char *validate_vm_program(
                     ins.imm < 0 || (uint32_t)ins.imm >= nregs)
                     return "OP_FLIST_NEXT operand out of bounds";
                 break;
+            case 91: /* OP_FLIST_RANGE */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs ||
+                    ins.imm < 0 || (uint32_t)ins.imm >= nregs)
+                    return "OP_FLIST_RANGE operand out of bounds";
+                break;
+            case 92: /* OP_FLIST_COPY */
+                if (ins.dst >= nfresh || ins.a >= nfresh)
+                    return "OP_FLIST_COPY fresh id out of bounds";
+                break;
+            case 93: /* OP_FLIST_REV_PREFIX */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_FLIST_REV_PREFIX operand out of bounds";
+                break;
+            case 94: /* OP_FLIST_POP */
+                if (ins.dst >= nregs || ins.a >= nfresh || ins.b >= nregs)
+                    return "OP_FLIST_POP operand out of bounds";
+                break;
             case 95: /* OP_SET_CALL_ARG */
                 if (ins.dst >= 8 || ins.a >= nregs)
                     return "OP_SET_CALL_ARG operand out of bounds";
@@ -1990,6 +2007,10 @@ static const char *validate_vm_program(
             case 96: /* OP_SELF_CALL */
                 if (ins.dst >= nregs || ins.a > 8 || ins.a != nparams || nfresh > 0)
                     return "OP_SELF_CALL operand out of bounds";
+                break;
+            case 97: /* OP_FLIST_INSERT */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_FLIST_INSERT operand out of bounds";
                 break;
             case 98: /* OP_UNPACK_TUP2 */
                 if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nparams)
