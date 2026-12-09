@@ -145,6 +145,8 @@ class AcceleratorRuntime:
             self.tier1.install()
         if self.config.enable_tier3:
             self.tier3.install()
+        from epona.native_loader import HOOK_AVAILABLE, hook
+        self._fast_kernel_base = int(hook.get_stats().get("fast_kernel_matches", 0)) if HOOK_AVAILABLE else 0
         self._installed = True
         return self
 
@@ -167,7 +169,12 @@ class AcceleratorRuntime:
         from epona.native_loader import HOOK_AVAILABLE, hook
         if "tier2_pydantic" in self.__dict__:
             self.tier2_pydantic.sync_telemetry()
-        hs = hook.get_stats() if HOOK_AVAILABLE else {}
+        hs = dict(hook.get_stats()) if HOOK_AVAILABLE else {}
+        if self.config.enable_tier3:
+            base = getattr(self, "_fast_kernel_base", 0)
+            hs["fast_kernel_matches"] = max(0, int(hs.get("fast_kernel_matches", 0)) - base)
+        else:
+            hs["fast_kernel_matches"] = 0
         return self.telemetry.snapshot(hook_stats=hs)
 
     def reset_stats(self) -> None:
@@ -175,6 +182,7 @@ class AcceleratorRuntime:
         self.telemetry.reset()
         if HOOK_AVAILABLE:
             hook.reset_stats()
+        self._fast_kernel_base = 0
 
     def analyze(self, fn: Callable[..., Any], *sample_args: Any) -> dict[str, Any]:
         return self.tier3.analyze_callable(fn, sample_args)

@@ -11,6 +11,25 @@ typedef PyObject *(*ZigNativeFn)(
     int *guard_failed
 );
 
+typedef struct {
+    int64_t lit[7];
+    int8_t arg_idx[7];
+    uint8_t has_divisor;
+} ZaAffinePlan;
+
+typedef PyObject *(*ZaCtxNativeFn)(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+);
+
+typedef struct {
+    ZaCtxNativeFn fn;
+    const void *ctx;
+} ZaCtxKernel;
+
 #define MAX_PIC_ENTRIES 4
 #define MAX_CLOSURE_GUARDS 8
 #define MAX_REJECTED_SIGS 8
@@ -81,7 +100,9 @@ typedef struct {
 /* Compact representation-aware PIC entry */
 typedef struct {
     ZigNativeFn native_fn;      /* Direct C-ABI function pointer from Zig .so */
-    PyObject *library;          /* Capsule owns the dlopen handle */
+    ZaCtxNativeFn ctx_fn;       /* Direct C-ABI context-bound kernel (zero Python partial) */
+    const void *ctx_ptr;        /* Context pointer owned by library capsule */
+    PyObject *library;          /* Capsule owns dlopen handle or ctx allocation */
     PyObject *dependencies;     /* Owns referenced fn/cell/expected PyObjects for DepCheck */
     PyObject *py_callable;      /* Optional precompiled C callable (Tier 1/2 kernel) */
     PyObject *guard_types[8];   /* Strong refs to exact argument PyTypeObject*s */
@@ -239,6 +260,7 @@ static uint64_t g_total_frame_ineligible = 0;
 static uint64_t g_total_exceptions = 0;
 static uint64_t g_total_pic_promotions = 0;
 static uint64_t g_total_sig_rejections = 0;
+static uint64_t g_total_fast_kernel_matches = 0;
 
 static inline void dict_epoch_incref(DictEpoch *de) {
     if (de) de->refcount++;
@@ -453,6 +475,8 @@ static void clear_entry(PicEntry *entry) {
         entry->elem_kinds[j] = ELEM_KIND_ANY;
     }
     entry->native_fn = NULL;
+    entry->ctx_fn = NULL;
+    entry->ctx_ptr = NULL;
     entry->entry_hits = 0;
     entry->nargs = 0;
     entry->check_arg_types = 0;
@@ -691,6 +715,14 @@ static inline int guards_valid_func(const SpecState *spec, PyFunctionObject *fun
 }
 
 static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame, int throwflag);
+static EPONA_COLD int za_try_fast_match_attach(
+    PyCodeObject *code,
+    CodeMeta *meta,
+    PyObject *const *args,
+    int nargs,
+    PyObject *f_globals,
+    PyObject *f_builtins
+);
 
 /* O(1) signature representation tag (cold/miss/reject path only). */
 static inline uint8_t obj_sig_repr_tag(PyObject *lv) {
@@ -985,6 +1017,17 @@ static EPONA_COLD PyObject *za_eval_cold(
     }
 
     if (meta->state == STATE_COLD && g_compile_callback != NULL) {
+        if (meta->call_count == 1) {
+            int nargs = code->co_argcount;
+            PyObject *args_buf[8];
+            PyObject *const *locals = NULL;
+            if (nargs >= 1 && nargs <= 8 &&
+                epona_frame_stacktop(frame) >= nargs &&
+                epona_frame_extract_args(frame, nargs, args_buf, &locals) &&
+                za_try_fast_match_attach(code, meta, locals, nargs, frame->f_globals, frame->f_builtins)) {
+                return za_eval_frame(tstate, frame, throwflag);
+            }
+        }
         if (meta->call_count >= g_loop_threshold && !(meta->flags & META_FLAG_LOOP_CHECKED)) {
             meta->flags |= META_FLAG_LOOP_CHECKED;
             if (epona_code_likely_has_loop(code)) {
@@ -1057,11 +1100,18 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss(
                 int guard_failed = 0;
 
                 ZigNativeFn native_fn = ent->native_fn;
-                PyObject *library = (native_fn != NULL && ent->library != NULL) ? Py_NewRef(ent->library) : NULL;
-                PyObject *callable = (native_fn == NULL && ent->py_callable != NULL) ? Py_NewRef(ent->py_callable) : NULL;
+                ZaCtxNativeFn ctx_fn = ent->ctx_fn;
+                const void *ctx_ptr = ent->ctx_ptr;
+                PyObject *library = ((native_fn != NULL || ctx_fn != NULL) && ent->library != NULL)
+                                    ? Py_NewRef(ent->library) : NULL;
+                PyObject *callable = (native_fn == NULL && ctx_fn == NULL && ent->py_callable != NULL)
+                                     ? Py_NewRef(ent->py_callable) : NULL;
 
                 if (native_fn != NULL) {
                     res = native_fn(locals, ent->nargs, frame->f_globals, &guard_failed);
+                    Py_XDECREF(library);
+                } else if (ctx_fn != NULL) {
+                    res = ctx_fn(ctx_ptr, locals, ent->nargs, frame->f_globals, &guard_failed);
                     Py_XDECREF(library);
                 } else if (callable != NULL) {
                     res = PyObject_Vectorcall(callable, locals, (size_t)ent->nargs, NULL);
@@ -1120,6 +1170,9 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss(
             meta->retries < 16) {
             uint64_t sh = compute_sig_hash(locals, code_nargs);
             if (!sig_is_rejected(spec, sh)) {
+                if (za_try_fast_match_attach(code, meta, locals, code_nargs, frame->f_globals, frame->f_builtins)) {
+                    return za_eval_frame(tstate, frame, throwflag);
+                }
                 return za_trigger_compile(tstate, frame, throwflag, code, meta);
             }
         }
@@ -1194,10 +1247,16 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono(
     int guard_failed = 0;
 
     ZigNativeFn native_fn = ent->native_fn;
+    ZaCtxNativeFn ctx_fn = ent->ctx_fn;
     if (EPONA_LIKELY(native_fn != NULL)) {
-        PyObject *library = Py_NewRef(ent->library);
+        PyObject *library = Py_XNewRef(ent->library);
         res = native_fn(locals, nargs, frame->f_globals, &guard_failed);
-        Py_DECREF(library);
+        Py_XDECREF(library);
+    } else if (EPONA_LIKELY(ctx_fn != NULL)) {
+        const void *ctx_ptr = ent->ctx_ptr;
+        PyObject *library = Py_XNewRef(ent->library);
+        res = ctx_fn(ctx_ptr, locals, nargs, frame->f_globals, &guard_failed);
+        Py_XDECREF(library);
     } else if (ent->py_callable != NULL) {
         PyObject *callable = Py_NewRef(ent->py_callable);
         res = PyObject_Vectorcall(callable, locals, (size_t)nargs, NULL);
@@ -1639,6 +1698,13 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
     meta->call_count++;
 
     if (meta->state == STATE_COLD && g_compile_callback != NULL) {
+        if (meta->call_count == 1) {
+            int nargs = code->co_argcount;
+            if (nargs >= 1 && nargs <= 8 &&
+                za_try_fast_match_attach(code, meta, args, nargs, func->func_globals, func->func_builtins)) {
+                return za_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
+            }
+        }
         if (meta->call_count >= g_loop_threshold && !(meta->flags & META_FLAG_LOOP_CHECKED)) {
             meta->flags |= META_FLAG_LOOP_CHECKED;
             if (epona_code_likely_has_loop(code)) {
@@ -1702,11 +1768,18 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
             int guard_failed = 0;
 
             ZigNativeFn native_fn = ent->native_fn;
-            PyObject *library = (native_fn != NULL && ent->library != NULL) ? Py_NewRef(ent->library) : NULL;
-            PyObject *callable = (native_fn == NULL && ent->py_callable != NULL) ? Py_NewRef(ent->py_callable) : NULL;
+            ZaCtxNativeFn ctx_fn = ent->ctx_fn;
+            const void *ctx_ptr = ent->ctx_ptr;
+            PyObject *library = ((native_fn != NULL || ctx_fn != NULL) && ent->library != NULL)
+                                ? Py_NewRef(ent->library) : NULL;
+            PyObject *callable = (native_fn == NULL && ctx_fn == NULL && ent->py_callable != NULL)
+                                 ? Py_NewRef(ent->py_callable) : NULL;
 
             if (native_fn != NULL) {
                 res = native_fn(args, ent->nargs, func->func_globals, &guard_failed);
+                Py_XDECREF(library);
+            } else if (ctx_fn != NULL) {
+                res = ctx_fn(ctx_ptr, args, ent->nargs, func->func_globals, &guard_failed);
                 Py_XDECREF(library);
             } else if (callable != NULL) {
                 res = PyObject_Vectorcall(callable, args, (size_t)ent->nargs, NULL);
@@ -1763,6 +1836,9 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
                 if (!args_can_be_observed(args, code_nargs)) {
                     reject_sig_internal(meta, args, code_nargs);
                     return &g_fallback_marker;
+                }
+                if (za_try_fast_match_attach(code, meta, args, code_nargs, func->func_globals, func->func_builtins)) {
+                    return za_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
                 }
                 return za_trigger_compile_vc(func, code, meta, args, nargsf, kwnames);
             }
@@ -1825,10 +1901,16 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
     int guard_failed = 0;
 
     ZigNativeFn native_fn = ent->native_fn;
+    ZaCtxNativeFn ctx_fn = ent->ctx_fn;
     if (EPONA_LIKELY(native_fn != NULL)) {
-        PyObject *library = Py_NewRef(ent->library);
+        PyObject *library = Py_XNewRef(ent->library);
         res = native_fn(args, nargs, func->func_globals, &guard_failed);
-        Py_DECREF(library);
+        Py_XDECREF(library);
+    } else if (EPONA_LIKELY(ctx_fn != NULL)) {
+        const void *ctx_ptr = ent->ctx_ptr;
+        PyObject *library = Py_XNewRef(ent->library);
+        res = ctx_fn(ctx_ptr, args, nargs, func->func_globals, &guard_failed);
+        Py_XDECREF(library);
     } else if (ent->py_callable != NULL) {
         PyObject *callable = Py_NewRef(ent->py_callable);
         res = PyObject_Vectorcall(callable, args, (size_t)nargs, NULL);
@@ -2402,6 +2484,8 @@ static void bind_spec_epochs(
     spec->expected_types_ver = g_types_version;
 }
 
+#include "fast_kernel_match.h"
+
 static PyObject *py_attach_native(PyObject *self, PyObject *args, PyObject *kwargs) {
     (void)self;
     static char *kwlist[] = {
@@ -2671,12 +2755,24 @@ static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObje
         return NULL;
     }
 
-    if (!PyCapsule_IsValid(capsule, "epona.native_fn")) {
-        PyErr_SetString(PyExc_TypeError, "capsule must be a valid 'epona.native_fn' PyCapsule");
+    void *fn = NULL;
+    ZaCtxNativeFn ctx_fn = NULL;
+    const void *ctx_ptr = NULL;
+    if (PyCapsule_IsValid(capsule, "epona.native_fn")) {
+        fn = PyCapsule_GetPointer(capsule, "epona.native_fn");
+        if (!fn) return NULL;
+    } else if (PyCapsule_IsValid(capsule, "epona.ctx_native_fn")) {
+        ZaCtxKernel *kern = (ZaCtxKernel *)PyCapsule_GetPointer(capsule, "epona.ctx_native_fn");
+        if (!kern || !kern->fn) {
+            PyErr_SetString(PyExc_ValueError, "invalid 'epona.ctx_native_fn' capsule");
+            return NULL;
+        }
+        ctx_fn = kern->fn;
+        ctx_ptr = kern->ctx;
+    } else {
+        PyErr_SetString(PyExc_TypeError, "capsule must be a valid 'epona.native_fn' or 'epona.ctx_native_fn' PyCapsule");
         return NULL;
     }
-    void *fn = PyCapsule_GetPointer(capsule, "epona.native_fn");
-    if (!fn) return NULL;
     if (validate_attach_target((PyCodeObject *)code_obj, globals_dict, builtins_dict, arg_types) < 0) {
         return NULL;
     }
@@ -2702,6 +2798,8 @@ static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObje
     if (!ent) return NULL;
     memset(ent, 0, sizeof(*ent));
     ent->native_fn = (ZigNativeFn)fn;
+    ent->ctx_fn = ctx_fn;
+    ent->ctx_ptr = ctx_ptr;
     ent->library = Py_NewRef(capsule);
     ent->nargs = (uint8_t)nargs;
     ent->check_elem_kinds = check_ek;
@@ -2835,12 +2933,13 @@ static PyObject *py_meta_sizes(PyObject *self, PyObject *Py_UNUSED(ignored)) {
 static PyObject *py_get_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     (void)self;
     return Py_BuildValue(
-        "{s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:n, s:i, s:i}",
+        "{s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:K, s:n, s:i, s:i}",
         "eval_calls", (unsigned long long)g_total_eval_calls,
         "native_hits", (unsigned long long)g_total_native_hits,
         "guard_fails", (unsigned long long)g_total_guard_fails,
         "invalidations", (unsigned long long)g_total_invalidations,
         "compile_triggers", (unsigned long long)g_total_compile_triggers,
+        "fast_kernel_matches", (unsigned long long)g_total_fast_kernel_matches,
         "type_mismatches", (unsigned long long)g_total_type_mismatches,
         "repr_mismatches", (unsigned long long)g_total_repr_mismatches,
         "value_deopts", (unsigned long long)g_total_value_deopts,
@@ -2865,6 +2964,7 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     g_total_guard_fails = 0;
     g_total_invalidations = 0;
     g_total_compile_triggers = 0;
+    g_total_fast_kernel_matches = 0;
     g_total_type_mismatches = 0;
     g_total_repr_mismatches = 0;
     g_total_value_deopts = 0;

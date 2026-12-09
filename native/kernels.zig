@@ -187,7 +187,7 @@ fn nonnegativeFloorSum(count: u64, modulus: u64, slope: u64, intercept: u64) u12
     }
 }
 
-fn boxFloorSum(
+fn boxFloorSumValue(
     module: Object,
     count: u64,
     start: i128,
@@ -195,9 +195,8 @@ fn boxFloorSum(
     scale: i64,
     bias: i64,
     seed: i64,
-    divisor_obj: Object,
+    divisor: i128,
 ) Object {
-    const divisor: i128 = extractExactI64(divisor_obj) orelse return za_return_fallback(module);
     const modulus: u64 = @intCast(@abs(divisor));
     if (modulus == 0) return za_return_fallback(module);
     // Substitute index = start + step*k and make the divisor positive.
@@ -208,6 +207,81 @@ fn boxFloorSum(
         @as(i256, count) * intercept.quotient;
     const residual = nonnegativeFloorSum(count, modulus, slope.remainder, intercept.remainder);
     return boxRangeSum(initial + @as(i256, residual));
+}
+
+fn evalAffineValues(
+    module: Object,
+    start: i128,
+    stop: i128,
+    step: i128,
+    scale: i64,
+    bias: i64,
+    seed: i64,
+    maybe_divisor: ?i64,
+) Object {
+    // Replay zero steps for the exact exception. Empty loops must return the
+    // original accumulator object, including bytecode constants.
+    if (step == 0 or (step > 0 and start >= stop) or (step < 0 and start <= stop)) {
+        return za_return_fallback(module);
+    }
+    const distance: u64 = @intCast(@abs(stop - start));
+    const stride: u64 = @intCast(@abs(step));
+    const count = (distance - 1) / stride + 1;
+    if (maybe_divisor) |divisor| {
+        return boxFloorSumValue(module, count, start, step, scale, bias, seed, divisor);
+    }
+    const last = start + @as(i128, count - 1) * step;
+    const endpoints = start + last;
+    // When count is odd, last-start is even and therefore so is start+last.
+    const indices = if (count % 2 == 0)
+        @as(i128, count / 2) * endpoints
+    else
+        @as(i128, count) * @divExact(endpoints, 2);
+    // The absolute index sum is less than 2^127. Multiplying by an i64
+    // coefficient and adding the bias for every index fits comfortably in i256.
+    return boxRangeSum(seed + @as(i256, indices) * scale + @as(i256, count) * bias);
+}
+
+pub const ZaAffinePlan = extern struct {
+    lit: [7]i64,
+    arg_idx: [7]i8,
+    has_divisor: u8,
+};
+
+inline fn evalPlanOperand(
+    plan: *const ZaAffinePlan,
+    slot: usize,
+    args: [*]const Object,
+    nargs: py.Py_ssize_t,
+) ?i64 {
+    const idx = plan.arg_idx[slot];
+    if (idx < 0) return plan.lit[slot];
+    const ui: usize = @intCast(idx);
+    if (ui >= @as(usize, @intCast(nargs))) return null;
+    return extractExactI64(args[ui]);
+}
+
+export fn za_try_affine_plan(
+    module: Object,
+    plan: *const ZaAffinePlan,
+    args: [*]const Object,
+    nargs: py.Py_ssize_t,
+) Object {
+    if (nargs < 0) return za_return_fallback(module);
+    const start: i128 = evalPlanOperand(plan, 0, args, nargs) orelse return za_return_fallback(module);
+    const stop: i128 = evalPlanOperand(plan, 1, args, nargs) orelse return za_return_fallback(module);
+    const step: i128 = evalPlanOperand(plan, 2, args, nargs) orelse return za_return_fallback(module);
+    if (step == 0 or (step > 0 and start >= stop) or (step < 0 and start <= stop)) {
+        return za_return_fallback(module);
+    }
+    const scale = evalPlanOperand(plan, 3, args, nargs) orelse return za_return_fallback(module);
+    const bias = evalPlanOperand(plan, 4, args, nargs) orelse return za_return_fallback(module);
+    const seed = evalPlanOperand(plan, 5, args, nargs) orelse return za_return_fallback(module);
+    const maybe_divisor: ?i64 = if (plan.has_divisor != 0)
+        (evalPlanOperand(plan, 6, args, nargs) orelse return za_return_fallback(module))
+    else
+        null;
+    return evalAffineValues(module, start, stop, step, scale, bias, seed, maybe_divisor);
 }
 
 export fn za_try_affine_range_sum(
@@ -223,31 +297,17 @@ export fn za_try_affine_range_sum(
     const start: i128 = extractExactI64(start_obj) orelse return za_return_fallback(module);
     const stop: i128 = extractExactI64(stop_obj) orelse return za_return_fallback(module);
     const step: i128 = extractExactI64(step_obj) orelse return za_return_fallback(module);
-    // Replay zero steps for the exact exception. Empty loops must return the
-    // original accumulator object, including bytecode constants.
     if (step == 0 or (step > 0 and start >= stop) or (step < 0 and start <= stop)) {
         return za_return_fallback(module);
     }
     const scale = extractExactI64(scale_obj) orelse return za_return_fallback(module);
     const bias = extractExactI64(bias_obj) orelse return za_return_fallback(module);
     const seed = extractExactI64(seed_obj) orelse return za_return_fallback(module);
-
-    const distance: u64 = @intCast(@abs(stop - start));
-    const stride: u64 = @intCast(@abs(step));
-    const count = (distance - 1) / stride + 1;
-    if (divisor_obj != null) {
-        return boxFloorSum(module, count, start, step, scale, bias, seed, divisor_obj);
-    }
-    const last = start + @as(i128, count - 1) * step;
-    const endpoints = start + last;
-    // When count is odd, last-start is even and therefore so is start+last.
-    const indices = if (count % 2 == 0)
-        @as(i128, count / 2) * endpoints
+    const maybe_divisor: ?i64 = if (divisor_obj != null)
+        (extractExactI64(divisor_obj) orelse return za_return_fallback(module))
     else
-        @as(i128, count) * @divExact(endpoints, 2);
-    // The absolute index sum is less than 2^127. Multiplying by an i64
-    // coefficient and adding the bias for every index fits comfortably in i256.
-    return boxRangeSum(seed + @as(i256, indices) * scale + @as(i256, count) * bias);
+        null;
+    return evalAffineValues(module, start, stop, step, scale, bias, seed, maybe_divisor);
 }
 
 // ============================================================================

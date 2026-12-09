@@ -161,6 +161,29 @@ static inline int epona_frame_extract_args(
 #endif
 }
 
+/* Fast exact int64 extraction using CPython 3.12+ inline compact-int representation
+ * before falling back to PyLong_AsLongLongAndOverflow. Rejects bool and int subclasses. */
+static inline int epona_extract_i64_fast(PyObject *obj, int64_t *out) {
+    if (EPONA_UNLIKELY(Py_TYPE(obj) != &PyLong_Type)) {
+        return 0;
+    }
+#if PY_VERSION_HEX >= 0x030C0000
+    const PyLongObject *lo = (const PyLongObject *)obj;
+    if (EPONA_LIKELY(PyUnstable_Long_IsCompact(lo))) {
+        *out = (int64_t)PyUnstable_Long_CompactValue(lo);
+        return 1;
+    }
+#endif
+    int ov = 0;
+    long long v = PyLong_AsLongLongAndOverflow(obj, &ov);
+    if (EPONA_UNLIKELY(ov != 0 || (v == -1 && PyErr_Occurred()))) {
+        if (PyErr_Occurred()) PyErr_Clear();
+        return 0;
+    }
+    *out = (int64_t)v;
+    return 1;
+}
+
 /* =========================================================================
  * Monitoring, tracing, and profiling detection
  * ========================================================================= */

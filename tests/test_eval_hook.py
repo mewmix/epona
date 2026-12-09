@@ -476,6 +476,62 @@ def test_p0_1_dynamic_func_creation_and_compiler_free_generation_reset(tmp_path)
         assert st2 is not None and st2["hits"] >= 4, st2
 
 
+def test_p0_3_call_one_zero_import_fast_match_and_direct_affine_capsule():
+    """Call-1 pure-C structural matcher must attach range_sum, affine, floor_sum, and sum_loop with 0 lifter imports."""
+    import subprocess
+
+    code = (
+        "import sys, epona\n"
+        "def rsum(n):\n"
+        "    s = 0\n"
+        "    for i in range(n):\n"
+        "        s += i\n"
+        "    return s\n"
+        "def raff(a, b, step, sc, bi, seed):\n"
+        "    t = seed\n"
+        "    for i in range(a, b, step):\n"
+        "        t += sc * i + bi\n"
+        "    return t\n"
+        "def rflr(a, b, step, sc, bi, div, seed):\n"
+        "    t = seed\n"
+        "    for i in range(a, b, step):\n"
+        "        t += (sc * i + bi) // div\n"
+        "    return t\n"
+        "def sseq(xs):\n"
+        "    s = 0\n"
+        "    for x in xs:\n"
+        "        s += x\n"
+        "    return s\n"
+        "def bsum(xs):\n"
+        "    return sum(xs)\n"
+        "xs = list(range(1000))\n"
+        "with epona.install(enable_zig_jit=False, enable_tier1=False, enable_tier2=False, loop_threshold=2) as rt:\n"
+        "    assert rsum(10000) == 49995000\n"
+        "    assert raff(0, 1000, 1, 3, 7, 5) == 5 + 3 * 499500 + 7000\n"
+        "    assert rflr(0, 1000, 1, 17, 5, 97, 0) == sum((17 * i + 5) // 97 for i in range(1000))\n"
+        "    assert sseq(xs) == 499500\n"
+        "    assert bsum(xs) == 499500\n"
+        "    for fn in (rsum, raff, rflr, sseq, bsum):\n"
+        "        cs = epona.hook.code_stats(fn.__code__)\n"
+        "        assert cs is not None and cs['hits'] == 1, (fn.__name__, cs)\n"
+        "    st = rt.stats()['tier3']\n"
+        "    assert st['compile_triggers'] == 0, st\n"
+        "    assert st['fast_kernel_matches'] == 5, st\n"
+        "    assert 'epona.tier3.lifter' not in sys.modules\n"
+        "print('CALL1_FAST_MATCH_OK')\n"
+    )
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert "CALL1_FAST_MATCH_OK" in res.stdout
+
+    # Direct make_affine_kernel capsule smoke check (P1.1)
+    cap = core.make_affine_kernel((0, (0,), 1, 3, 7, 0))
+    assert cap is not None
+    cap_fl = core.make_affine_kernel((0, (0,), 1, 17, 5, 0, 97))
+    assert cap_fl is not None
+    assert core.make_affine_kernel((0, (0,), 1, 1 << 90, 0, 0)) is None
+
+
+
 
 
 

@@ -257,4 +257,56 @@ Using [`app_census.py`](app_census.py), we ran paired fresh-process stock vs com
 
 [Full 22-workload JSON census](results/p0-2-application-census.json) · [Census harness](app_census.py)
 
+## 10. P0.3 & P1.1 — Call-1 pure-C structural recognition, compact-int sequence sum, and direct C-ABI affine/floor-sum boundary
+
+To eliminate the ~24 ms cold-specialization cost (Call-1 CPython interpretation + Call-2 Python `lifter`/`dis`/`kernel_matcher` import) and the ~420 ns `functools.partial` wrapper on affine and Euclidean floor-sum kernels, we implemented:
+1. **Direct C-ABI context-bound kernels (`ZaAffinePlan` + `core.make_affine_kernel` + `"epona.ctx_native_fn"` `PyCapsule`)**: eliminates `functools.partial` + Python tuple unpacking on affine and Euclidean floor-sum kernels across `native/kernels.zig`, `native/module_core.c`, `native/eval_hook.c`, and `src/epona/tier3/kernel_matcher.py`.
+2. **Version-specific compact-int fast kernels (`native/py_frame_adapter.h`, `native/fast_kernel_match.h`)**: uses CPython 3.12+ `PyUnstable_Long_IsCompact` / `PyUnstable_Long_CompactValue` for direct inline integer unboxing and chunked overflow-free `za_fast_sum_seq_i64` (2^20-element chunks with checked `i64` accumulation and exact CPython fallback), plus `za_fast_sum_seq_f64` and 64-bit-safe inline `za_fast_range_sum_0_c` / `za_fast_affine_plan_c` delegating wide `i128`/`i256` and floor-sum arithmetic directly to `_epona_core`.
+3. **Pure-C Call-1 structural matcher (`native/fast_kernel_match.h`)**: normalizes CPython 3.11–3.15 bytecode in-place (~1–2 µs, zero Python imports), validates every instruction, jump target, constant, local slot, and canonical `range`/`sum` binding, installs `DictEpoch` + exact-type guards, and executes Call 1 natively.
+
+### P0.3 Crossover Benchmark (5 paired fresh processes per point, compiler-free, CPython 3.12.16)
+
+| Workload | Calls | Stock (ms) | Epona CF (ms) | Speedup | Native hits | Triggers | `lifter` imported |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `range_sum` (262,144) | 1 | 20.527 | **0.014** | **1,435.8×** | 1 | 0 | No |
+| `range_sum` (262,144) | 2 | 41.169 | **0.015** | **2,696.4×** | 2 | 0 | No |
+| `range_sum` (262,144) | 10 | 211.419 | **0.017** | **12,750.7×** | 10 | 0 | No |
+| `range_sum` (262,144) | 24 | 499.818 | **0.018** | **28,473.2×** | 24 | 0 | No |
+| `range_sum` (262,144) | 100 | 2,072.678 | **0.026** | **80,345.7×** | 100 | 0 | No |
+| `range_affine` (262,144) | 1 | 40.048 | **0.016** | **2,471.8×** | 1 | 0 | No |
+| `range_affine` (262,144) | 24 | 1,029.473 | **0.020** | **52,331.9×** | 24 | 0 | No |
+| `range_affine` (262,144) | 100 | 4,076.760 | **0.031** | **132,945.1×** | 100 | 0 | No |
+| `range_floor` (262,144) | 1 | 52.174 | **0.021** | **2,433.3×** | 1 | 0 | No |
+| `range_floor` (262,144) | 24 | 1,169.834 | **0.029** | **40,633.4×** | 24 | 0 | No |
+| `range_floor` (262,144) | 100 | 4,919.367 | **0.054** | **91,177.1×** | 100 | 0 | No |
+| `sequence_sum` (131,072) | 1 | 6.680 | **0.364** | **18.36×** | 1 | 0 | No |
+| `sequence_sum` (131,072) | 24 | 162.932 | **8.105** | **20.10×** | 24 | 0 | No |
+| `sequence_sum` (131,072) | 100 | 692.682 | **33.166** | **20.89×** | 100 | 0 | No |
+| `json_decode` (256 recs) | 24 | 8.287 | **8.150** | **1.02×** | 0 | 0 | No |
+| `json_decode` (256 recs) | 100 | 32.980 | **33.448** | **0.99×** | 0 | 0 | No |
+
+Crossover occurs on **Call 1** for every accelerated workload (dropping 24-call `range_sum`/`range_affine` from ~24.5 ms to **0.018–0.020 ms**, and 24-call `sequence_sum` from 23.58 ms to **8.105 ms**).
+
+### P1.1 Warm Native Boundary Breakdown (CPython 3.12.16, Xeon 2.30 GHz)
+
+| Measurement | Median latency | Boundary attribution |
+| --- | ---: | --- |
+| Stock Python 1-arg noop (`noop1`) | 89.02 ns | Baseline Python vectorcall frame |
+| Stock Python 6-arg noop (`noop6`) | 99.44 ns | Baseline 6-arg Python call |
+| Stock Python 7-arg noop (`noop7`) | 102.37 ns | Baseline 7-arg Python call |
+| Old `functools.partial(_try_affine_range_sum)` (6-arg) | 373.89 ns | Python `partial` + tuple unpack + abi3 Zig |
+| Epona `range_sum(262144)` (`telemetry=1`) | **133.04 ns** | **+44.0 ns** over `noop1` (guards + compact unbox + math + box) |
+| Epona `range_affine(262144)` (`telemetry=1`) | **172.76 ns** | **+73.3 ns** over `noop6` (down from 557.2 ns; **3.23× faster**) |
+| Epona `range_floor(262144)` (`telemetry=1`) | **345.78 ns** | **+243.4 ns** over `noop7` (down from 659.0 ns; **1.91× faster**; ~131 ns Euclidean math + ~112 ns guards/unbox/box) |
+| Stock `sequence_sum(131072)` | 6,803.26 µs | Pure Python bytecode loop (51.9 ns/elem) |
+| `_epona_core` abi3 `try_sum_i64_seq(131072)` | 1,490.44 µs | Limited-API `PyList_GetItem` + `PyLong_AsLongLongAndOverflow` (11.4 ns/elem) |
+| Epona `_epona_hook` compact-int `sequence_sum(131072)` | **321.17 µs** | Direct `ob_item` + `PyUnstable_Long_IsCompact` chunked sum (2.45 ns/elem; **21.18× vs stock**, **4.64× vs abi3**) |
+
+Metadata sizes remain compact: `CodeMeta = 24 B`, `SpecState = 376 B` (< 512 B budget), `PicEntry = 144 B`, `DictEpoch = 280 B`.
+
+**Verification:** Full `pytest` (88/88 passed on CPython 3.12.16), `zig test native/core_simd.zig` passed, ASan + UBSan on `_epona_hook` (33/33 passed, 0 errors), and cross-version builds + 43/43 hook/safety/portability/semantics tests passed on **CPython 3.11.18, 3.12.16, 3.13.18, 3.14.10, and 3.15.2** (Linux x86_64; note CPython 3.13 `END_FOR` + `POP_TOP` teardown caught and handled explicitly in `native/fast_kernel_match.h`).
+
+[Full P0.3/P1.1 JSON results](results/p0-3-p1-1-crossover-boundary.json) · [Crossover benchmark](crossover.py)
+
+
 

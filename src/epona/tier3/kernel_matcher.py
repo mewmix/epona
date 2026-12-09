@@ -222,11 +222,20 @@ def _match_affine_range_sum(ir: IRFunction, reachable: set[int]) -> tuple[str, A
 
     plan = (start, stop, step, scale, bias, seed)
     if divisor is not None:
-        return "core.affine_floor_sum", functools.partial(core._try_affine_range_sum, (*plan, divisor))
+        full_plan = (*plan, divisor)
+        if hasattr(core, "make_affine_kernel"):
+            capsule = core.make_affine_kernel(full_plan)
+            if capsule is not None:
+                return "core.direct.affine_floor_sum", capsule
+        return "core.affine_floor_sum", functools.partial(core._try_affine_range_sum, full_plan)
     if len(params) == 1 and plan == (0, (0,), 1, 1, 0, 0):
         capsule = core.get_direct_kernel("range_sum_0")
         if capsule is not None:
             return "core.direct.range_sum_0", capsule
+    if hasattr(core, "make_affine_kernel"):
+        capsule = core.make_affine_kernel(plan)
+        if capsule is not None:
+            return "core.direct.affine_range_sum", capsule
     return "core.affine_range_sum", functools.partial(core._try_affine_range_sum, plan)
 
 

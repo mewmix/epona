@@ -250,7 +250,14 @@ extern PyObject *za_try_buffer_dot_f64(PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_parallel_unhex_batch(PyObject *, PyObject *, int);
 extern PyObject *za_validate_ascii_str(PyObject *, PyObject *, int);
 extern PyObject *za_try_sum_i64_seq(PyObject *, PyObject *, int64_t);
+typedef struct {
+    int64_t lit[7];
+    int8_t arg_idx[7];
+    uint8_t has_divisor;
+} ZaAffinePlan;
+
 extern PyObject *za_try_range_sum_0(PyObject *, PyObject *);
+extern PyObject *za_try_affine_plan(PyObject *, const ZaAffinePlan *, PyObject *const *, Py_ssize_t);
 extern PyObject *za_try_affine_range_sum(PyObject *, PyObject *, PyObject *, PyObject *,
                                         PyObject *, PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_sum_f64_loop(PyObject *, PyObject *, double);
@@ -1302,6 +1309,116 @@ static PyObject *abi_byte_freq(PyObject *const *args, Py_ssize_t nargs, PyObject
     return abi_finish(za_try_byte_freq(g_core_module_ref, args[0]), guard_failed);
 }
 
+typedef PyObject *(*ZaCtxNativeFn)(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+);
+
+typedef struct {
+    ZaCtxNativeFn fn;
+    const void *ctx;
+} ZaCtxKernel;
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaAffinePlan plan;
+} ZaAffineCapsule;
+
+static PyObject *abi_eval_affine_plan(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (!g_core_module_ref || ctx == NULL) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    return abi_finish(
+        za_try_affine_plan(g_core_module_ref, (const ZaAffinePlan *)ctx, args, nargs),
+        guard_failed
+    );
+}
+
+static void release_ctx_kernel_capsule(PyObject *cap) {
+    void *ptr = PyCapsule_GetPointer(cap, "epona.ctx_native_fn");
+    free(ptr);
+    PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
+    Py_XDECREF(ctx);
+}
+
+static PyObject *py_make_affine_kernel(PyObject *m, PyObject *plan_obj) {
+    if (!PyTuple_CheckExact(plan_obj)) {
+        PyErr_SetString(PyExc_TypeError, "plan must be a tuple");
+        return NULL;
+    }
+    Py_ssize_t count = PyTuple_Size(plan_obj);
+    if (count != 6 && count != 7) {
+        PyErr_SetString(PyExc_ValueError, "plan must have 6 or 7 elements");
+        return NULL;
+    }
+    ZaAffinePlan plan;
+    memset(&plan, 0, sizeof(plan));
+    for (int i = 0; i < 7; i++) {
+        plan.arg_idx[i] = -1;
+    }
+    plan.has_divisor = (count == 7) ? 1 : 0;
+    for (Py_ssize_t i = 0; i < count; i++) {
+        PyObject *item = PyTuple_GetItem(plan_obj, i);
+        if (PyTuple_CheckExact(item)) {
+            if (PyTuple_Size(item) != 1) {
+                Py_RETURN_NONE;
+            }
+            PyObject *idx_obj = PyTuple_GetItem(item, 0);
+            if (!PyLong_CheckExact(idx_obj)) {
+                Py_RETURN_NONE;
+            }
+            long idx = PyLong_AsLong(idx_obj);
+            if ((idx == -1 && PyErr_Occurred()) || idx < 0 || idx > 7) {
+                PyErr_Clear();
+                Py_RETURN_NONE;
+            }
+            plan.arg_idx[i] = (int8_t)idx;
+        } else if (PyLong_CheckExact(item)) {
+            int ov = 0;
+            long long v = PyLong_AsLongLongAndOverflow(item, &ov);
+            if (ov != 0 || (v == -1 && PyErr_Occurred())) {
+                if (PyErr_Occurred()) PyErr_Clear();
+                Py_RETURN_NONE;
+            }
+            plan.lit[i] = (int64_t)v;
+        } else {
+            Py_RETURN_NONE;
+        }
+    }
+
+    ZaAffineCapsule *obj = (ZaAffineCapsule *)malloc(sizeof(ZaAffineCapsule));
+    if (!obj) {
+        return PyErr_NoMemory();
+    }
+    obj->plan = plan;
+    obj->header.fn = abi_eval_affine_plan;
+    obj->header.ctx = &obj->plan;
+
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) {
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
 static void release_direct_kernel_capsule(PyObject *cap) {
     PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
     Py_XDECREF(ctx);
@@ -1317,6 +1434,7 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     if (!name) return NULL;
     (void)nlen;
     void *fn = NULL;
+    const char *cap_name = "epona.native_fn";
     if (strcmp(name, "sum_i64_seq_0") == 0) fn = (void *)abi_sum_i64_seq_0;
     else if (strcmp(name, "range_sum_0") == 0) fn = (void *)abi_range_sum_0;
     else if (strcmp(name, "sum_f64_loop_0") == 0) fn = (void *)abi_sum_f64_loop_0;
@@ -1328,9 +1446,13 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     else if (strcmp(name, "max_f64_seq") == 0) fn = (void *)abi_max_f64_seq;
     else if (strcmp(name, "count_byte_0") == 0) fn = (void *)abi_count_byte_0;
     else if (strcmp(name, "byte_freq") == 0) fn = (void *)abi_byte_freq;
+    else if (strcmp(name, "affine_plan_fn") == 0) {
+        fn = (void *)abi_eval_affine_plan;
+        cap_name = "epona.ctx_fn_ptr";
+    }
     else Py_RETURN_NONE;
 
-    PyObject *cap = PyCapsule_New(fn, "epona.native_fn", release_direct_kernel_capsule);
+    PyObject *cap = PyCapsule_New(fn, cap_name, release_direct_kernel_capsule);
     if (!cap) return NULL;
     Py_INCREF(m);
     if (PyCapsule_SetContext(cap, m) < 0) {
@@ -1353,6 +1475,7 @@ static PyMethodDef module_methods[] = {
     {"try_sum_list", za_try_sum_list, METH_O, "Guarded homogeneous list sum (i64 overflow-checked / exact f64)."},
     {"try_sum_i64_seq", py_try_sum_i64_seq, METH_VARARGS, "Guarded list/tuple i64 sum loop."},
     {"_try_affine_range_sum", py_try_affine_range_sum, METH_VARARGS, NULL},
+    {"make_affine_kernel", py_make_affine_kernel, METH_O, "Create direct C-ABI context-bound affine/floor-sum kernel capsule."},
     {"try_sum_f64_loop", py_try_sum_f64_loop, METH_VARARGS, "Guarded list/tuple left-to-right f64 sum loop."},
     {"try_dot_list", py_try_dot_list, METH_VARARGS, "Guarded list dot product."},
     {"try_dot_i64_loop", py_try_dot_i64_loop, METH_VARARGS, "Guarded list/tuple i64 dot loop."},
