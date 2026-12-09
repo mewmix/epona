@@ -71,3 +71,13 @@ taskset -c 0 "$BASE/native-affine" 262144 2000000
 For the public subset, `pyperformance==1.14.0` selects its own isolated worker environments. Use `-b deltablue,django_template,json_loads,meteor_contest,richards` and record unsupported cases and failures. For compiler-free Epona, unzip the wheel into an otherwise empty directory and set `PYTHONPATH` to `benchmarks/competitive/pyperformance_bootstrap` plus that extracted directory. Set `EPONA_COMPETITIVE_ACTIVE=1`. To collect per-worker hits, set `EPONA_COMPETITIVE_TELEMETRY` to an existing empty directory. Pass those names to `--inherit-environ` and use `--same-loops` with the stock pyperf file. The helper installs Epona in benchmark scripts without changing their workload sources. Worker dependency versions are archived with the results.
 
 Add `--family floor` to the paired scaling command to compare the Euclidean floor reduction. For Category C, build `native_floor_sum.cpp` using ACL v1.5.1 commit `d8ca7f26686f6c78d15d13ca438ea866526e87fb` with `c++ -O3 -march=x86-64 -std=c++17 -I "$ACL_CHECKOUT"`. Run the executable with a trip count and repetition count. The comparison uses only cases where ACL's modulo-64 return represents the exact signed result.
+
+## Integer library crossover
+
+Use a separate Python environment for the two optional native libraries. The benchmark exercises their public APIs.
+
+```sh
+python -m pip install -r benchmarks/competitive/requirements-number-theory.txt
+python benchmarks/competitive/number_theory.py --samples 15 --cpu 0 --output integer-sweep.json
+(ulimit -c 0 && python benchmarks/competitive/number_theory.py --contracts)
+```

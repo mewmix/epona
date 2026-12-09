@@ -1,0 +1,75 @@
+{
+  "division_by_zero": {
+    "cpython": {
+      "exception": "ZeroDivisionError",
+      "args": [
+        "integer division or modulo by zero"
+      ]
+    },
+    "gmpy2": {
+      "exception": "ZeroDivisionError",
+      "args": [
+        "division or modulo by zero"
+      ]
+    },
+    "python-flint": {
+      "exception": "ZeroDivisionError",
+      "args": [
+        "fmpz division by zero"
+      ]
+    }
+  },
+  "noninvertible_residue": {
+    "cpython": {
+      "exception": "ValueError",
+      "args": [
+        "base is not invertible for the given modulus"
+      ]
+    },
+    "gmpy2": {
+      "exception": "ZeroDivisionError",
+      "args": [
+        "invert() no inverse exists"
+      ]
+    },
+    "python-flint": {
+      "returncode": -6,
+      "stderr": "",
+      "stdout": "FLINT exception (General error):\n    Exception in fmpz_powm: Base is not invertible."
+    }
+  },
+  "negative_modulus": {
+    "cpython": {
+      "result": -3
+    },
+    "gmpy2": {
+      "result": -3
+    },
+    "python-flint": {
+      "exception": "ValueError",
+      "args": [
+        "pow(): negative modulus not supported"
+      ]
+    }
+  },
+  "square_root_negative": {
+    "cpython": {
+      "exception": "ValueError",
+      "args": [
+        "isqrt() argument must be nonnegative"
+      ]
+    },
+    "gmpy2": {
+      "exception": "ValueError",
+      "args": [
+        "isqrt() of negative number"
+      ]
+    },
+    "python-flint": {
+      "exception": "DomainError",
+      "args": [
+        "integer square root of a negative number"
+      ]
+    }
+  }
+}

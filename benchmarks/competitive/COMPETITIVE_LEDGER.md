@@ -93,3 +93,15 @@ On common-domain native scalars, ACL v1.5.1 compiled by GCC 14.2.0 took 71 ns at
 Validation passed 85 tests on CPython 3.12.14, plus 15 focused tests on each of CPython 3.11.18, 3.13.18, 3.14.10 and 3.15.2 on Linux x86-64. Nine focused tests passed with ASan/UBSan and Zig ReleaseSafe. The unchanged three-pair regression gate passed. Cross-version testing initially exposed two test assumptions. CPython 3.11 reports a dependency-guard invalidation through dictionary versions, and newer CPython uses a different zero-division message. The final tests assert native attachment, mutation result parity and exception arguments against the running CPython.
 
 [Regression gate](results/floor-regression-gate.txt)
+
+## 3. Integer library ceilings and an unsuccessful cold-import experiment
+
+The isolated integer sweep used gmpy2 2.3.2 with GMP 6.3.0 and python-flint 0.9.0 with FLINT 3.6.0. Fifteen fresh randomized blocks compared exact CPython `divmod`, `math.gcd`, `math.isqrt`, modular power with exponent 65,537, and modular inverse across 8, 16, 64, 128, 256, 1,024, 4,096 and 16,384 bits. Inputs included signed division and random or near-equal operands. Resident library objects and construct-call-convert paths have separate data. Every timed pair was checked for exact result parity first.
+
+At 16,384 bits on the random inputs, the best converted paths were about 2.8× faster for GCD, 13.5× for integer square root, 11.2× for modular power and 64.7× for inversion. The resident gmpy2 `divmod` was approximately 2.7× faster, while converting to and from library objects made both libraries roughly eight times slower than CPython for that fixture. On noninvertible residues, gmpy2 raised a different exception and python-flint aborted its isolated worker. python-flint also rejected a modulus accepted by CPython when negative. No scalar builtin substitutions were adopted. An initial run used a generic tuple/iterator conversion wrapper. Its raw data are retained and the tighter conversion adapter is used for the reported comparisons.
+
+The validated baseline's emitted Zig JIT entry for `return a // b, a % b` uses one division per live branch. The entry for `return a // 17, a % 17` uses a signed reciprocal multiply and shifts. An additional Epona constant-division or pair-fusion pass for these cases would duplicate existing lowering.
+
+A rejected experiment imported the existing static frontend check directly before loading the lifter. The median 24-call JSON decode block moved from 22.149 ms to 22.145 ms, with a paired 95% interval of 0.958–1.165×. The JSON Schema and integer-list controls also had intervals including unity. Unsupported code still incurred the relevant lifter imports. The patch and paired samples are retained. The runtime change was dropped.
+
+[Number-theory sweep](results/number-theory-sweep.json.gz) · [Initial wrapper](results/number-theory-initial-wrapper.json.gz) · [Error contracts](results/number-theory-contracts.json) · [Variable divisor disassembly](results/quotient_and_remainder.asm) · [Constant divisor disassembly](results/constant_divisor.asm) · [Rejected import experiment](results/cold-import-rejected.json.gz)

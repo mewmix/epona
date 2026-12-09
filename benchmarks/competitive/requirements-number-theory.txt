@@ -1,0 +1,2 @@
+gmpy2==2.3.2
+python-flint==0.9.0
