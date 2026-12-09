@@ -8,7 +8,6 @@ Never matches partial subsequences, function names, or package names.
 from __future__ import annotations
 
 import functools
-from typing import Any
 
 from epona.native_loader import CORE_AVAILABLE, core
 from epona.tier3.ir import IRBlock, IRFunction, IRInst

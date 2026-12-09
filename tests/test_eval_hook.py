@@ -416,5 +416,66 @@ def test_tier2_isolation_does_not_import_tier1():
     assert "ISOLATION_OK" in res.stdout
 
 
+def test_p0_1_zero_import_c_screening_and_selective_vectorcall():
+    """Unsupported workloads (JSON decode, dict ops, f-strings) must reject in C with 0 triggers and 0 lifter imports."""
+    import subprocess
+    code = (
+        "import json, sys, epona\n"
+        "def decode_json(doc): return json.loads(doc)\n"
+        "def dict_op(d, k):\n"
+        "    d[k] = d.get(k, 0) + 1\n"
+        "    return d[k]\n"
+        "def str_fmt(a, b): return f'{a}:{b}'\n"
+        "doc = json.dumps([{'name': f'r-{i}', 'n': i} for i in range(32)])\n"
+        "d = {'a': 0}\n"
+        "with epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2) as rt:\n"
+        "    for _ in range(30):\n"
+        "        assert len(decode_json(doc)) == 32\n"
+        "        dict_op(d, 'a')\n"
+        "        assert str_fmt('x', 1) == 'x:1'\n"
+        "    st = rt.stats()['tier3']\n"
+        "    assert st['compile_triggers'] == 0, st\n"
+        "    assert st['rejected'] == 0, st\n"
+        "    assert 'epona.tier3.lifter' not in sys.modules\n"
+        "    assert 'dataclasses' not in sys.modules\n"
+        "print('ZERO_IMPORT_SCREEN_OK')\n"
+    )
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert "ZERO_IMPORT_SCREEN_OK" in res.stdout
+
+
+def test_p0_1_dynamic_func_creation_and_compiler_free_generation_reset(tmp_path):
+    """Functions created dynamically via exec/def while installed must specialize on 3.12+ despite co_version."""
+    from epona.config import AccelConfig
+
+    with epona.install(enable_tier1=False, enable_tier2=False, enable_zig_jit=False, hot_threshold=4, loop_threshold=2):
+        ns = {}
+        exec("def dyn_sum(n):\n    s = 0\n    for i in range(n):\n        s += i\n    return s\n", ns)
+        dyn_sum = ns["dyn_sum"]
+        for _ in range(6):
+            assert dyn_sum(100) == 4950
+        st = hook.code_stats(dyn_sum.__code__)
+        assert st is not None and st["hits"] >= 4, st
+
+    # Loop-free function skipped in compiler_free mode must still specialize in a subsequent JIT runtime.
+    def add_mul(x, y):
+        return (x + y) * 3
+
+    cfg_cf = AccelConfig(cache_dir=tmp_path / "cf", enable_tier1=False, enable_tier2=False,
+                         enable_zig_jit=False, hot_threshold=4, loop_threshold=2)
+    with epona.AcceleratorRuntime(cfg_cf):
+        for _ in range(8):
+            assert add_mul(2, 5) == 21
+
+    cfg_jit = AccelConfig(cache_dir=tmp_path / "jit", enable_tier1=False, enable_tier2=False,
+                          enable_zig_jit=True, hot_threshold=4, loop_threshold=2)
+    with epona.AcceleratorRuntime(cfg_jit):
+        for _ in range(8):
+            assert add_mul(2, 5) == 21
+        st2 = hook.code_stats(add_mul.__code__)
+        assert st2 is not None and st2["hits"] >= 4, st2
+
+
+
 
 

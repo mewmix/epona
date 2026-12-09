@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import Enum
-from typing import Any
 
 
 class TypeKind(Enum):
@@ -79,12 +77,23 @@ class TypeKind(Enum):
         return 0
 
 
-@dataclass(frozen=True)
 class ValueType:
-    kind: TypeKind
+    __slots__ = ("kind",)
+
+    def __init__(self, kind: TypeKind) -> None:
+        self.kind = kind
+
+    def __eq__(self, other: object) -> bool:
+        return type(other) is ValueType and self.kind == other.kind
+
+    def __hash__(self) -> int:
+        return hash(self.kind)
 
     def __str__(self) -> str:
         return self.kind.value
+
+    def __repr__(self) -> str:
+        return f"ValueType(kind={self.kind!r})"
 
 
 _I64_MIN = -(1 << 63)

@@ -20,6 +20,15 @@
 #endif
 
 #include <opcode.h>
+#ifdef EPONA_DEFINE_OPCODE_TABLES
+#  if PY_VERSION_HEX >= 0x030D0000
+#    define NEED_OPCODE_METADATA
+#    include <internal/pycore_opcode_metadata.h>
+#  else
+#    define NEED_OPCODE_TABLES
+#    include <internal/pycore_opcode.h>
+#  endif
+#endif
 #if PY_VERSION_HEX >= 0x030E0000
 #  include <internal/pycore_interpframe.h>
 #  include <internal/pycore_instruments.h>
@@ -43,8 +52,9 @@
 #define EPONA_PY_313 (PY_VERSION_HEX >= 0x030D0000 && PY_VERSION_HEX < 0x030E0000)
 #define EPONA_PY_314_PLUS (PY_VERSION_HEX >= 0x030E0000)
 
-/* PyDict_Watch / PyType_Watch were introduced in CPython 3.12. */
+/* PyDict_Watch / PyType_Watch / PyFunction_AddWatcher / PyFunction_SetVectorcall were introduced in CPython 3.12. */
 #define EPONA_HAS_WATCHERS (PY_VERSION_HEX >= 0x030C0000)
+#define EPONA_HAS_FUNC_WATCHERS (PY_VERSION_HEX >= 0x030C0000)
 
 /* =========================================================================
  * Code-extra API (3.11 private -> 3.12+ PyUnstable)
@@ -538,5 +548,344 @@ static inline int epona_code_likely_has_loop(PyCodeObject *code) {
     }
     return 0;
 }
+
+#ifdef EPONA_DEFINE_OPCODE_TABLES
+/* Populate version-specific supported canonical opcode bitmap matching
+ * src/epona/tier3/bytecode_frontend.py:_SUPPORTED_OPNAMES. */
+static void epona_init_supported_opcodes(uint8_t table[256]) {
+    memset(table, 0, 256);
+#define EPONA_ALLOW_OP(name) table[(uint8_t)(name)] = 1
+#ifdef RESUME
+    EPONA_ALLOW_OP(RESUME);
+#endif
+#ifdef NOP
+    EPONA_ALLOW_OP(NOP);
+#endif
+#ifdef CACHE
+    EPONA_ALLOW_OP(CACHE);
+#endif
+#ifdef PRECALL
+    EPONA_ALLOW_OP(PRECALL);
+#endif
+#ifdef COPY_FREE_VARS
+    EPONA_ALLOW_OP(COPY_FREE_VARS);
+#endif
+#ifdef EXTENDED_ARG
+    EPONA_ALLOW_OP(EXTENDED_ARG);
+#endif
+#ifdef NOT_TAKEN
+    EPONA_ALLOW_OP(NOT_TAKEN);
+#endif
+#ifdef LOAD_DEREF
+    EPONA_ALLOW_OP(LOAD_DEREF);
+#endif
+#ifdef END_FOR
+    EPONA_ALLOW_OP(END_FOR);
+#endif
+#ifdef POP_ITER
+    EPONA_ALLOW_OP(POP_ITER);
+#endif
+#ifdef PUSH_NULL
+    EPONA_ALLOW_OP(PUSH_NULL);
+#endif
+#ifdef POP_TOP
+    EPONA_ALLOW_OP(POP_TOP);
+#endif
+#ifdef COPY
+    EPONA_ALLOW_OP(COPY);
+#endif
+#ifdef SWAP
+    EPONA_ALLOW_OP(SWAP);
+#endif
+#ifdef LOAD_CONST
+    EPONA_ALLOW_OP(LOAD_CONST);
+#endif
+#ifdef LOAD_SMALL_INT
+    EPONA_ALLOW_OP(LOAD_SMALL_INT);
+#endif
+#ifdef LOAD_COMMON_CONSTANT
+    EPONA_ALLOW_OP(LOAD_COMMON_CONSTANT);
+#endif
+#ifdef LOAD_FAST
+    EPONA_ALLOW_OP(LOAD_FAST);
+#endif
+#ifdef LOAD_FAST_CHECK
+    EPONA_ALLOW_OP(LOAD_FAST_CHECK);
+#endif
+#ifdef LOAD_FAST_BORROW
+    EPONA_ALLOW_OP(LOAD_FAST_BORROW);
+#endif
+#ifdef LOAD_FAST_AND_CLEAR
+    EPONA_ALLOW_OP(LOAD_FAST_AND_CLEAR);
+#endif
+#ifdef LOAD_FAST_LOAD_FAST
+    EPONA_ALLOW_OP(LOAD_FAST_LOAD_FAST);
+#endif
+#ifdef LOAD_FAST_BORROW_LOAD_FAST_BORROW
+    EPONA_ALLOW_OP(LOAD_FAST_BORROW_LOAD_FAST_BORROW);
+#endif
+#ifdef STORE_FAST
+    EPONA_ALLOW_OP(STORE_FAST);
+#endif
+#ifdef STORE_FAST_LOAD_FAST
+    EPONA_ALLOW_OP(STORE_FAST_LOAD_FAST);
+#endif
+#ifdef STORE_FAST_STORE_FAST
+    EPONA_ALLOW_OP(STORE_FAST_STORE_FAST);
+#endif
+#ifdef LOAD_GLOBAL
+    EPONA_ALLOW_OP(LOAD_GLOBAL);
+#endif
+#ifdef LOAD_ATTR
+    EPONA_ALLOW_OP(LOAD_ATTR);
+#endif
+#ifdef LOAD_METHOD
+    EPONA_ALLOW_OP(LOAD_METHOD);
+#endif
+#ifdef BUILD_LIST
+    EPONA_ALLOW_OP(BUILD_LIST);
+#endif
+#ifdef LIST_APPEND
+    EPONA_ALLOW_OP(LIST_APPEND);
+#endif
+#ifdef BUILD_TUPLE
+    EPONA_ALLOW_OP(BUILD_TUPLE);
+#endif
+#ifdef UNPACK_SEQUENCE
+    EPONA_ALLOW_OP(UNPACK_SEQUENCE);
+#endif
+#ifdef BINARY_OP
+    EPONA_ALLOW_OP(BINARY_OP);
+#endif
+#ifdef UNARY_NEGATIVE
+    EPONA_ALLOW_OP(UNARY_NEGATIVE);
+#endif
+#ifdef UNARY_POSITIVE
+    EPONA_ALLOW_OP(UNARY_POSITIVE);
+#endif
+#ifdef UNARY_INVERT
+    EPONA_ALLOW_OP(UNARY_INVERT);
+#endif
+#ifdef UNARY_NOT
+    EPONA_ALLOW_OP(UNARY_NOT);
+#endif
+#ifdef TO_BOOL
+    EPONA_ALLOW_OP(TO_BOOL);
+#endif
+#ifdef COMPARE_OP
+    EPONA_ALLOW_OP(COMPARE_OP);
+#endif
+#ifdef BINARY_SUBSCR
+    EPONA_ALLOW_OP(BINARY_SUBSCR);
+#endif
+#ifdef STORE_SUBSCR
+    EPONA_ALLOW_OP(STORE_SUBSCR);
+#endif
+#ifdef CALL
+    EPONA_ALLOW_OP(CALL);
+#endif
+#ifdef GET_ITER
+    EPONA_ALLOW_OP(GET_ITER);
+#endif
+#ifdef FOR_ITER
+    EPONA_ALLOW_OP(FOR_ITER);
+#endif
+#ifdef JUMP_FORWARD
+    EPONA_ALLOW_OP(JUMP_FORWARD);
+#endif
+#ifdef JUMP_BACKWARD
+    EPONA_ALLOW_OP(JUMP_BACKWARD);
+#endif
+#ifdef JUMP_BACKWARD_NO_INTERRUPT
+    EPONA_ALLOW_OP(JUMP_BACKWARD_NO_INTERRUPT);
+#endif
+#ifdef POP_JUMP_IF_FALSE
+    EPONA_ALLOW_OP(POP_JUMP_IF_FALSE);
+#endif
+#ifdef POP_JUMP_IF_TRUE
+    EPONA_ALLOW_OP(POP_JUMP_IF_TRUE);
+#endif
+#ifdef POP_JUMP_FORWARD_IF_FALSE
+    EPONA_ALLOW_OP(POP_JUMP_FORWARD_IF_FALSE);
+#endif
+#ifdef POP_JUMP_FORWARD_IF_TRUE
+    EPONA_ALLOW_OP(POP_JUMP_FORWARD_IF_TRUE);
+#endif
+#ifdef POP_JUMP_BACKWARD_IF_FALSE
+    EPONA_ALLOW_OP(POP_JUMP_BACKWARD_IF_FALSE);
+#endif
+#ifdef POP_JUMP_BACKWARD_IF_TRUE
+    EPONA_ALLOW_OP(POP_JUMP_BACKWARD_IF_TRUE);
+#endif
+#ifdef RETURN_VALUE
+    EPONA_ALLOW_OP(RETURN_VALUE);
+#endif
+#ifdef RETURN_CONST
+    EPONA_ALLOW_OP(RETURN_CONST);
+#endif
+#undef EPONA_ALLOW_OP
+}
+
+/* Check whether an attribute name loaded by LOAD_ATTR/LOAD_METHOD is supported
+ * by Tier 3 lifter (math.* functions/constants and fresh list .append). */
+static inline int epona_is_supported_attr_name(PyObject *name_obj) {
+    if (name_obj == NULL || !PyUnicode_CheckExact(name_obj) || !PyUnicode_IS_ASCII(name_obj)) {
+        return 0;
+    }
+    Py_ssize_t len = PyUnicode_GET_LENGTH(name_obj);
+    const char *s = (const char *)PyUnicode_1BYTE_DATA(name_obj);
+    switch (len) {
+        case 1:
+            return s[0] == 'e';
+        case 2:
+            return memcmp(s, "pi", 2) == 0;
+        case 3:
+            return memcmp(s, "sin", 3) == 0 || memcmp(s, "cos", 3) == 0 ||
+                   memcmp(s, "tan", 3) == 0 || memcmp(s, "exp", 3) == 0 ||
+                   memcmp(s, "log", 3) == 0 || memcmp(s, "tau", 3) == 0;
+        case 4:
+            return memcmp(s, "sqrt", 4) == 0 || memcmp(s, "asin", 4) == 0 ||
+                   memcmp(s, "acos", 4) == 0 || memcmp(s, "atan", 4) == 0 ||
+                   memcmp(s, "log2", 4) == 0 || memcmp(s, "fabs", 4) == 0 ||
+                   memcmp(s, "ceil", 4) == 0;
+        case 5:
+            return memcmp(s, "atan2", 5) == 0 || memcmp(s, "log10", 5) == 0 ||
+                   memcmp(s, "floor", 5) == 0 || memcmp(s, "hypot", 5) == 0;
+        case 6:
+            return memcmp(s, "append", 6) == 0;
+        case 7:
+            return memcmp(s, "radians", 7) == 0 || memcmp(s, "degrees", 7) == 0;
+        default:
+            return 0;
+    }
+}
+
+/* Zero-allocation single-pass static bytecode & attribute screen.
+ * Returns 1 if code may be eligible for Tier 3 specialization, 0 if permanently ineligible.
+ * Sets *out_has_loop to 1 if a loop opcode is present. */
+static inline int epona_code_static_screen(
+    PyCodeObject *code,
+    const uint8_t supported_opcodes[256],
+    int *out_has_loop
+) {
+    *out_has_loop = 0;
+    if (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE |
+                          CO_VARARGS | CO_VARKEYWORDS)) {
+        return 0;
+    }
+    if (code->co_argcount > 8 || code->co_kwonlyargcount != 0) {
+        return 0;
+    }
+    if (code->co_ncellvars != 0) {
+        return 0;
+    }
+    if (code->co_name && PyUnicode_Check(code->co_name)) {
+        Py_ssize_t nlen = 0;
+        const char *nm = PyUnicode_AsUTF8AndSize(code->co_name, &nlen);
+        if (nm && nlen > 0 && nm[0] == '<') {
+            return 0;
+        }
+    }
+
+    int has_exctab = (code->co_exceptiontable != NULL &&
+                      PyBytes_Check(code->co_exceptiontable) &&
+                      PyBytes_GET_SIZE(code->co_exceptiontable) > 0);
+    PyObject *names = code->co_names;
+    Py_ssize_t nnames = (names && PyTuple_Check(names)) ? PyTuple_GET_SIZE(names) : 0;
+
+    Py_ssize_t n = Py_SIZE(code);
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    uint32_t ext_arg = 0;
+    int has_loop = 0;
+    int has_list_append = 0;
+
+    for (Py_ssize_t i = 0; i < n; ) {
+#if EPONA_PY_311
+        uint8_t raw_op = (uint8_t)_Py_OPCODE(units[i]);
+        uint8_t raw_arg = (uint8_t)_Py_OPARG(units[i]);
+#else
+        uint8_t raw_op = units[i].op.code;
+        uint8_t raw_arg = units[i].op.arg;
+#endif
+#ifdef MIN_INSTRUMENTED_OPCODE
+        if (EPONA_UNLIKELY(raw_op >= MIN_INSTRUMENTED_OPCODE)) {
+            /* Conservative when code is actively instrumented by sys.monitoring. */
+            *out_has_loop = 1;
+            return 1;
+        }
+#endif
+        uint8_t op = _PyOpcode_Deopt[raw_op];
+#ifdef EXTENDED_ARG
+        if (op == EXTENDED_ARG) {
+            ext_arg = (ext_arg << 8) | raw_arg;
+            i++;
+            continue;
+        }
+#endif
+        uint32_t full_arg = (ext_arg << 8) | raw_arg;
+        ext_arg = 0;
+
+#ifdef FOR_ITER
+        if (op == FOR_ITER) has_loop = 1;
+#endif
+#ifdef JUMP_BACKWARD
+        if (op == JUMP_BACKWARD) has_loop = 1;
+#endif
+#ifdef JUMP_BACKWARD_NO_INTERRUPT
+        if (op == JUMP_BACKWARD_NO_INTERRUPT) has_loop = 1;
+#endif
+#ifdef LIST_APPEND
+        if (op == LIST_APPEND) has_list_append = 1;
+#endif
+
+        if (!has_exctab) {
+            if (!supported_opcodes[op]) {
+                return 0;
+            }
+#ifdef LOAD_ATTR
+            if (op == LOAD_ATTR) {
+                Py_ssize_t idx = EPONA_PY_311 ? (Py_ssize_t)full_arg : (Py_ssize_t)(full_arg >> 1);
+                if (idx < 0 || idx >= nnames ||
+                    !epona_is_supported_attr_name(PyTuple_GET_ITEM(names, idx))) {
+                    return 0;
+                }
+            }
+#endif
+#ifdef LOAD_METHOD
+            if (op == LOAD_METHOD) {
+                Py_ssize_t idx = (Py_ssize_t)full_arg;
+                if (idx < 0 || idx >= nnames ||
+                    !epona_is_supported_attr_name(PyTuple_GET_ITEM(names, idx))) {
+                    return 0;
+                }
+            }
+#endif
+        }
+
+        i += 1 + _PyOpcode_Caches[op];
+    }
+
+    if (has_exctab && !has_list_append) {
+        return 0;
+    }
+    *out_has_loop = has_loop;
+    return 1;
+}
+
+static inline int epona_code_has_sum_name(PyCodeObject *code) {
+    PyObject *names = code->co_names;
+    if (!names || !PyTuple_Check(names)) return 0;
+    Py_ssize_t n = PyTuple_GET_SIZE(names);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *nm = PyTuple_GET_ITEM(names, i);
+        if (nm && PyUnicode_CheckExact(nm) && PyUnicode_IS_ASCII(nm) &&
+            PyUnicode_GET_LENGTH(nm) == 3 &&
+            memcmp(PyUnicode_1BYTE_DATA(nm), "sum", 3) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif /* EPONA_DEFINE_OPCODE_TABLES */
 
 #endif /* EPONA_PY_FRAME_ADAPTER_H */

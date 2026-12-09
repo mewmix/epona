@@ -75,7 +75,7 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
-        from epona.tier3.lifter import check_code_static_eligibility
+        from epona.tier3.bytecode_frontend import check_code_static_eligibility
 
         static_reject = check_code_static_eligibility(code)
         if static_reject is not None:
@@ -116,8 +116,12 @@ class Tier3Pipeline:
         t0 = time.perf_counter()
         guard_types = tuple(t.py_guard_type for t in observed)
         elem_kinds = tuple(t.elem_guard_code for t in observed)
-        manifest = self.compiler.manifest_path(code, arg_type_names, f_globals, f_builtins)
-        cached = self.compiler.read_manifest(manifest)
+        manifest = None
+        cached = None
+        use_manifest = self.config.enable_disk_cache and self.config.enable_zig_jit
+        if use_manifest:
+            manifest = self.compiler.manifest_path(code, arg_type_names, f_globals, f_builtins)
+            cached = self.compiler.read_manifest(manifest)
 
         def attach(path, keys, uses_builtins, opts, hit, dependencies=()):
             hook.attach_native(code, str(path), "epona_entry", f_globals, f_builtins,
@@ -152,10 +156,7 @@ class Tier3Pipeline:
             except (KeyError, TypeError, RuntimeError, OSError):
                 pass
 
-        from epona.tier3.codegen import generate_zig_source
-        from epona.tier3.kernel_matcher import match_precompiled_kernel
         from epona.tier3.lifter import LiftError, lift_code_to_ir
-        from epona.tier3.optimizer import optimize_ir
         try:
             ir = lift_code_to_ir(
                 code,
@@ -164,9 +165,10 @@ class Tier3Pipeline:
                 f_builtins=f_builtins if isinstance(f_builtins, dict) else builtins.__dict__,
                 funcobj=funcobj,
             )
+            from epona.tier3.optimizer import optimize_ir
             optimize_ir(ir)
         except LiftError as err:
-            if getattr(err, "stable", True):
+            if getattr(err, "stable", True) and manifest is not None:
                 try:
                     self.compiler.save_rejection(manifest, str(err))
                 except OSError:
@@ -242,6 +244,7 @@ class Tier3Pipeline:
             return True
 
         # Fast path 1: Zero-compile-time match to precompiled `_epona_core.abi3.so` kernel!
+        from epona.tier3.kernel_matcher import match_precompiled_kernel
         matched = match_precompiled_kernel(ir) if not code.co_freevars else None
         if matched is not None:
             if not assumptions_still_valid():
@@ -351,9 +354,10 @@ class Tier3Pipeline:
                     reason="[missing_compiler] Zig JIT disabled or compiler unavailable",
                 )
             )
-            hook.reject_signature(code, sample_args)
+            hook.blacklist_code(code)
             return
 
+        from epona.tier3.codegen import generate_zig_source
         try:
             zig_src = generate_zig_source(ir, enable_gil_release=self.config.enable_gil_release,
                                           gil_release_min_work=self.config.gil_release_min_work)
@@ -400,6 +404,8 @@ class Tier3Pipeline:
             profile_only=self.config.profile_only,
             measure_time=self.config.measure_native_time,
             telemetry_level=tlevel,
+            excluded_prefixes=self.config.excluded_module_prefixes,
+            compiler_free=not self.config.enable_zig_jit,
         )
         self._installed = True
         return True

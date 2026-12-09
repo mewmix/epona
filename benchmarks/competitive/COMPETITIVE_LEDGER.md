@@ -170,3 +170,45 @@ Fifteen randomized paired processes ran identical Ape 0.8.55 calldata, Web3.py 7
 Values are median wall milliseconds for 24 calls and exclude import and setup. End-to-end medians also favored stock CPython. Epona recorded zero native hits in every worker. These are negative results for local orchestration, with existing cryptographic implementations intact. They give no basis for claims about production RPC latency.
 
 [Paired results and telemetry](results/ethereum-workflows.json.gz) · [Dependency lock](requirements-ethereum.txt)
+
+## 8. P0.1 — Eliminating the unsupported-code accelerator tax
+
+Root-cause attribution from `libpython3.12.so` disassembly (`specialize_py_call`, `_PyFunction_GetVersionForCurrentState`, `PyFunction_NewWithQualName`) and import-time tracing exposed two independent sources of unsupported-code overhead:
+
+1. **Global PEP 523 inline-call destruction (persistent per-call tax).** Whenever `tstate->interp->eval_frame != NULL`, CPython's `specialize_py_call` bails out immediately before assigning `CALL_PY_EXACT_ARGS`, `CALL_BOUND_METHOD_EXACT_ARGS`, or `CALL_PY_WITH_DEFAULTS`, forcing C-frame transitions on every Python-to-Python call across the entire process (even for unsupported functions when disabled: `+60–63 ns/call`, `1.26–1.44×` on microbenchmarks and `1.37–2.96×` across all seven Ethereum workloads).
+2. **Cold Python frontend imports on unsupported functions (one-time tax).** `decode_json` (`return json.loads(document)`) used only opcodes in `SUPPORTED_OPCODES`, passed `check_code_static_eligibility`, and triggered eager imports of `dataclasses` -> `inspect` -> `ast` -> `dis` -> `tokenize`, `typing`, `compiler` (`sysconfig`, `pathlib`), `codegen`, `optimizer`, and `kernel_matcher` (~87 ms on the 2.3 GHz Xeon devbox; ~20 ms on the EPYC host) solely to discover `json.loads` was an unsupported module attribute.
+
+**Architectural fix (`native/py_frame_adapter.h`, `native/eval_hook.c`, `src/epona/tier3/`):**
+- On CPython 3.12–3.15 (`EPONA_HAS_FUNC_WATCHERS`), replace global PEP 523 `eval_frame` installation (for non-`profile_only` runs) with selective per-function `PyFunction_SetVectorcall` + `PyFunction_AddWatcher` (`CREATE`, `MODIFY_CODE`, `DESTROY`), capturing the runtime default vectorcall dynamically via a probe `PyFunction_New` (zero private `_PyFunction_Vectorcall` symbol links across 3.12–3.15). `tstate->interp->eval_frame` remains `NULL`, preserving 100% stock CPython inline calls for all unsupported functions. On CPython 3.12, zero `code->co_version` when hooking a function so `MAKE_FUNCTION` does not re-stamp `func_version` after `CREATE`. CPython 3.11 and `profile_only=True` retain the PEP 523 path with the new C screen.
+- Add zero-allocation single-pass C static screening (`epona_code_static_screen` using `_PyOpcode_Deopt` + `_PyOpcode_Caches` + supported opcode bitmap + supported `LOAD_ATTR`/`LOAD_METHOD` name check + `co_ncellvars` + `co_exceptiontable` without `LIST_APPEND`), C excluded-module screening (`func->func_module`), C argument-type pre-screening (`args_can_be_observed`), and compiler-free candidate gating (`has_loop || co_names contains "sum"`). Blacklisted code immediately unhooks `vectorcall`, restoring `CALL_PY_EXACT_ARGS`.
+- Remove runtime `dataclasses` and `typing` imports from `tier3/{bytecode_frontend,types,ir,lifter,compiler,kernel_matcher,profitability}.py` using `__slots__` classes, and defer `compiler`/`optimizer`/`kernel_matcher`/`codegen` imports in `pipeline.py` until actually needed.
+
+**Before / After Measurements (Linux x86_64, Intel Xeon 2.30 GHz 2 vCPU, CPython 3.12.16, compiler-free unless noted):**
+
+| Metric / Workload | Stock | Before P0.1 (`c64c64b`) | After P0.1 | Triggers (Before → After) |
+| --- | ---: | ---: | ---: | ---: |
+| Unsupported `dict_op` (ns/call) | 217.6 ns | 314.9 ns (1.440×) | **222.5 ns (1.023×; disabled +0.17 ns)** | — |
+| Unsupported `str_fmt` (ns/call) | 307.4 ns | 388.4 ns (1.255×) | **313.4 ns (1.020×; disabled -1.31 ns)** | — |
+| `json_decode` (24 calls, ms) | 5.719 ms | 92.632 ms (16.2× slower) | **6.138 ms (warm 5.654 vs 5.586 ms = 1.012×)** | 3 → **0** |
+| `sequence_sum` (24 calls, ms) | 55.819 ms | 104.269 ms (0.53×) | **23.583 ms (2.37× faster)** | 1 → 1 |
+| `range_sum` (24 calls, ms) | 395.008 ms | 104.664 ms (3.70×) | **24.769 ms (15.95× faster)** | 1 → 1 |
+| `range_affine` (24 calls, ms) | 359.046 ms | 106.412 ms (3.39×) | **24.284 ms (14.78× faster)** | 1 → 1 |
+| `jsonschema` (24 calls, ms) | 284.109 ms | 12.163 ms (22.79×) | **11.181 ms (25.41× faster)** | 371 → **9** |
+| Startup all-tiers `123` (ms) | 6.78 ms (`off`) | 9.80 ms | 10.28 ms | — |
+
+**Paired Local Ethereum Workflows (9 randomized fresh-process pairs per workload, CPython 3.12.16, compiler-free):**
+
+| Workflow | Stock (ms) | Epona P0.1 (ms) | Ratio (vs Stock) | Previous `c64c64b` Ratio | Triggers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ape calldata | 4.053 | 4.200 | **1.036×** | 1.75× | 1 |
+| Web3.py codec | 2.638 | 2.675 | **1.014×** | 2.17× | 0 |
+| eth-abi | 2.499 | 2.586 | **1.035×** | 2.11× | 0 |
+| RLP | 1.176 | 1.143 | **0.973×** | 2.73× | 0 |
+| eth-utils checksum | 1.413 | 1.353 | **0.958×** | 2.96× | 0 |
+| Keccak | 0.935 | 0.963 | **1.030×** | 2.29× | 0 |
+| eth-account sign & recover | 15.954 | 15.991 | **1.002×** | 1.37× | 0 |
+
+Geometric mean across all 7 Ethereum workflows: **1.006×** (0.6% vs stock, down from 2.13× slower).
+
+**Verification:** Full `pytest` (87/87 passed on CPython 3.12.16), ASan + UBSan on `_epona_hook` (28/28 passed, 0 errors), and cross-version builds + 28/28 hook/safety/portability tests passed on **CPython 3.11.18, 3.12.16, 3.13.18, 3.14.10, and 3.15.2** (Linux x86_64).
+

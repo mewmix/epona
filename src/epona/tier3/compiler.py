@@ -16,7 +16,6 @@ import sys
 import sysconfig
 import tempfile
 import time
-from dataclasses import dataclass
 from pathlib import Path
 
 from epona.config import AccelConfig
@@ -69,13 +68,22 @@ def _exclusive_file_lock(lock_path: Path):
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-@dataclass(frozen=True)
 class CompileResult:
-    so_path: Path
-    cache_key: str
-    cache_hit: bool
-    compile_ms: float
-    zig_source: str
+    __slots__ = ("so_path", "cache_key", "cache_hit", "compile_ms", "zig_source")
+
+    def __init__(
+        self,
+        so_path: Path,
+        cache_key: str,
+        cache_hit: bool,
+        compile_ms: float,
+        zig_source: str,
+    ) -> None:
+        self.so_path = so_path
+        self.cache_key = cache_key
+        self.cache_hit = cache_hit
+        self.compile_ms = compile_ms
+        self.zig_source = zig_source
 
 
 def find_zig_executable() -> str | None:

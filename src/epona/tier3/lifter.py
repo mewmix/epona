@@ -18,8 +18,6 @@ from __future__ import annotations
 import builtins
 import math
 import types
-from dataclasses import dataclass
-from typing import Any
 
 from epona.native_loader import BUILTIN_RANGE
 from epona.tier3.bytecode_frontend import (
@@ -45,104 +43,154 @@ class LiftError(Exception):
         self.category = category
 
 
-@dataclass(frozen=True)
-class _Null:
-    pass
+class _Val:
+    __slots__ = ()
+
+    def _key(self):
+        return tuple(getattr(self, s) for s in self.__slots__)
+
+    def __eq__(self, other: object) -> bool:
+        return type(other) is type(self) and self._key() == other._key()
+
+    def __hash__(self) -> int:
+        return hash((type(self), self._key()))
+
+    def __repr__(self) -> str:
+        fields = ", ".join(f"{s}={getattr(self, s)!r}" for s in self.__slots__)
+        return f"{type(self).__name__}({fields})"
 
 
-@dataclass(frozen=True)
-class _IterExtra:
-    pass
+class _Null(_Val):
+    __slots__ = ()
 
 
-@dataclass(frozen=True)
-class _DeadForVal:
-    pass
+class _IterExtra(_Val):
+    __slots__ = ()
 
 
-@dataclass(frozen=True)
-class _SavedLocal:
-    pass
+class _DeadForVal(_Val):
+    __slots__ = ()
 
 
-@dataclass(frozen=True)
-class _Reg:
-    reg: int
-    ty: TypeKind
-    is_char: bool = False  # True for 1-char ASCII str element / char literal
+class _SavedLocal(_Val):
+    __slots__ = ()
 
 
-@dataclass(frozen=True)
-class _BuiltinRef:
-    name: str
+class _Reg(_Val):
+    __slots__ = ("reg", "ty", "is_char")
+
+    def __init__(self, reg: int, ty: TypeKind, is_char: bool = False) -> None:
+        self.reg = reg
+        self.ty = ty
+        self.is_char = is_char
 
 
-@dataclass(frozen=True)
-class _ModuleRef:
-    name: str
-    mod: Any
+class _BuiltinRef(_Val):
+    __slots__ = ("name",)
+
+    def __init__(self, name: str) -> None:
+        self.name = name
 
 
-@dataclass(frozen=True)
-class _MathFnRef:
-    name: str
+class _ModuleRef(_Val):
+    __slots__ = ("name", "mod")
+
+    def __init__(self, name: str, mod: Any) -> None:
+        self.name = name
+        self.mod = mod
 
 
-@dataclass(frozen=True)
-class _SelfFnRef:
-    pass
+class _MathFnRef(_Val):
+    __slots__ = ("name",)
+
+    def __init__(self, name: str) -> None:
+        self.name = name
 
 
-@dataclass(frozen=True)
-class _FreshListRef:
-    slot_id: int
+class _SelfFnRef(_Val):
+    __slots__ = ()
 
 
-@dataclass(frozen=True)
-class _SingletonListVal:
-    elem: _Reg  # Represents `[val]` right before `[val] * n`
+class _FreshListRef(_Val):
+    __slots__ = ("slot_id",)
+
+    def __init__(self, slot_id: int) -> None:
+        self.slot_id = slot_id
 
 
-@dataclass(frozen=True)
-class _BoundAppendRef:
-    slot_id: int
+class _SingletonListVal(_Val):
+    __slots__ = ("elem",)
+
+    def __init__(self, elem: _Reg) -> None:
+        self.elem = elem
 
 
-@dataclass(frozen=True)
-class _RangeVal:
-    start_reg: int
-    stop_reg: int
-    step_reg: int
+class _BoundAppendRef(_Val):
+    __slots__ = ("slot_id",)
+
+    def __init__(self, slot_id: int) -> None:
+        self.slot_id = slot_id
 
 
-@dataclass(frozen=True)
-class _ZipVal:
-    left_src: Any
-    right_src: Any
+class _RangeVal(_Val):
+    __slots__ = ("start_reg", "stop_reg", "step_reg")
+
+    def __init__(self, start_reg: int, stop_reg: int, step_reg: int) -> None:
+        self.start_reg = start_reg
+        self.stop_reg = stop_reg
+        self.step_reg = step_reg
 
 
-@dataclass(frozen=True)
-class _EnumVal:
-    src: Any
-    start_reg: int
+class _ZipVal(_Val):
+    __slots__ = ("left_src", "right_src")
+
+    def __init__(self, left_src: Any, right_src: Any) -> None:
+        self.left_src = left_src
+        self.right_src = right_src
 
 
-@dataclass(frozen=True)
-class _IterState:
-    iter_id: int
-    kind: str  # "range" | "seq" | "fresh_list" | "zip" | "enum"
-    idx_slot: int
-    stop_slot: int
-    step_slot: int | None
-    src_reg: int | None
-    src_ty: TypeKind
-    src2_reg: int | None = None
-    src2_ty: TypeKind = TypeKind.UNKNOWN
+class _EnumVal(_Val):
+    __slots__ = ("src", "start_reg")
+
+    def __init__(self, src: Any, start_reg: int) -> None:
+        self.src = src
+        self.start_reg = start_reg
 
 
-@dataclass(frozen=True)
-class _TupleVal:
-    items: tuple[Any, ...]
+class _IterState(_Val):
+    __slots__ = (
+        "iter_id", "kind", "idx_slot", "stop_slot", "step_slot",
+        "src_reg", "src_ty", "src2_reg", "src2_ty",
+    )
+
+    def __init__(
+        self,
+        iter_id: int,
+        kind: str,
+        idx_slot: int,
+        stop_slot: int,
+        step_slot: int | None,
+        src_reg: int | None,
+        src_ty: TypeKind,
+        src2_reg: int | None = None,
+        src2_ty: TypeKind = TypeKind.UNKNOWN,
+    ) -> None:
+        self.iter_id = iter_id
+        self.kind = kind
+        self.idx_slot = idx_slot
+        self.stop_slot = stop_slot
+        self.step_slot = step_slot
+        self.src_reg = src_reg
+        self.src_ty = src_ty
+        self.src2_reg = src2_reg
+        self.src2_ty = src2_ty
+
+
+class _TupleVal(_Val):
+    __slots__ = ("items",)
+
+    def __init__(self, items: tuple[Any, ...]) -> None:
+        self.items = items
 
 
 _SUPPORTED_BUILTINS = {
@@ -219,11 +267,13 @@ _CMP_MAP = {
 }
 
 
-@dataclass(frozen=True)
-class _MergeSlotRef:
-    slot_id: int
-    ty: TypeKind
-    is_char: bool = False
+class _MergeSlotRef(_Val):
+    __slots__ = ("slot_id", "ty", "is_char")
+
+    def __init__(self, slot_id: int, ty: TypeKind, is_char: bool = False) -> None:
+        self.slot_id = slot_id
+        self.ty = ty
+        self.is_char = is_char
 
 
 def _find_reachable_blocks(

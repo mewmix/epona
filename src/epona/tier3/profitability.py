@@ -12,8 +12,6 @@ Uses distinct admission policies for:
 
 from __future__ import annotations
 
-from typing import Any
-
 from epona.tier3.ir import IRFunction
 from epona.tier3.types import TypeKind
 
