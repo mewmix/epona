@@ -444,4 +444,26 @@ All workloads run unmodified from the installed `pyperformance` suite with exact
 
 [Full Checkpoint 6C JSON results](results/p6c-pyperf-ir-vm.json) · [Checkpoint 6C benchmark script](p6c_pyperf_bench.py)
 
+## 15. Checkpoint 7 — Campaign Qualification Summary (Baseline `c64c64b` vs Current `perf/mathematical-frontier`)
+
+| Category / Workload | Baseline (`c64c64b`) | Current (Compiler-Free) | Mechanism |
+| --- | ---: | ---: | --- |
+| `json_decode` *(unsupported P0.1 tax)* | 11.44× slower | **1.02×** (~2% tax) | Selective vectorcall + zero-alloc C screening |
+| Ethereum ecosystem (7-app geomean) | 2.13× slower (0 hits) | **11.12× faster** (up to 38.23×, 0 fb) | Zig Keccak/EIP-55/RLP/ABI + Ape `id(abi)` cache |
+| `networkx_graph` *(unchanged real app)* | 1.00× (0 hits) | **24.69× faster** (0 fb) | Zig unboxed CSR Brandes/triangles/Dijkstra |
+| `jinja2_render` *(unchanged real app)* | 1.00× (0 hits) | **1.77× faster** (49,200 hits, 0 fb) | Zig SIMD HTML escape + C-ABI capsule / `HtmlEscaper` |
+| `django_template` *(unchanged real app)* | 1.00× (0 hits) | **1.43× faster** (41,600 hits, 0 fb) | Zig SIMD HTML escape (`conditional_escape`/`escape`) |
+| `pyperf_spectral_norm` *(unchanged)* | 1.00× (0 hits) | **4.19× faster** (99.20% cov) | Compiler-free Zig IR VM (`TUPLE2` + leaf inline) |
+| `pyperf_fannkuch(9)` *(unchanged)* | 1.00× (0 hits) | **6.25× faster** (0 guard fails) | Compiler-free Zig IR VM (fresh-list slice/pop/insert) |
+| `poly_cubic(200k)` / `fib_iter_mod(200k)` | — | **135,851×** / **14,299×** | `i256` Faulhaber & `O(log n)` matrix fast doubling |
+| `WideModRing` (`u256` secp256k1 resident) | — | **7.60× – 24.93×** | 4-limb CIOS Montgomery resident operations |
+| Unsupported real apps (`sqlalchemy`, `sympy`, `black`, `pygments`) | 1.00× | **0.98× – 1.01×** (0 hits) | P0.1 selective screening preserved |
+
+**Cross-cutting qualification:**
+- **CPython 3.11–3.15 matrix:** All 5 GIL-enabled versions build `_epona_core.abi3.so` + `_epona_hook` cleanly with zero warnings and pass all unit/differential/portability/safety tests.
+- **Memory & UB safety:** `_epona_hook` built with `-fsanitize=address,undefined` passed `test_ir_vm_and_math.py`, `test_app_kernels.py`, `test_eval_hook.py`, and `test_p0_safety.py` with zero ASan/UBSan findings.
+- **Regression checks:** `/tmp/epona-eth-venv` `test_eth_kernels.py` 5/5 passed; `json_decode` confirmed at 1.020× (no regression from Checkpoint 6B/6C additions).
+- **Hardware counters note:** `perf` remains blocked (`EPERM`) in this container; all measurements use paired interleaved software timing, `cProfile`, and disassembly.
+
+
 
