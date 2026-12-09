@@ -212,3 +212,49 @@ Geometric mean across all 7 Ethereum workflows: **1.006×** (0.6% vs stock, down
 
 **Verification:** Full `pytest` (87/87 passed on CPython 3.12.16), ASan + UBSan on `_epona_hook` (28/28 passed, 0 errors), and cross-version builds + 28/28 hook/safety/portability tests passed on **CPython 3.11.18, 3.12.16, 3.13.18, 3.14.10, and 3.15.2** (Linux x86_64).
 
+## 9. P0.2 — Time-weighted application census (22 real apps and pyperformance workloads)
+
+Using [`app_census.py`](app_census.py), we ran paired fresh-process stock vs compiler-free Epona timings (post-P0.1, GC-stabilized) alongside a separate `cProfile` + bytecode + runtime argument-type census across all 13 requested application libraries (Ape, Web3.py, eth-abi, RLP, eth-utils checksum & Keccak, eth-account, Django, SQLAlchemy, Jinja2, SymPy, NetworkX, Black, Pygments) plus 8 representative pyperformance workloads (`richards`, `deltablue`, `nbody`, `spectral_norm`, `fannkuch`, `float`, `raytrace`, `meteor_contest`).
+
+| Workload | Stock (ms) | Epona CF (ms) | Ratio | Native hits | Python % | Primary blocker (% total excl time) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Ape calldata (200×) | 31.6 | 33.2 | 1.052× | 0 | 82.5% | `object_attr_method_dispatch` (70.7%) |
+| Web3.py codec (200×) | 20.3 | 20.9 | 1.031× | 0 | 82.5% | `object_attr_method_dispatch` (67.6%) |
+| eth-abi (200×) | 20.2 | 20.7 | 1.026× | 0 | 82.5% | `object_attr_method_dispatch` (68.0%) |
+| RLP (200×) | 9.3 | 9.4 | 1.014× | 0 | 71.8% | `object_attr_method_dispatch` (44.0%) |
+| eth-utils checksum (200×) | 11.0 | 10.7 | 0.971× | 0 | 76.4% | `object_attr_method_dispatch` (39.5%) |
+| eth-utils Keccak (200×) | 7.3 | 7.2 | 0.996× | 0 | 92.8% | `object_attr_method_dispatch` (82.1%) |
+| eth-account sign/recover (40×) | 27.1 | 27.0 | 0.999× | 0 | 67.2% | `object_attr_method_dispatch` (45.2%) |
+| Django template (25×) | 179.4 | 190.1 | 1.060× | 0 | 77.3% | `object_attr_method_dispatch` (67.5%) |
+| SQLAlchemy compile (15×) | 601.6 | 624.5 | 1.038× | 0 | 87.3% | `object_attr_method_dispatch` (80.7%) |
+| Jinja2 render (40×) | 55.6 | 55.9 | 1.006× | 0 | 64.2% | `object_attr_method_dispatch` (45.9%) |
+| SymPy expand/diff (10×) | 191.2 | 197.1 | 1.031× | 0 | 81.1% | `object_attr_method_dispatch` (65.6%) |
+| NetworkX graph (5×) | 308.1 | 304.4 | 0.988× | 0 | 76.8% | `object_attr_method_dispatch` (76.3%) |
+| Black format (6×) | 1,076.5 | 1,099.8 | 1.022× | 0 | 14.0% | `object_attr_method_dispatch` (14.0%; 86% C/mypyc) |
+| Pygments highlight (15×) | 926.6 | 922.6 | 0.996× | 0 | 41.6% | `generator_iterator` (40.3%) |
+| pyperf `richards` | 872.1 | 926.0 | 1.062× | 0 | 97.1% | `object_attr_method_dispatch` (97.1%) |
+| pyperf `deltablue` | 159.2 | 158.8 | 0.997× | 0 | 95.0% | `object_attr_method_dispatch` (94.7%) |
+| pyperf `nbody` | 1,659.7 | 1,697.3 | 1.023× | 0 | 100.0% | `passed_static_needs_kernel_or_jit` (100.0%) |
+| pyperf `spectral_norm` | 3,355.1 | 3,270.2 | 0.975× | 0 | 100.0% | `loop_free_helper` (55.6%) + `passed_static` (43.9%) |
+| pyperf `fannkuch` | 1,241.9 | 1,233.6 | 0.993× | 0 | 80.7% | `object_attr_method_dispatch` (80.7%, list `insert`/`pop`/slice) |
+| pyperf `float` | 68.2 | 68.4 | 1.003× | 0 | 80.1% | `object_attr_method_dispatch` (80.1%, `Point.x/y/z`) |
+| pyperf `raytrace` | 1,195.3 | 1,196.3 | 1.001× | 0 | 96.7% | `object_attr_method_dispatch` (90.5%) |
+| pyperf `meteor_contest` | 195.1 | 194.3 | 0.996× | 0 | 72.5% | `object_attr_method_dispatch` (72.5%) |
+
+**Why every real application recorded zero native hits (ranked by average % of exclusive CPU time across all 22 workloads):**
+
+1. **`object_attr_method_dispatch` — 58.4% avg** (74.7% of all Python time): `LOAD_ATTR`/`STORE_ATTR` on `self`/objects/containers (`G._adj`, `Point.x/y/z`, `Task.input/link`, `dict.fromkeys/pop/get`, `list.insert/pop`). Not caused by insufficient warm-up or instrumentation — these functions are rejected structurally before lifting.
+2. **`c_builtin_or_extension` — 21.8% avg** (unrecoverable in Python layer; e.g., Black is 86% mypyc/C, Pygments regex engine is 58% `_sre`).
+3. **`passed_static_needs_kernel_or_jit` — 6.5% avg** (100% of `nbody`, 43.9% of `spectral_norm`): already passes Epona's static screen (`ops={}`, `attrs={}`), blocked solely by compiler-free restriction (only 8 hardcoded precompiled structural kernels exist; no compiler-free native IR VM) and nested container representations (`list[list[float]]`, `(int, list[float])`).
+4. **`generator_iterator` — 5.5% avg** (40.3% of Pygments, 18.2% of Jinja2): `yield` generators and generator expressions.
+5. **`loop_free_helper` — 4.3% avg** (55.6% of `spectral_norm`'s `eval_A`): hot scalar leaf functions called millions of times from loops, skipped in compiler-free mode and needing native-to-native inlining/composition.
+6. **`dict_set_containers` (1.4%), `object_arg_types` (1.0%), `unsupported_opcodes` (0.5%), `kwargs_varargs_calls` (0.2%), `string_slice_ops` (0.2%), `try_except_control_flow` (0.1%)**.
+
+**Highest-leverage real-application acceleration targets identified by the census:**
+- **NetworkX** (`_single_source_shortest_path_basic` 41.4% + `_accumulate_basic` 11.1% + `AdjacencyView.__getitem__` 6.2% = 58.7% of mixed graph suite, >85% of `betweenness_centrality`): pure-Python BFS/graph traversal over `dict[node, dict]` adjacency maps.
+- **`pyperf_nbody` (100%) & `pyperf_spectral_norm` (99.5%) & `pyperf_float` (80%) & `pyperf_fannkuch` (80.7%)**: numeric/list/instance loops immediately unlocked by a **compiler-free unboxed native IR VM** + guarded `list`/object-field ops + native-to-native leaf calls.
+- **Jinja2** (`markupsafe.escape` + `Markup.__new__` = 44.9% of render time): SIMD HTML escaping + guarded string fast path.
+
+[Full 22-workload JSON census](results/p0-2-application-census.json) · [Census harness](app_census.py)
+
+
