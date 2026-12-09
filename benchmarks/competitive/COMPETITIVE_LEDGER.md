@@ -142,3 +142,13 @@ Adversarial probes record distinct input and exception contracts. orjson and msg
 An optional Z3 5.5.0 verifier found no counterexample to five arithmetic obligations: exact range cardinality, negative floor sign adjustment, the portable long-division remainder bound, odd-count endpoint parity, and the normalized floor-sum height bound. The solver checks mathematical statements. Interpreter semantics and emitted native behavior are covered by the separate differential tests.
 
 [JSON timing and contracts](results/serialization.json.gz) · [SMT counterexample checks](results/arithmetic-smt.json)
+
+## 6. Full public-manifest availability
+
+All 97 default pyperformance 1.14.0 manifest entries completed under stock CPython 3.12 and the compiler-free Epona wheel after isolated recoveries, yielding the same 124 named result rows. These were `--debug-single-value` runs to establish availability. The earlier five-workload repeated sample is the public timing comparison.
+
+- The initial host runs both failed to build the pinned Dulwich extension because the interpreter's configured Clang was missing. The unmodified `dulwich_log` benchmark passed after retrying with GCC. The clean stock rerun also used GCC.
+- The websocket benchmark hard-codes port 8001, which is reserved on the host. It passed for both variants in a disposable rootless Debian trixie container with an isolated network namespace and identical mounted Python/pyperformance dependencies. Image digest `sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0`.
+- The initial stock availability pass had an inactive Epona bootstrap and its extracted wheel on the import path. The clean stock rerun used an Epona-free search path. Both are retained. The 123 original Epona worker reports covered 67 distinct workload directories and recorded zero native hits in this debug run. The recovered websocket and Dulwich rows are availability results.
+
+[Clean stock run](results/pyperformance-full-stock-clean.json.gz) · [Epona run](results/pyperformance-full-epona.json.gz) · [Worker telemetry](results/pyperformance-full-worker-telemetry.tar.gz) · [Dulwich recovery](results/pyperformance-full-dulwich-epona.json) · [Websocket recovery](results/pyperformance-full-websocket-epona.json)
