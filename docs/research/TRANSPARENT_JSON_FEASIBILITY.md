@@ -40,3 +40,42 @@ The yyjson bridge exposes two measurements over the same input and native parser
 The comparator batch recorded 252 samples with equivalent parsed values, types and key order for every applicable row. The compact encode path includes conversion to Python `str` for byte-producing libraries. The transparent benchmark uses original formatting and settings. Zig's measurements operate on native values and keep their own denominator. [Equivalent API samples](../../benchmarks/competitive/results/json-feasibility-equivalent.json.gz)
 
 The full frontier unit suite passed 110 tests. The 750 generated cases and 29 targeted checks also passed against ASan- and UBSan-instrumented copies of the encoder with Zig runtime safety checks. [Verification logs](../../benchmarks/competitive/results/json-feasibility-qualification.txt)
+
+## Decision and acceptance results
+
+**Terminate this feasibility investigation at the research prototype.** Direct ASCII emission recovered substantial work on selected encode inputs. It missed the 1.5× representative throughput target and remained well behind the general native-library results. The production Epona source, build configuration and package dependencies are identical to the frontier checkpoint.
+
+The confirmation uses seven randomized fresh-process blocks with one worker at a time on Linux x86-64 CPython 3.12.14. The table shows median warm wall milliseconds per workload call. The original pyperformance dump call encodes 4,001 objects. Requests prepares a complete request locally with no network I/O. Django uses its existing signing JSON serializer. Paired speedups compare timings within each block, so they can differ from the ratio of displayed medians. [Raw confirmation and throughput](../../benchmarks/competitive/results/json-feasibility-transparent-isolated.json.gz) · [Paired intervals, CPU, RSS and cold metrics](../../benchmarks/competitive/results/json-feasibility-isolated-summary.json.gz)
+
+| Unchanged workload or diagnostic | Stock | Frontier | Source control | Candidate | Median paired speedup vs stock |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pyperformance `json_loads` | 0.392 | 0.402 | 0.393 | 0.414 | 0.95× |
+| pyperformance `json_dumps` | 6.842 | 7.694 | 8.076 | 6.860 | 1.03× |
+| Requests response JSON decode, Twitter | 4.133 | 3.793 | 3.965 | 4.036 | 1.01× |
+| Requests body encode and request preparation, Twitter | 1.569 | 1.688 | 1.858 | 1.412 | 1.11× |
+| Django signing serializer encode, CITM | 2.772 | 2.924 | 3.304 | 2.616 | 1.08× |
+| Small API response encode | 0.0015 | 0.0016 | 0.0017 | 0.0015 | 0.97× |
+| Stdlib encode, Twitter | 1.468 | 1.425 | 1.596 | 1.047 | 1.42× |
+| Stdlib encode, repeated ASCII-heavy records | 9.453 | 8.810 | 9.550 | 6.050 | 1.55× |
+| Stdlib encode, long-string diagnostic | 0.694 | 0.745 | 0.638 | 0.062 | 11.15× |
+
+The two existing encoding applications showed small warm improvements over stock. Paired intervals were 1.08–1.15× for Requests and 1.03–1.09× for Django. Whole-process execution was 0.91× and 1.00× respectively. On the repeated-record fixture throughput increased from 204 to 318 MiB/s, with a 1.24× whole-process speedup. Malformed decode, callback decode and pretty-print fallback showed no material warm regression in the isolated pass. The earlier runs are retained, including a Django decode fixture setup error from encoding the source file directly as Latin-1. The corrected fixture is generated via Django's serializer. An apparent Requests decode regression in the concurrent run did not reproduce in the isolated confirmation. [Exploratory runs](../../benchmarks/competitive/results/json-feasibility-transparent.json.gz) · [Concurrent confirmation](../../benchmarks/competitive/results/json-feasibility-transparent-confirmed.json.gz)
+
+In the equivalent compact-output batch, repeated-record encode took 5.44 ms in the candidate, 1.34 ms in orjson and 1.80 ms in msgspec. Twitter encode took 1.65 ms in the candidate, 0.42 ms in orjson and 0.63 ms in msgspec. The long-string diagnostic is the exception. At 0.43 ms it beat msgspec's 0.50 ms and remained behind orjson's 0.15 ms. Decode results likewise favored native alternatives on Twitter and Canada even after fully materializing Python values. [Equivalent comparison](../../benchmarks/competitive/results/json-feasibility-equivalent.json.gz)
+
+The installed frontier wheel and the prebuilt 3.12 lab probe ran in a clean environment with the Zig package absent and an empty executable path. The smoke check observed native execution in an existing frontier VM loop and verified exact JSON output through the prebuilt probe. This verifies the tested Linux wheel and the lab setup. The probe depends on the pinned CPython writer internals and was never added to the Epona wheel. [Qualification log](../../benchmarks/competitive/results/json-feasibility-qualification.txt)
+
+## Reproduction
+
+Use the pins and checksums in the input manifest. Download the three fixtures at the pinned `simdjson-data/jsonexamples` revision into `$EPONA_JSON_CORPORA` and the CPython source into a scratch file. Use a separately built `e533920` checkout or extracted wheel as `$EPONA_JSON_FRONTIER`, and a scratch directory for `$EPONA_JSON_LAB`. On Linux x86-64 use CPython 3.12.14, GCC and Zig 0.14.1 for the probe builds. The workers disable Zig JIT and clear the executable path when running Epona. Pyperformance 1.14.0 provides the original fixtures and workload functions. The real application comparisons used Requests 2.34.2, Django 6.1.4 and Web3.py 7.16.0.
+
+```sh
+D=benchmarks/competitive/json_feasibility
+python "$D/build_probe.py" "$CPYTHON_JSON_C" "$EPONA_JSON_LAB"
+python "$D/bench.py" --engine stock --engine frontier --engine control --engine candidate \
+  --samples 7 --case pyperf-load --case pyperf-dump --case requests-dump-twitter \
+  --case django-dump --case dump-repeated --case dump-long-string --output "$WORK/transparent.json"
+python "$D/summarize.py" "$WORK/transparent.json" "$WORK/summary.json"
+```
+
+For native attribution, build `sample_pc.c` with `gcc -O2 -fPIC -shared` and pass it to `profile.py --sampler`. Compile the yyjson bridge with `gcc -O3 -fPIC -shared`, the Python and yyjson include directories, and `yyjson.c` from the pinned revision. Build the Zig comparison with `zig build-exe -O ReleaseFast -mcpu=baseline -lc`. The alternative batch used orjson 3.13.0, msgspec 0.23.0, pysimdjson 8.0.0 and yyjson 0.12.0. Use `bench.py --contract equivalent` for their full Python results and `native_reference.py` for Zig's native-only results.
