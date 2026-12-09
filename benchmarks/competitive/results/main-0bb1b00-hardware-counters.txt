@@ -1,0 +1,4 @@
+instructions: Operation not permitted (errno=1)
+cycles: Operation not permitted (errno=1)
+cache-misses: Operation not permitted (errno=1)
+branch-misses: Operation not permitted (errno=1)

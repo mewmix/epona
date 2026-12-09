@@ -1,0 +1,54 @@
+# Competitive benchmarks
+
+The benchmark categories use separate denominators.
+
+- **A — Transparent execution.** Run the same Python workloads under stock CPython, Epona configurations and alternative engines. `baseline.py` covers the CPython/Epona lifecycle on Linux.
+- **B — Specialized implementations.** Compare equivalent outputs with changes such as compilation, annotations, packages or array layouts disclosed. Include conversion when the caller starts with Python objects.
+- **C — Native ceiling.** Use native inputs and outputs to isolate algorithm and code generation costs. Report marshaling separately.
+
+[Competitive ledger](COMPETITIVE_LEDGER.md) · [Raw measurements](results/) · [Algorithm provenance](../../docs/research/ALGORITHM_PROVENANCE.md)
+
+## Reproduce the baseline
+
+Use three environments from the same GIL-enabled CPython installation. In the example, `$BASE` is a scratch directory outside the checkout and the repository is at `0bb1b00` plus this benchmark directory.
+
+```sh
+BASE=$(mktemp -d)
+for environment in stock wheel jit; do
+    python3.12 -m venv "$BASE/$environment"
+    "$BASE/$environment/bin/python" -m pip install -r benchmarks/competitive/requirements-baseline.txt
+done
+"$BASE/jit/bin/python" -m pip install ziglang==0.14.1
+"$BASE/jit/bin/python" -m pip wheel --no-deps --no-build-isolation . -w "$BASE/dist"
+for environment in wheel jit; do
+    "$BASE/$environment/bin/python" -m pip install --no-deps "$BASE"/dist/epona-*.whl
+done
+"$BASE/jit/bin/python" benchmarks/competitive/baseline.py \
+    --stock-python "$BASE/stock/bin/python" \
+    --wheel-python "$BASE/wheel/bin/python" \
+    --jit-python "$BASE/jit/bin/python" \
+    --revision "$(git rev-parse HEAD)" --samples 15 \
+    --output "$BASE/baseline.json"
+```
+
+The source build uses the link driver configured by that CPython. On the recorded host it named an unavailable Clang. The wheel was built with a process-local `sysconfig.get_config_vars()["LDSHARED"] = "gcc -shared"` override and `setup.py bdist_wheel`. The wheel and stock environments had no Zig package.
+
+Every timing block contains one fresh process for each mode in seeded randomized order. The controller pins itself and its descendants to a selected allowed CPU. Each sample executes the same 24 workload calls and checks a deterministic result digest across all modes. `process_wall_ns` includes startup, imports, setup, warm-up where configured, telemetry reporting and shutdown. `wall_ns` times the workload calls and includes on-demand compilation. `warm_jit` warms its process before its timed calls. `cold_jit` starts with an empty Epona artifact directory and a shared Zig toolchain cache. `cold_toolchain` also starts with an empty Zig toolchain cache for the range control. `artifact_cache` loads artifacts from a separate priming process in the wheel-only environment with an empty executable search path. The JIT option stays enabled there because Epona uses it to admit manifest reads.
+
+`stock` checks that Epona is absent. `disabled` initializes Epona with all tiers disabled. Tier 1 and Tier 2 isolation use compiler-free wheels. Tier 3 isolation has Zig available. Tier 1 currently registers opt-in compositions, so zero Tier 1 hits on these transparent workloads are expected. Tier 2 validation tests a real unmodified `jsonschema` validator. JSON decoding is a C-extension negative control. Synthetic range sums are diagnostic candidates. They contribute no application-wide headline.
+
+The timing table uses medians and a paired percentile bootstrap interval on the ratios within each block. This describes sampling variation on this host. A second pass enables `tracemalloc` and native timing. Positive live blocks are snapshot differences. glibc heap bytes are two allocator snapshots, include Python arenas and exclude non-glibc allocators. Neither records allocation-event counts. CPU time and peak RSS for child processes are recorded separately. Runtime counters identify hits, fallback, value deoptimization and rejection reasons. `total_compile_ms` includes manifest attachment and precompiled matching, so consult each function record.
+
+## Coverage status
+
+| Area | Initial coverage and pending comparison |
+| --- | --- |
+| A runtime matrix | GIL-enabled CPython 3.12 Linux x86_64. Stock 3.11/3.13/3.14/3.15, native CPython JIT, PyPy, CinderX and Nuitka require independent workload execution and compatibility records. |
+| Public suites | Use pinned `pyperformance` and retain the existing CI benchmark suite. Track which tests lack support or their build dependencies. |
+| Frameworks and tooling | JSON Schema baseline. Django, Jinja, FastAPI, Pydantic, SQLAlchemy, Black, Pygments, Docutils and packaging application workloads remain to be measured here. |
+| Mathematics and algorithms | Diagnostic exact reductions. Richards, DeltaBlue, B-tree, allocation, interpreter dispatch, graph and dynamic programming workloads and the mathematical library matrix are pending. |
+| Data and serialization | Stdlib JSON negative control. CSV, XML, binary protocols and serialization libraries require comparable corpora and materialization checks. |
+| Ethereum and systems | Ape, Web3.py, ABI, RLP, signing, filesystem, subprocess and network orchestration need pinned representative applications. Treat external I/O as a negative control. |
+| B and C | Specialized and native rows require separate equivalent algorithms, pinned toolchains and inputs. A source citation in the provenance document is not a measurement. |
+
+For low-level comparisons, preserve fixed-width domains, exception parity, Python output identities where observable, and materialization costs. Maintain optimization workloads and held-out evaluation corpora as different inputs. Report failures and unsupported cases in the ledger.
