@@ -62,6 +62,16 @@ def native_heap_probe():
 def worker(mode, workload, cache, instrument):
     import importlib.util
 
+    cinderx_threshold = os.environ.get("EPONA_COMPETITIVE_CINDERX_THRESHOLD")
+    if cinderx_threshold is not None:
+        import cinderx
+        from cinderx import jit
+
+        cinderx.init()
+        jit.enable()
+        jit.compile_after_n_calls(int(cinderx_threshold))
+        assert cinderx.is_initialized() and jit.is_enabled()
+
     if mode == "stock":
         assert importlib.util.find_spec("epona") is None, "Stock requires an Epona-free environment"
         epona = runtime = None
@@ -150,6 +160,12 @@ def worker(mode, workload, cache, instrument):
         if mode in {"tier3", "cold_jit", "warm_jit", "cold_toolchain"} and workload == "range_sum":
             assert sample["target_code"]["hits"], sample
         runtime.uninstall()
+    if cinderx_threshold is not None:
+        sample["cinderx"] = {
+            "enabled": jit.is_enabled(),
+            "target_compiled": jit.is_jit_compiled(func),
+            "compile_after_n_calls": jit.get_compile_after_n_calls(),
+        }
     print(json.dumps(sample))
 
 

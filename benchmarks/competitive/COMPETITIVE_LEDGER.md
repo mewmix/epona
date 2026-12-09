@@ -105,3 +105,22 @@ The validated baseline's emitted Zig JIT entry for `return a // b, a % b` uses o
 A rejected experiment imported the existing static frontend check directly before loading the lifter. The median 24-call JSON decode block moved from 22.149 ms to 22.145 ms, with a paired 95% interval of 0.958–1.165×. The JSON Schema and integer-list controls also had intervals including unity. Unsupported code still incurred the relevant lifter imports. The patch and paired samples are retained. The runtime change was dropped.
 
 [Number-theory sweep](results/number-theory-sweep.json.gz) · [Initial wrapper](results/number-theory-initial-wrapper.json.gz) · [Error contracts](results/number-theory-contracts.json) · [Variable divisor disassembly](results/quotient_and_remainder.asm) · [Constant divisor disassembly](results/constant_divisor.asm) · [Rejected import experiment](results/cold-import-rejected.json.gz)
+
+## 4. Cross-engine transparent diagnostics
+
+Fifteen fresh randomized blocks used the same four workload functions and exact result digests. The complete data include stock CPython 3.11–3.15, CPython 3.14 and 3.15 with native JIT explicitly enabled, PyPy 8.0.1 (Python 3.11.17), CinderX 2026.11.23.0 on CPython 3.14, Nuitka 4.4.2 on CPython 3.12, and the compiler-free Epona wheel. Nuitka built the unchanged workload module with GCC. The CPython JIT rows verify enabled configuration. They do not report per-function native coverage.
+
+| Engine | Range sum | Affine range | Sequence sum | JSON decode |
+| --- | ---: | ---: | ---: | ---: |
+| Stock CPython 3.12 | 133.628 | 129.508 | 21.753 | 1.900 |
+| CPython 3.15 with native JIT | 137.555 | 96.235 | 13.097 | 1.886 |
+| PyPy | 5.239 | 3.847 | 1.451 | 0.679 |
+| CinderX | 118.150 | 104.359 | 23.351 | 2.210 |
+| Nuitka | 101.275 | 116.143 | 15.170 | 1.899 |
+| Epona compiler-free | 25.225 | 25.441 | 29.899 | 21.741 |
+
+Values are median milliseconds for 24 calls in one fresh process, with on-demand compilation included. In this process-level timing, PyPy beat Epona on all four diagnostics. Including process startup, Epona finished the two range workloads in 71.5–73.2 ms versus 102.1–106.0 ms for PyPy. Stock CPython was faster end-to-end for sequence and JSON decode.
+
+CinderX required CPython 3.14 for the available binary wheel. An initial package-only run had no CinderX activation and is retained as a configuration trial. The measured comparison initialized CinderX and set automatic compilation after four calls. Its target was compiled in 15/15 workers for both range cases and sequence sum and 13/15 for JSON decode. CPython native JIT, CinderX and Nuitka availability here covers these four diagnostic workloads only.
+
+[Active engine matrix](results/transparent-matrix.json.gz) · [Initial activation trial](results/transparent-matrix-inactive-cinderx.json.gz)
