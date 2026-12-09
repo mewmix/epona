@@ -1470,6 +1470,21 @@ static void unhook_all_functions(void) {
     g_hooked_used = 0;
 }
 
+static int epona_code_may_self_recurse(PyCodeObject *code) {
+    if (code->co_names == NULL || !PyTuple_Check(code->co_names) || code->co_name == NULL) {
+        return 0;
+    }
+    Py_ssize_t n = PyTuple_GET_SIZE(code->co_names);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *nm = PyTuple_GET_ITEM(code->co_names, i);
+        if (nm == code->co_name ||
+            (PyUnicode_Check(nm) && PyUnicode_Compare(nm, code->co_name) == 0)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *code) {
     if (func == NULL || code == NULL || func->vectorcall != g_default_func_vectorcall) {
         return 0;
@@ -1503,7 +1518,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
     } else {
         has_loop = epona_code_likely_has_loop(code);
     }
-    if (g_compiler_free && !has_loop && !epona_code_has_sum_name(code)) {
+    if (g_compiler_free && !has_loop && !epona_code_has_sum_name(code) && !epona_code_may_self_recurse(code)) {
         return 0;
     }
     hook_function(func);
@@ -1531,7 +1546,7 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
             int has_loop = 0;
             if (!is_excluded_module(func->func_module) &&
                 epona_code_static_screen(new_code, g_supported_opcode, &has_loop) &&
-                (!g_compiler_free || has_loop || epona_code_has_sum_name(new_code))) {
+                (!g_compiler_free || has_loop || epona_code_has_sum_name(new_code) || epona_code_may_self_recurse(new_code))) {
                 if (func->vectorcall == g_default_func_vectorcall) {
                     hook_function(func);
                 }
@@ -2735,7 +2750,7 @@ static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObje
     static char *kwlist[] = {
         "code", "capsule", "globals_dict", "builtins_dict",
         "arg_types", "watched_global_keys", "watch_builtins", "watched_types",
-        "elem_kinds", NULL
+        "elem_kinds", "closure_func", "dependencies", NULL
     };
     PyObject *code_obj = NULL;
     PyObject *capsule = NULL;
@@ -2746,12 +2761,15 @@ static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObje
     int watch_builtins = 0;
     PyObject *watched_types = Py_None;
     PyObject *elem_kinds_obj = Py_None;
+    PyObject *closure_func = Py_None;
+    PyObject *dependencies = Py_None;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "O!OOO|OOpOO", kwlist,
+            args, kwargs, "O!OOO|OOpOOOO", kwlist,
             &PyCode_Type, &code_obj, &capsule,
             &globals_dict, &builtins_dict,
-            &arg_types, &watched_global_keys, &watch_builtins, &watched_types, &elem_kinds_obj)) {
+            &arg_types, &watched_global_keys, &watch_builtins, &watched_types,
+            &elem_kinds_obj, &closure_func, &dependencies)) {
         return NULL;
     }
 
@@ -2782,25 +2800,86 @@ static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObje
         return NULL;
     }
 
+    DepCheck *dep_vec = NULL;
+    uint16_t dep_count = 0;
+    if (dependencies != Py_None) {
+        if (!PyTuple_Check(dependencies)) {
+            PyErr_SetString(PyExc_TypeError, "dependencies must be a tuple");
+            return NULL;
+        }
+        if (compile_dep_vec(dependencies, &dep_vec, &dep_count) < 0) {
+            return NULL;
+        }
+    }
+
     DictEpoch *ge = NULL;
     DictEpoch *be = NULL;
     uint8_t mask = register_guards(globals_dict, builtins_dict, watched_global_keys, watch_builtins, watched_types, &ge, &be);
     CodeMeta *meta = ensure_meta_for_write(code_obj);
-    if (!meta) return NULL;
+    if (!meta) {
+        if (dep_vec) {
+#if EPONA_HAS_WATCHERS
+            for (uint16_t i = 0; i < dep_count; i++) {
+                if (dep_vec[i].kind == DEP_DICT_EPOCH) dict_epoch_decref(dep_vec[i].u.d.epoch_ref);
+            }
+#endif
+            free(dep_vec);
+        }
+        return NULL;
+    }
     if (!meta->spec) {
         meta->spec = (SpecState *)calloc(1, sizeof(SpecState));
-        if (!meta->spec) return PyErr_NoMemory();
+        if (!meta->spec) {
+            if (dep_vec) {
+#if EPONA_HAS_WATCHERS
+                for (uint16_t i = 0; i < dep_count; i++) {
+                    if (dep_vec[i].kind == DEP_DICT_EPOCH) dict_epoch_decref(dep_vec[i].u.d.epoch_ref);
+                }
+#endif
+                free(dep_vec);
+            }
+            return PyErr_NoMemory();
+        }
     }
     SpecState *spec = meta->spec;
 
+    if (closure_func != Py_None && PyFunction_Check(closure_func)) {
+        PyObject *closure = PyFunction_GetClosure(closure_func);
+        if (closure && PyTuple_Check(closure)) {
+            Py_ssize_t nc = PyTuple_GET_SIZE(closure);
+            if (nc > 0 && nc <= MAX_CLOSURE_GUARDS) {
+                spec->expected_funcobj = closure_func;
+                spec->closure_guard_count = (uint8_t)nc;
+                for (Py_ssize_t i = 0; i < nc; i++) {
+                    PyObject *cell = PyTuple_GET_ITEM(closure, i);
+                    spec->expected_cell_vals[i] = PyCell_Check(cell) ? PyCell_GET(cell) : NULL;
+                }
+                mask |= GUARD_BIT_CLOSURE;
+            }
+        }
+    }
+
     int nargs = ((PyCodeObject *)code_obj)->co_argcount;
     PicEntry *ent = find_or_alloc_pic_slot(spec, nargs, arg_types, parsed_ek, check_ek);
-    if (!ent) return NULL;
+    if (!ent) {
+        if (dep_vec) {
+#if EPONA_HAS_WATCHERS
+            for (uint16_t i = 0; i < dep_count; i++) {
+                if (dep_vec[i].kind == DEP_DICT_EPOCH) dict_epoch_decref(dep_vec[i].u.d.epoch_ref);
+            }
+#endif
+            free(dep_vec);
+        }
+        return NULL;
+    }
     memset(ent, 0, sizeof(*ent));
     ent->native_fn = (ZigNativeFn)fn;
     ent->ctx_fn = ctx_fn;
     ent->ctx_ptr = ctx_ptr;
     ent->library = Py_NewRef(capsule);
+    ent->dependencies = (dependencies != Py_None && PyTuple_GET_SIZE(dependencies)) ? Py_NewRef(dependencies) : NULL;
+    ent->dep_vec = dep_vec;
+    ent->dep_count = dep_count;
     ent->nargs = (uint8_t)nargs;
     ent->check_elem_kinds = check_ek;
     memcpy(ent->elem_kinds, parsed_ek, 8);

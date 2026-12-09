@@ -233,7 +233,7 @@ def test_structural_precompiled_kernel_families_compiler_free():
     ref_dot_f = dot_f(floats, floats)
 
     with epona.install(
-        enable_tier1=False, enable_tier2=False, enable_zig_jit=False, hot_threshold=4, loop_threshold=2
+        enable_tier1=False, enable_tier2=False, enable_zig_jit=False, enable_ir_vm=False, hot_threshold=4, loop_threshold=2
     ) as rt:
         for _ in range(6):
             assert sum_builtin(ints) == sum(ints)

@@ -52,6 +52,8 @@ typedef struct {
     allocfunc bin_schema_alloc;
     PyTypeObject *lazy_record_type;
     allocfunc lazy_record_alloc;
+    PyTypeObject *modring_type;
+    allocfunc modring_alloc;
 } ModuleState;
 
 typedef struct {
@@ -430,6 +432,137 @@ extern PyObject *za_try_abi_encode(PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_abi_decode(
     PyObject *, PyObject *, PyObject *, int, int, PyObject *, PyObject *, PyObject *
 );
+
+typedef struct {
+    uint8_t op;
+    uint8_t dst;
+    uint8_t a;
+    uint8_t b;
+    int32_t imm;
+} ZaVmInst;
+
+typedef struct {
+    const ZaVmInst *code;
+    uint32_t code_len;
+    const uint64_t *consts;
+    uint32_t consts_len;
+    uint8_t param_kinds[8];
+    uint8_t param_slots[8];
+    uint8_t nparams;
+    uint8_t nslots;
+    uint8_t nregs;
+    uint8_t nfresh;
+    uint8_t fresh_kinds[16];
+    uint8_t ret_kind;
+    uint8_t ret_tuple_len;
+    uint8_t ret_tuple_kinds[8];
+    uint8_t stream_inputs;
+    uint8_t is_recursive;
+    uint8_t can_release_gil;
+    uint32_t entry_pc;
+} ZaVmProgram;
+
+typedef struct {
+    int64_t lit[8];
+    int8_t arg_idx[8];
+} ZaPolyPlan;
+
+typedef struct {
+    int64_t lit[8];
+    int8_t arg_idx[8];
+    uint8_t has_mod;
+    uint8_t return_b;
+} ZaRecurrencePlan;
+
+typedef struct {
+    uint64_t m[4];
+    uint64_t r2[4];
+    uint64_t one_mont[4];
+    uint64_t m0inv;
+    uint64_t m_u256_lo;
+    uint64_t m_u256_1;
+    uint64_t m_u256_2;
+    uint64_t m_u256_hi;
+} ZaModRingCtx;
+
+typedef struct {
+    PyObject_HEAD
+    PyObject *module_ref;
+    ZaModRingCtx ctx;
+} WideModRingObject;
+
+extern PyObject *za_vm_exec(const void *, PyObject *const *, Py_ssize_t, PyObject *, int *);
+extern PyObject *za_try_poly_range_sum(
+    PyObject *, PyObject *, PyObject *, PyObject *, PyObject *,
+    PyObject *, PyObject *, PyObject *, PyObject *
+);
+extern PyObject *za_try_poly_plan(PyObject *, const ZaPolyPlan *, PyObject *const *, Py_ssize_t);
+extern PyObject *za_try_linear_recurrence2(
+    PyObject *, PyObject *, PyObject *, PyObject *, PyObject *,
+    PyObject *, PyObject *, PyObject *, PyObject *, int
+);
+extern PyObject *za_try_recurrence2_plan(PyObject *, const ZaRecurrencePlan *, PyObject *const *, Py_ssize_t);
+extern int za_modring_init(PyObject *, PyObject *, ZaModRingCtx *);
+extern PyObject *za_try_wide_modpow(PyObject *, PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_wide_modinv(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_wide_gcd(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_wide_isqrt(PyObject *, PyObject *);
+extern PyObject *za_modring_chain_pow(PyObject *, const ZaModRingCtx *, PyObject *, PyObject *, int64_t);
+extern PyObject *za_modring_modpow_sum(PyObject *, const ZaModRingCtx *, PyObject *, PyObject *);
+extern PyObject *za_modring_modinv_batch(PyObject *, const ZaModRingCtx *, PyObject *);
+
+/* =========================================================================
+ * WideModRing Type (Native-Resident u256 Montgomery Modular Arithmetic)
+ * ========================================================================= */
+
+static void WideModRing_dealloc(PyObject *self_obj) {
+    WideModRingObject *self = (WideModRingObject *)self_obj;
+    Py_XDECREF(self->module_ref);
+    PyTypeObject *tp = Py_TYPE(self_obj);
+    freefunc free_fn = (freefunc)PyType_GetSlot(tp, Py_tp_free);
+    free_fn(self_obj);
+    Py_DECREF(tp);
+}
+
+static PyObject *WideModRing_chain_pow(PyObject *self_obj, PyObject *args) {
+    WideModRingObject *self = (WideModRingObject *)self_obj;
+    PyObject *seed = NULL, *exp = NULL;
+    long long steps = 0;
+    if (!PyArg_ParseTuple(args, "OOL", &seed, &exp, &steps)) return NULL;
+    return za_modring_chain_pow(self->module_ref, &self->ctx, seed, exp, (int64_t)steps);
+}
+
+static PyObject *WideModRing_modpow_sum(PyObject *self_obj, PyObject *args) {
+    WideModRingObject *self = (WideModRingObject *)self_obj;
+    PyObject *bases = NULL, *exp = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &bases, &exp)) return NULL;
+    return za_modring_modpow_sum(self->module_ref, &self->ctx, bases, exp);
+}
+
+static PyObject *WideModRing_modinv_batch(PyObject *self_obj, PyObject *arg) {
+    WideModRingObject *self = (WideModRingObject *)self_obj;
+    return za_modring_modinv_batch(self->module_ref, &self->ctx, arg);
+}
+
+static PyMethodDef WideModRing_methods[] = {
+    {"chain_pow", WideModRing_chain_pow, METH_VARARGS, "Native-resident repeated modular exponentiation chain."},
+    {"modpow_sum", WideModRing_modpow_sum, METH_VARARGS, "Native-resident sum of modular powers mod m."},
+    {"modinv_batch", WideModRing_modinv_batch, METH_O, "Native-resident Montgomery's trick batch modular inversion."},
+    {NULL, NULL, 0, NULL}
+};
+
+static PyType_Slot WideModRing_slots[] = {
+    {Py_tp_dealloc, WideModRing_dealloc},
+    {Py_tp_methods, WideModRing_methods},
+    {0, NULL}
+};
+
+static PyType_Spec WideModRing_spec = {
+    .name = "_epona_core.WideModRing",
+    .basicsize = sizeof(WideModRingObject),
+    .flags = Py_TPFLAGS_DEFAULT,
+    .slots = WideModRing_slots,
+};
 
 /* =========================================================================
  * VerifiedStr Type (str subtype carrying validation provenance)
@@ -1550,6 +1683,296 @@ static PyObject *py_make_affine_kernel(PyObject *m, PyObject *plan_obj) {
     return cap;
 }
 
+typedef struct {
+    ZaCtxKernel header;
+    ZaPolyPlan plan;
+} ZaPolyCapsule;
+
+static PyObject *abi_eval_poly_plan(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (!g_core_module_ref || ctx == NULL) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_poly_plan(g_core_module_ref, (const ZaPolyPlan *)ctx, args, nargs), guard_failed);
+}
+
+static int parse_plan_operand(PyObject *item, int8_t *out_idx, int64_t *out_lit) {
+    if (PyTuple_CheckExact(item)) {
+        if (PyTuple_Size(item) != 1) return 0;
+        PyObject *idx_obj = PyTuple_GetItem(item, 0);
+        if (!PyLong_CheckExact(idx_obj)) return 0;
+        long idx = PyLong_AsLong(idx_obj);
+        if ((idx == -1 && PyErr_Occurred()) || idx < 0 || idx > 7) {
+            if (PyErr_Occurred()) PyErr_Clear();
+            return 0;
+        }
+        *out_idx = (int8_t)idx;
+        *out_lit = 0;
+        return 1;
+    }
+    if (PyLong_CheckExact(item)) {
+        int ov = 0;
+        long long v = PyLong_AsLongLongAndOverflow(item, &ov);
+        if (ov != 0 || (v == -1 && PyErr_Occurred())) {
+            if (PyErr_Occurred()) PyErr_Clear();
+            return 0;
+        }
+        *out_idx = -1;
+        *out_lit = (int64_t)v;
+        return 1;
+    }
+    return 0;
+}
+
+static PyObject *py_make_poly_kernel(PyObject *m, PyObject *plan_obj) {
+    if (!PyTuple_CheckExact(plan_obj) || PyTuple_Size(plan_obj) != 8) {
+        PyErr_SetString(PyExc_ValueError, "poly plan must be an 8-tuple");
+        return NULL;
+    }
+    ZaPolyPlan plan;
+    memset(&plan, 0, sizeof(plan));
+    for (Py_ssize_t i = 0; i < 8; i++) {
+        if (!parse_plan_operand(PyTuple_GetItem(plan_obj, i), &plan.arg_idx[i], &plan.lit[i])) {
+            Py_RETURN_NONE;
+        }
+    }
+    ZaPolyCapsule *obj = (ZaPolyCapsule *)malloc(sizeof(ZaPolyCapsule));
+    if (!obj) return PyErr_NoMemory();
+    obj->plan = plan;
+    obj->header.fn = abi_eval_poly_plan;
+    obj->header.ctx = &obj->plan;
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) { free(obj); return NULL; }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) { Py_DECREF(m); Py_DECREF(cap); return NULL; }
+    return cap;
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaRecurrencePlan plan;
+} ZaRecurrenceCapsule;
+
+static PyObject *abi_eval_recurrence_plan(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (!g_core_module_ref || ctx == NULL) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_recurrence2_plan(g_core_module_ref, (const ZaRecurrencePlan *)ctx, args, nargs), guard_failed);
+}
+
+static PyObject *py_make_recurrence_kernel(PyObject *m, PyObject *args) {
+    PyObject *plan_obj = NULL;
+    int return_b = 0;
+    if (!PyArg_ParseTuple(args, "O|p", &plan_obj, &return_b)) return NULL;
+    if (!PyTuple_CheckExact(plan_obj)) {
+        PyErr_SetString(PyExc_TypeError, "recurrence plan must be a tuple");
+        return NULL;
+    }
+    Py_ssize_t cnt = PyTuple_Size(plan_obj);
+    if (cnt != 7 && cnt != 8) {
+        PyErr_SetString(PyExc_ValueError, "recurrence plan must have 7 or 8 elements");
+        return NULL;
+    }
+    ZaRecurrencePlan plan;
+    memset(&plan, 0, sizeof(plan));
+    for (int i = 0; i < 8; i++) plan.arg_idx[i] = -1;
+    plan.has_mod = (cnt == 8) ? 1 : 0;
+    plan.return_b = return_b ? 1 : 0;
+    for (Py_ssize_t i = 0; i < cnt; i++) {
+        if (!parse_plan_operand(PyTuple_GetItem(plan_obj, i), &plan.arg_idx[i], &plan.lit[i])) {
+            Py_RETURN_NONE;
+        }
+    }
+    ZaRecurrenceCapsule *obj = (ZaRecurrenceCapsule *)malloc(sizeof(ZaRecurrenceCapsule));
+    if (!obj) return PyErr_NoMemory();
+    obj->plan = plan;
+    obj->header.fn = abi_eval_recurrence_plan;
+    obj->header.ctx = &obj->plan;
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) { free(obj); return NULL; }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) { Py_DECREF(m); Py_DECREF(cap); return NULL; }
+    return cap;
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaVmProgram prog;
+    ZaVmInst *owned_code;
+    uint64_t *owned_consts;
+} ZaVmCapsule;
+
+static void release_vm_kernel_capsule(PyObject *cap) {
+    ZaVmCapsule *obj = (ZaVmCapsule *)PyCapsule_GetPointer(cap, "epona.ctx_native_fn");
+    if (obj) {
+        free(obj->owned_code);
+        free(obj->owned_consts);
+        free(obj);
+    }
+    PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
+    Py_XDECREF(ctx);
+}
+
+static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
+    PyObject *code_bytes = NULL;
+    PyObject *consts_bytes = NULL;
+    PyObject *param_kinds_b = NULL;
+    PyObject *param_slots_b = NULL;
+    PyObject *fresh_kinds_b = NULL;
+    PyObject *ret_tuple_kinds_b = NULL;
+    unsigned int nslots = 0, nregs = 0, ret_kind = 0, entry_pc = 0;
+    int stream_inputs = 0, is_recursive = 0, can_release_gil = 0;
+    if (!PyArg_ParseTuple(
+            args, "OOOOOOIIIIppp",
+            &code_bytes, &consts_bytes, &param_kinds_b, &param_slots_b,
+            &fresh_kinds_b, &ret_tuple_kinds_b,
+            &nslots, &nregs, &ret_kind, &entry_pc,
+            &stream_inputs, &is_recursive, &can_release_gil)) {
+        return NULL;
+    }
+    if (!PyBytes_CheckExact(code_bytes) || !PyBytes_CheckExact(consts_bytes) ||
+        !PyBytes_CheckExact(param_kinds_b) || !PyBytes_CheckExact(param_slots_b) ||
+        !PyBytes_CheckExact(fresh_kinds_b) || !PyBytes_CheckExact(ret_tuple_kinds_b)) {
+        PyErr_SetString(PyExc_TypeError, "VM program blobs must be exact bytes");
+        return NULL;
+    }
+    char *cptr = NULL, *kptr = NULL, *pkptr = NULL, *psptr = NULL, *fkptr = NULL, *rtptr = NULL;
+    Py_ssize_t clen = 0, klen = 0, pklen = 0, pslen = 0, fklen = 0, rtlen = 0;
+    if (PyBytes_AsStringAndSize(code_bytes, &cptr, &clen) < 0 ||
+        PyBytes_AsStringAndSize(consts_bytes, &kptr, &klen) < 0 ||
+        PyBytes_AsStringAndSize(param_kinds_b, &pkptr, &pklen) < 0 ||
+        PyBytes_AsStringAndSize(param_slots_b, &psptr, &pslen) < 0 ||
+        PyBytes_AsStringAndSize(fresh_kinds_b, &fkptr, &fklen) < 0 ||
+        PyBytes_AsStringAndSize(ret_tuple_kinds_b, &rtptr, &rtlen) < 0) {
+        return NULL;
+    }
+    if (clen <= 0 || (clen % (Py_ssize_t)sizeof(ZaVmInst)) != 0 ||
+        (klen % (Py_ssize_t)sizeof(uint64_t)) != 0 ||
+        pklen != pslen || pklen < 0 || pklen > 8 ||
+        fklen < 0 || fklen > 16 || rtlen < 0 || rtlen > 8 ||
+        nslots > 64 || nregs > 256) {
+        PyErr_SetString(PyExc_ValueError, "invalid VM program dimensions");
+        return NULL;
+    }
+    uint32_t inst_count = (uint32_t)(clen / (Py_ssize_t)sizeof(ZaVmInst));
+    uint32_t const_count = (uint32_t)(klen / (Py_ssize_t)sizeof(uint64_t));
+    if (entry_pc >= inst_count) {
+        PyErr_SetString(PyExc_ValueError, "VM entry_pc out of bounds");
+        return NULL;
+    }
+
+    ZaVmCapsule *obj = (ZaVmCapsule *)calloc(1, sizeof(ZaVmCapsule));
+    if (!obj) return PyErr_NoMemory();
+    obj->owned_code = (ZaVmInst *)malloc((size_t)clen);
+    obj->owned_consts = klen > 0 ? (uint64_t *)malloc((size_t)klen) : NULL;
+    if (!obj->owned_code || (klen > 0 && !obj->owned_consts)) {
+        free(obj->owned_code);
+        free(obj->owned_consts);
+        free(obj);
+        return PyErr_NoMemory();
+    }
+    memcpy(obj->owned_code, cptr, (size_t)clen);
+    if (klen > 0) memcpy(obj->owned_consts, kptr, (size_t)klen);
+
+    obj->prog.code = obj->owned_code;
+    obj->prog.code_len = inst_count;
+    obj->prog.consts = obj->owned_consts;
+    obj->prog.consts_len = const_count;
+    if (pklen > 0) {
+        memcpy(obj->prog.param_kinds, pkptr, (size_t)pklen);
+        memcpy(obj->prog.param_slots, psptr, (size_t)pslen);
+    }
+    obj->prog.nparams = (uint8_t)pklen;
+    obj->prog.nslots = (uint8_t)nslots;
+    obj->prog.nregs = (uint8_t)nregs;
+    obj->prog.nfresh = (uint8_t)fklen;
+    if (fklen > 0) memcpy(obj->prog.fresh_kinds, fkptr, (size_t)fklen);
+    obj->prog.ret_kind = (uint8_t)ret_kind;
+    obj->prog.ret_tuple_len = (uint8_t)rtlen;
+    if (rtlen > 0) memcpy(obj->prog.ret_tuple_kinds, rtptr, (size_t)rtlen);
+    obj->prog.stream_inputs = stream_inputs ? 1 : 0;
+    obj->prog.is_recursive = is_recursive ? 1 : 0;
+    obj->prog.can_release_gil = can_release_gil ? 1 : 0;
+    obj->prog.entry_pc = entry_pc;
+
+    obj->header.fn = za_vm_exec;
+    obj->header.ctx = &obj->prog;
+
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_vm_kernel_capsule);
+    if (!cap) {
+        free(obj->owned_code);
+        free(obj->owned_consts);
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
+static PyObject *py_try_poly_range_sum(PyObject *m, PyObject *args) {
+    PyObject *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7;
+    if (!PyArg_ParseTuple(args, "OOOOOOOO", &a0, &a1, &a2, &a3, &a4, &a5, &a6, &a7)) return NULL;
+    return za_try_poly_range_sum(m, a0, a1, a2, a3, a4, a5, a6, a7);
+}
+
+static PyObject *py_try_linear_recurrence2(PyObject *m, PyObject *args) {
+    PyObject *a0, *a1, *a2, *a3, *a4, *a5, *a6, *mod_o = Py_None;
+    int return_b = 0;
+    if (!PyArg_ParseTuple(args, "OOOOOOO|Op", &a0, &a1, &a2, &a3, &a4, &a5, &a6, &mod_o, &return_b)) return NULL;
+    return za_try_linear_recurrence2(m, a0, a1, a2, a3, a4, a5, a6, mod_o, return_b);
+}
+
+static PyObject *py_make_mod_ring(PyObject *m, PyObject *mod_obj) {
+    ZaModRingCtx ctx;
+    if (!za_modring_init(m, mod_obj, &ctx)) {
+        PyErr_SetString(PyExc_ValueError, "WideModRing requires an odd integer modulus in [3, 2^256 - 1]");
+        return NULL;
+    }
+    ModuleState *st = PyModule_GetState(m);
+    WideModRingObject *obj = (WideModRingObject *)st->modring_alloc(st->modring_type, 0);
+    if (!obj) return NULL;
+    Py_INCREF(m);
+    obj->module_ref = m;
+    obj->ctx = ctx;
+    return (PyObject *)obj;
+}
+
+static PyObject *py_wide_modpow(PyObject *m, PyObject *args) {
+    PyObject *b = NULL, *e = NULL, *mod = NULL;
+    if (!PyArg_ParseTuple(args, "OOO", &b, &e, &mod)) return NULL;
+    return za_try_wide_modpow(m, b, e, mod);
+}
+
+static PyObject *py_wide_modinv(PyObject *m, PyObject *args) {
+    PyObject *a = NULL, *mod = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &mod)) return NULL;
+    return za_try_wide_modinv(m, a, mod);
+}
+
+static PyObject *py_wide_gcd(PyObject *m, PyObject *args) {
+    PyObject *a = NULL, *b = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
+    return za_try_wide_gcd(m, a, b);
+}
+
+static PyObject *py_wide_isqrt(PyObject *m, PyObject *n) {
+    return za_try_wide_isqrt(m, n);
+}
+
 static void release_direct_kernel_capsule(PyObject *cap) {
     PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
     Py_XDECREF(ctx);
@@ -1658,6 +2081,16 @@ static PyMethodDef module_methods[] = {
     {"try_sum_i64_seq", py_try_sum_i64_seq, METH_VARARGS, "Guarded list/tuple i64 sum loop."},
     {"_try_affine_range_sum", py_try_affine_range_sum, METH_VARARGS, NULL},
     {"make_affine_kernel", py_make_affine_kernel, METH_O, "Create direct C-ABI context-bound affine/floor-sum kernel capsule."},
+    {"make_poly_kernel", py_make_poly_kernel, METH_O, "Create direct C-ABI context-bound Faulhaber degree-2/3 polynomial range-sum kernel capsule."},
+    {"make_recurrence_kernel", py_make_recurrence_kernel, METH_VARARGS, "Create direct C-ABI context-bound O(log n) 2-state linear recurrence kernel capsule."},
+    {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
+    {"try_poly_range_sum", py_try_poly_range_sum, METH_VARARGS, "Exact Faulhaber degree<=3 polynomial range sum in i256."},
+    {"try_linear_recurrence2", py_try_linear_recurrence2, METH_VARARGS, "Exact O(log n) 2-state linear recurrence fast doubling."},
+    {"make_mod_ring", py_make_mod_ring, METH_O, "Create native-resident u256 Montgomery modular arithmetic ring."},
+    {"wide_modpow", py_wide_modpow, METH_VARARGS, "Exact u256 Montgomery modular exponentiation."},
+    {"wide_modinv", py_wide_modinv, METH_VARARGS, "Exact u256 binary extended GCD modular inverse."},
+    {"wide_gcd", py_wide_gcd, METH_VARARGS, "Exact u256 binary Stein GCD."},
+    {"wide_isqrt", py_wide_isqrt, METH_O, "Exact u256 integer square root."},
     {"try_sum_f64_loop", py_try_sum_f64_loop, METH_VARARGS, "Guarded list/tuple left-to-right f64 sum loop."},
     {"try_dot_list", py_try_dot_list, METH_VARARGS, "Guarded list dot product."},
     {"try_dot_i64_loop", py_try_dot_i64_loop, METH_VARARGS, "Guarded list/tuple i64 dot loop."},
@@ -1703,11 +2136,13 @@ static int module_exec(PyObject *module) {
     st->schema_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &Schema_spec, NULL);
     st->bin_schema_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &BinarySchema_spec, NULL);
     st->lazy_record_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &LazyRecord_spec, NULL);
-    if (!st->schema_type || !st->bin_schema_type || !st->lazy_record_type) return -1;
+    st->modring_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &WideModRing_spec, NULL);
+    if (!st->schema_type || !st->bin_schema_type || !st->lazy_record_type || !st->modring_type) return -1;
 
     st->schema_alloc = (allocfunc)PyType_GetSlot(st->schema_type, Py_tp_alloc);
     st->bin_schema_alloc = (allocfunc)PyType_GetSlot(st->bin_schema_type, Py_tp_alloc);
     st->lazy_record_alloc = (allocfunc)PyType_GetSlot(st->lazy_record_type, Py_tp_alloc);
+    st->modring_alloc = (allocfunc)PyType_GetSlot(st->modring_type, Py_tp_alloc);
 
     if (PyModule_AddObjectRef(module, "GUARD_FALLBACK", st->guard_fallback) < 0) return -1;
     if (PyModule_AddObjectRef(module, "_RANGE_TYPE", (PyObject *)&PyRange_Type) < 0) return -1;
@@ -1715,6 +2150,7 @@ static int module_exec(PyObject *module) {
     if (PyModule_AddObjectRef(module, "Schema", (PyObject *)st->schema_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "BinarySchema", (PyObject *)st->bin_schema_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "LazyRecord", (PyObject *)st->lazy_record_type) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "WideModRing", (PyObject *)st->modring_type) < 0) return -1;
     return 0;
 }
 
@@ -1736,6 +2172,7 @@ static void module_free(void *module_ptr) {
         Py_CLEAR(st->schema_type);
         Py_CLEAR(st->bin_schema_type);
         Py_CLEAR(st->lazy_record_type);
+        Py_CLEAR(st->modring_type);
     }
     za_deinit_pools();
 }

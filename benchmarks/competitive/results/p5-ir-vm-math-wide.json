@@ -1,0 +1,203 @@
+{
+  "python": "3.12.16 (main, Nov 17 2026, 23:02:19) [GCC 13.3.0]",
+  "compiler_free_workloads": {
+    "leibniz_pi(200k)": {
+      "stock_ms": 33.8195,
+      "epona_cf_ms": 7.6908,
+      "speedup": 4.4,
+      "hits": 8,
+      "stock_samples_ms": [
+        34.5426,
+        33.6541,
+        33.8195,
+        33.6609,
+        33.6091,
+        34.5542,
+        34.3418
+      ],
+      "epona_samples_ms": [
+        7.7193,
+        7.7163,
+        7.6908,
+        7.6696,
+        7.7119,
+        7.6383,
+        7.6353
+      ]
+    },
+    "sieve_primes(100k)": {
+      "stock_ms": 12.7081,
+      "epona_cf_ms": 4.1283,
+      "speedup": 3.08,
+      "hits": 8,
+      "stock_samples_ms": [
+        12.8175,
+        12.7081,
+        12.6459,
+        12.9649,
+        15.9531,
+        11.9661,
+        12.2231
+      ],
+      "epona_samples_ms": [
+        4.2309,
+        4.0655,
+        4.221,
+        4.1493,
+        4.0587,
+        4.0882,
+        4.1283
+      ]
+    },
+    "fib_rec(28)": {
+      "stock_ms": 75.4222,
+      "epona_cf_ms": 38.3385,
+      "speedup": 1.97,
+      "hits": 12,
+      "stock_samples_ms": [
+        76.5992,
+        78.0206,
+        75.4222,
+        74.7292,
+        74.792,
+        75.0797,
+        81.5856
+      ],
+      "epona_samples_ms": [
+        36.0094,
+        36.6258,
+        39.6798,
+        44.5865,
+        38.8507,
+        36.696,
+        38.3385
+      ]
+    },
+    "bytes_fnv1a(64KiB)": {
+      "stock_ms": 12.2428,
+      "epona_cf_ms": 1.8661,
+      "speedup": 6.56,
+      "hits": 8,
+      "stock_samples_ms": [
+        12.1848,
+        12.6262,
+        12.8943,
+        12.2428,
+        12.1976,
+        12.2345,
+        12.6346
+      ],
+      "epona_samples_ms": [
+        1.9372,
+        1.8747,
+        1.8302,
+        1.8661,
+        1.8298,
+        1.8533,
+        1.8731
+      ]
+    },
+    "poly_cubic(200k)": {
+      "stock_ms": 95.7747,
+      "epona_cf_ms": 0.0007,
+      "speedup": 135850.63,
+      "hits": 8,
+      "stock_samples_ms": [
+        96.4149,
+        100.3067,
+        95.0832,
+        96.646,
+        95.7747,
+        95.5555,
+        95.5506
+      ],
+      "epona_samples_ms": [
+        0.0077,
+        0.001,
+        0.0008,
+        0.0007,
+        0.0007,
+        0.0006,
+        0.0007
+      ]
+    },
+    "fib_iter_mod(200k)": {
+      "stock_ms": 27.2959,
+      "epona_cf_ms": 0.0019,
+      "speedup": 14298.54,
+      "hits": 8,
+      "stock_samples_ms": [
+        28.2036,
+        27.2959,
+        27.4406,
+        27.9092,
+        27.229,
+        27.0764,
+        27.1889
+      ],
+      "epona_samples_ms": [
+        0.0045,
+        0.0022,
+        0.0018,
+        0.0019,
+        0.0019,
+        0.0019,
+        0.0018
+      ]
+    }
+  },
+  "wide_u256": {
+    "resident_chain_pow(200x,e=65537)": {
+      "stock_ms": 2.6688,
+      "zig_ms": 0.1369,
+      "speedup": 19.49
+    },
+    "resident_modpow_sum(256x,e=65537)": {
+      "stock_ms": 3.3186,
+      "zig_ms": 0.4365,
+      "speedup": 7.6
+    },
+    "resident_modinv_batch(256x,mont)": {
+      "stock_ms": 10.5441,
+      "zig_ms": 0.423,
+      "speedup": 24.93
+    },
+    "conv_wide_modpow(32x,256b_exp)": {
+      "stock_ms": 7.4205,
+      "zig_ms": 0.6803,
+      "speedup": 10.91
+    },
+    "conv_wide_modinv(64x,256b)": {
+      "stock_ms": 2.6009,
+      "zig_ms": 0.4915,
+      "speedup": 5.29
+    },
+    "conv_wide_gcd(128x,256b)": {
+      "stock_ms": 0.4727,
+      "zig_ms": 0.6292,
+      "speedup": 0.75
+    },
+    "conv_wide_isqrt(256x,256b)": {
+      "stock_ms": 0.3316,
+      "zig_ms": 1.6231,
+      "speedup": 0.2
+    }
+  },
+  "tier3_summary": {
+    "eval_calls": 66,
+    "native_hits": 52,
+    "guard_fails": 0,
+    "invalidations": 0,
+    "compile_triggers": 6,
+    "kernel_matches": 2,
+    "fast_kernel_matches": 0,
+    "vm_compiled": 4,
+    "zig_compiled": 0,
+    "rejected": 0,
+    "cache_hits": 0,
+    "cache_misses": 0,
+    "cache_hit_rate": 0.0,
+    "total_compile_ms": 54.13,
+    "native_coverage": 0.7879
+  }
+}

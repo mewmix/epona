@@ -4,4 +4,6 @@ comptime {
     _ = @import("kernels.zig");
     _ = @import("schema_engine.zig");
     _ = @import("eth_kernels.zig");
+    _ = @import("ir_vm.zig");
+    _ = @import("math_wide.zig");
 }

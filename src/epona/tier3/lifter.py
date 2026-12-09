@@ -725,6 +725,33 @@ def lift_code_to_ir(
                         r = ir.new_reg(TypeKind.I64)
                         blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(ord(val),)))
                         stack.append(_Reg(r, TypeKind.I64, is_char=True))
+                    elif tp is tuple and 0 < len(val) <= 8:
+                        items = []
+                        ok = True
+                        for el in val:
+                            etp = type(el)
+                            if etp is bool:
+                                er = ir.new_reg(TypeKind.BOOL)
+                                blk.insts.append(IRInst("const_bool", dst=er, ty=TypeKind.BOOL, args=(el,)))
+                                items.append(_Reg(er, TypeKind.BOOL))
+                            elif etp is int and -(1 << 63) <= el <= (1 << 63) - 1:
+                                er = ir.new_reg(TypeKind.I64)
+                                blk.insts.append(IRInst("const_i64", dst=er, ty=TypeKind.I64, args=(el,)))
+                                items.append(_Reg(er, TypeKind.I64))
+                            elif etp is float:
+                                er = ir.new_reg(TypeKind.F64)
+                                blk.insts.append(IRInst("const_f64", dst=er, ty=TypeKind.F64, args=(el,)))
+                                items.append(_Reg(er, TypeKind.F64))
+                            elif el is None:
+                                er = ir.new_reg(TypeKind.NONE)
+                                blk.insts.append(IRInst("const_none", dst=er, ty=TypeKind.NONE, args=()))
+                                items.append(_Reg(er, TypeKind.NONE))
+                            else:
+                                ok = False
+                                break
+                        if not ok:
+                            raise LiftError("unsupported constant tuple element")
+                        stack.append(_TupleVal(tuple(items)))
                     else:
                         raise LiftError(f"unsupported constant type {tp.__name__}")
                     continue
@@ -1587,4 +1614,72 @@ def lift_code_to_ir(
 
     if ir.return_type == TypeKind.UNKNOWN:
         raise LiftError("could not infer concrete return type")
+
+    # Verify definite initialization of every local slot along all reachable CFG paths
+    # (preserves exact Python UnboundLocalError semantics when e.g. a loop executes 0 times).
+    reachable: set[int] = set()
+    preds: dict[int, list[int]] = {}
+    stack_dfs = [ir.entry_block]
+    while stack_dfs:
+        bid = stack_dfs.pop()
+        if bid in reachable or bid not in ir.blocks:
+            continue
+        reachable.add(bid)
+        preds.setdefault(bid, [])
+        t = ir.blocks[bid].term
+        if t is not None:
+            for tgt in t.targets:
+                preds.setdefault(tgt, []).append(bid)
+                if tgt not in reachable:
+                    stack_dfs.append(tgt)
+
+    def _slot_defs(blk: IRBlock) -> set[int]:
+        out: set[int] = set()
+        for inst in blk.insts:
+            op = inst.op
+            if op in ("store_slot", "list_new", "list_repeat", "alias_list"):
+                out.add(int(inst.args[0]))
+            elif op == "range_init":
+                out.add(int(inst.args[0]))
+                out.add(int(inst.args[1]))
+                out.add(int(inst.args[2]))
+        return out
+
+    all_slots = set(ir.slots.keys())
+    entry_in = {p.slot_id for p in ir.params}
+    blk_defs = {bid: _slot_defs(ir.blocks[bid]) for bid in reachable}
+    in_def: dict[int, set[int]] = {bid: set(all_slots) for bid in reachable}
+    out_def: dict[int, set[int]] = {bid: set(all_slots) for bid in reachable}
+    in_def[ir.entry_block] = set(entry_in)
+    out_def[ir.entry_block] = entry_in | blk_defs[ir.entry_block]
+
+    changed = True
+    while changed:
+        changed = False
+        for bid in reachable:
+            if bid == ir.entry_block:
+                continue
+            rpreds = [p for p in preds.get(bid, ()) if p in reachable]
+            new_in = set.intersection(*(out_def[p] for p in rpreds)) if rpreds else set()
+            new_out = new_in | blk_defs[bid]
+            if new_in != in_def[bid] or new_out != out_def[bid]:
+                in_def[bid] = new_in
+                out_def[bid] = new_out
+                changed = True
+
+    for bid in reachable:
+        cur = set(in_def[bid])
+        for inst in ir.blocks[bid].insts:
+            op = inst.op
+            if op == "load_slot":
+                sid = int(inst.args[0])
+                if sid not in cur:
+                    raise LiftError(f"local slot {sid} may be read before assignment")
+            elif op in ("store_slot", "list_new", "list_repeat", "alias_list"):
+                cur.add(int(inst.args[0]))
+            elif op == "range_init":
+                cur.add(int(inst.args[0]))
+                cur.add(int(inst.args[1]))
+                cur.add(int(inst.args[2]))
+
     return ir

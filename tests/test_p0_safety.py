@@ -375,7 +375,7 @@ def test_p0_2_5_direct_attach_arg_limits_and_runtime_generations(tmp_path):
             s += i ^ 1
         return s
 
-    cfg_no_jit = AccelConfig(cache_dir=tmp_path, loop_threshold=1, enable_zig_jit=False)
+    cfg_no_jit = AccelConfig(cache_dir=tmp_path, loop_threshold=1, enable_zig_jit=False, enable_ir_vm=False)
     with epona.AcceleratorRuntime(cfg_no_jit):
         assert tri_gen(50) == 1225
         assert hook.code_stats(tri_gen.__code__)["hits"] == 0

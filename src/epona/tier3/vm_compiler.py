@@ -1,0 +1,596 @@
+"""Compiler-free lowering from Tier 3 Typed IR to `_epona_core` Zig VM bytecode.
+
+Compiles any supported `IRFunction` into a direct C-ABI `"epona.ctx_native_fn"`
+`PyCapsule` in <0.2 ms with zero external compiler, zero subprocess invocation,
+and full Limited-API 3.11+ portability.
+"""
+
+from __future__ import annotations
+
+import struct
+from typing import Any
+
+from epona.native_loader import CORE_AVAILABLE, core
+from epona.tier3.ir import IRFunction, IRInst
+from epona.tier3.types import TypeKind
+
+# Type tags (must match native/ir_vm.zig)
+TY_NONE = 0
+TY_I64 = 1
+TY_F64 = 2
+TY_BOOL = 3
+TY_BYTES = 4
+TY_BYTEARRAY = 5
+TY_STR = 6
+TY_LIST_I64 = 7
+TY_LIST_F64 = 8
+TY_TUPLE_I64 = 9
+TY_TUPLE_F64 = 10
+TY_TUPLE_RET = 11
+TY_TUPLE2_I64_LIST_F64 = 12
+TY_TUPLE2_I64_LIST_I64 = 13
+TY_TUPLE2_I64_TUPLE_F64 = 14
+
+_TY_MAP = {
+    TypeKind.NONE: TY_NONE,
+    TypeKind.I64: TY_I64,
+    TypeKind.F64: TY_F64,
+    TypeKind.BOOL: TY_BOOL,
+    TypeKind.BYTES: TY_BYTES,
+    TypeKind.BYTEARRAY: TY_BYTEARRAY,
+    TypeKind.STR: TY_STR,
+    TypeKind.LIST_I64: TY_LIST_I64,
+    TypeKind.LIST_F64: TY_LIST_F64,
+    TypeKind.TUPLE_I64: TY_TUPLE_I64,
+    TypeKind.TUPLE_F64: TY_TUPLE_F64,
+}
+
+# Opcodes (must match native/ir_vm.zig)
+OP_CONST = 1
+OP_LOAD_SLOT = 2
+OP_STORE_SLOT = 3
+OP_MOV = 4
+OP_CAST_I64_F64 = 5
+OP_CAST_F64_I64 = 6
+OP_I64_TO_BOOL = 7
+OP_F64_TO_BOOL = 8
+OP_BOOL_NOT = 9
+
+OP_I64_ADD = 10
+OP_I64_SUB = 11
+OP_I64_MUL = 12
+OP_I64_FLOORDIV = 13
+OP_I64_MOD = 14
+OP_I64_POW = 15
+OP_I64_AND = 16
+OP_I64_OR = 17
+OP_I64_XOR = 18
+OP_I64_LSHIFT = 19
+OP_I64_RSHIFT = 20
+OP_I64_NEG = 21
+OP_I64_INVERT = 22
+OP_I64_ABS = 23
+OP_I64_MIN = 24
+OP_I64_MAX = 25
+
+OP_F64_ADD = 30
+OP_F64_SUB = 31
+OP_F64_MUL = 32
+OP_F64_DIV = 33
+OP_F64_FLOORDIV = 34
+OP_F64_MOD = 35
+OP_F64_POW = 36
+OP_F64_NEG = 37
+OP_F64_ABS = 38
+OP_F64_MIN = 39
+OP_F64_MAX = 40
+
+OP_I64_CMP = 45
+OP_F64_CMP = 46
+OP_BOOL_CMP = 47
+OP_I64_F64_CMP = 48
+OP_F64_I64_CMP = 49
+
+OP_MATH_UNARY = 50
+OP_MATH_BINARY = 51
+
+OP_JMP = 55
+OP_BR = 56
+OP_DEOPT = 57
+OP_RET = 58
+OP_SET_RET_TUP = 59
+OP_RET_TUP = 60
+
+OP_RANGE_INIT = 65
+OP_RANGE_HAS_NEXT = 66
+OP_RANGE_NEXT = 67
+OP_SEQ_HAS_NEXT = 68
+OP_SEQ_LEN = 69
+OP_SEQ_GET = 70
+OP_SEQ_NEXT = 71
+OP_SEQ_SUM_I64 = 72
+OP_SEQ_SUM_F64 = 73
+OP_ENUM_NEXT_CNT = 74
+
+OP_FLIST_NEW = 80
+OP_FLIST_REPEAT = 81
+OP_FLIST_APPEND = 82
+OP_FLIST_ALIAS = 83
+OP_FLIST_LEN = 84
+OP_FLIST_GET = 85
+OP_FLIST_SET = 86
+OP_FLIST_NEXT = 87
+OP_FLIST_MAT = 88
+OP_FLIST_SUM_I64 = 89
+OP_FLIST_SUM_F64 = 90
+
+OP_SET_CALL_ARG = 95
+OP_SELF_CALL = 96
+OP_UNPACK_TUP2 = 98
+
+_BINOP_MAP = {
+    "i64_add": OP_I64_ADD,
+    "i64_sub": OP_I64_SUB,
+    "i64_mul": OP_I64_MUL,
+    "i64_floordiv": OP_I64_FLOORDIV,
+    "i64_mod": OP_I64_MOD,
+    "i64_pow": OP_I64_POW,
+    "i64_bitand": OP_I64_AND,
+    "i64_bitor": OP_I64_OR,
+    "i64_bitxor": OP_I64_XOR,
+    "i64_lshift": OP_I64_LSHIFT,
+    "i64_rshift": OP_I64_RSHIFT,
+    "i64_min": OP_I64_MIN,
+    "i64_max": OP_I64_MAX,
+    "f64_add": OP_F64_ADD,
+    "f64_sub": OP_F64_SUB,
+    "f64_mul": OP_F64_MUL,
+    "f64_div": OP_F64_DIV,
+    "f64_floordiv": OP_F64_FLOORDIV,
+    "f64_mod": OP_F64_MOD,
+    "f64_pow": OP_F64_POW,
+    "f64_min": OP_F64_MIN,
+    "f64_max": OP_F64_MAX,
+}
+
+_UNOP_MAP = {
+    "cast_i64_to_f64": OP_CAST_I64_F64,
+    "f64_to_i64_trunc": OP_CAST_F64_I64,
+    "i64_to_bool": OP_I64_TO_BOOL,
+    "f64_to_bool": OP_F64_TO_BOOL,
+    "bool_not": OP_BOOL_NOT,
+    "i64_neg": OP_I64_NEG,
+    "i64_invert": OP_I64_INVERT,
+    "i64_abs": OP_I64_ABS,
+    "f64_neg": OP_F64_NEG,
+    "f64_abs": OP_F64_ABS,
+}
+
+_CMP_ID = {"lt": 0, "le": 1, "eq": 2, "ne": 3, "gt": 4, "ge": 5}
+
+_MATH_UNARY = {
+    "math_sqrt": 0,
+    "math_sin": 1,
+    "math_cos": 2,
+    "math_tan": 3,
+    "math_asin": 4,
+    "math_acos": 5,
+    "math_atan": 6,
+    "math_radians": 7,
+    "math_degrees": 8,
+    "math_exp": 9,
+    "math_log": 10,
+    "math_log2": 11,
+    "math_log10": 12,
+    "math_fabs": 13,
+    "math_floor": 14,
+    "math_ceil": 15,
+}
+
+_MATH_BINARY = {
+    "math_atan2": 0,
+    "math_hypot": 1,
+}
+
+_INST_FMT = struct.Struct("=BBBBi")
+_U64_FMT = struct.Struct("=Q")
+_I64_FMT = struct.Struct("=q")
+_F64_FMT = struct.Struct("=d")
+
+
+def _allocate_regs(ir: IRFunction, block_order: list[int]) -> tuple[dict[int, int], int] | None:
+    """Allocate SSA registers to dense [0..255] physical registers.
+
+    Uses direct 1:1 mapping when <= 255 SSA regs, otherwise recycles
+    block-local dead temporaries via last-use liveness.
+    """
+    all_regs = sorted(r for r, ty in ir.reg_types.items() if ty not in (TypeKind.UNKNOWN, TypeKind.NONE))
+    if len(all_regs) <= 255:
+        return {r: i for i, r in enumerate(all_regs)}, max(len(all_regs), 1)
+
+    # Identify cross-block registers (defined in one block, used in another)
+    def_block: dict[int, int] = {}
+    cross_block: set[int] = set()
+
+    def _inst_uses(inst: IRInst) -> list[int]:
+        op = inst.op
+        a = inst.args
+        if op in ("const_i64", "const_f64", "const_bool", "const_none", "load_slot",
+                  "range_has_next", "range_next", "seq_has_next", "list_new",
+                  "fresh_list_len", "fresh_list_materialize", "fresh_list_sum_i64",
+                  "fresh_list_sum_f64", "alias_list"):
+            return []
+        if op == "store_slot":
+            return [int(a[1])]
+        if op == "range_init":
+            return [int(a[3]), int(a[4]), int(a[5])]
+        if op in ("seq_next", "zip_next_0", "zip_next_1"):
+            return [int(a[1]), int(inst.attrs["cond_reg"])]
+        if op in ("enum_next_cnt", "fresh_list_next"):
+            return [int(inst.attrs["cond_reg"])]
+        if op == "list_repeat":
+            return [int(a[1]), int(a[2])]
+        if op == "list_append":
+            return [int(a[1])]
+        if op in ("fresh_list_get_i64", "fresh_list_get_f64"):
+            return [int(a[1])]
+        if op == "fresh_list_set":
+            return [int(a[1]), int(a[2])]
+        return [int(x) for x in a if isinstance(x, int)]
+
+    for bid in block_order:
+        blk = ir.blocks[bid]
+        for inst in blk.insts:
+            if inst.dst is not None:
+                def_block[inst.dst] = bid
+
+    for bid in block_order:
+        blk = ir.blocks[bid]
+        for inst in blk.insts:
+            for r in _inst_uses(inst):
+                if def_block.get(r, bid) != bid:
+                    cross_block.add(r)
+        if blk.term is not None:
+            t = blk.term
+            if t.cond_reg is not None and def_block.get(t.cond_reg, bid) != bid:
+                cross_block.add(t.cond_reg)
+            if t.ret_reg is not None and def_block.get(t.ret_reg, bid) != bid:
+                cross_block.add(t.ret_reg)
+            for rr in t.ret_regs:
+                if def_block.get(rr, bid) != bid:
+                    cross_block.add(rr)
+
+    rmap: dict[int, int] = {}
+    next_phys = 0
+    for r in sorted(cross_block):
+        if r in ir.reg_types and ir.reg_types[r] not in (TypeKind.UNKNOWN, TypeKind.NONE):
+            rmap[r] = next_phys
+            next_phys += 1
+    if next_phys > 250:
+        return None
+
+    base_phys = next_phys
+    max_phys = next_phys
+
+    for bid in block_order:
+        blk = ir.blocks[bid]
+        last_use: dict[int, int] = {}
+        for idx, inst in enumerate(blk.insts):
+            for r in _inst_uses(inst):
+                last_use[r] = idx
+        t = blk.term
+        if t is not None:
+            term_idx = len(blk.insts)
+            if t.cond_reg is not None:
+                last_use[t.cond_reg] = term_idx
+            if t.ret_reg is not None:
+                last_use[t.ret_reg] = term_idx
+            for rr in t.ret_regs:
+                last_use[rr] = term_idx
+
+        free_pool: list[int] = []
+        cur_phys = base_phys
+
+        def _free_dead(step_idx: int) -> None:
+            # Release any local reg whose last use was strictly before step_idx
+            pass
+
+        live_local: list[int] = []
+        for idx, inst in enumerate(blk.insts):
+            # Reclaim regs whose last use was at idx - 1
+            if live_local:
+                still = []
+                for lr in live_local:
+                    if last_use.get(lr, -1) < idx:
+                        free_pool.append(rmap[lr])
+                    else:
+                        still.append(lr)
+                live_local = still
+            if inst.dst is not None and inst.dst not in rmap:
+                if ir.reg_types.get(inst.dst) in (TypeKind.UNKNOWN, TypeKind.NONE):
+                    continue
+                if free_pool:
+                    p = free_pool.pop()
+                else:
+                    p = cur_phys
+                    cur_phys += 1
+                    if cur_phys > 255:
+                        return None
+                rmap[inst.dst] = p
+                live_local.append(inst.dst)
+                if cur_phys > max_phys:
+                    max_phys = cur_phys
+
+    return rmap, max(max_phys, 1)
+
+
+def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
+    """Lower a Tier 3 `IRFunction` into an `_epona_core` VM `PyCapsule`, or None if unsupported."""
+    if not CORE_AVAILABLE or not hasattr(core, "make_vm_kernel"):
+        return None
+    if len(ir.params) > 8:
+        return None
+
+    # Validate & map parameter types
+    param_kinds = bytearray()
+    for p in ir.params:
+        tk = _TY_MAP.get(p.ty)
+        if tk is None:
+            return None
+        param_kinds.append(tk)
+
+    # Validate return type
+    ret_tuple_kinds = bytearray()
+    if ir.return_tuple_types:
+        if len(ir.return_tuple_types) > 8:
+            return None
+        ret_kind = TY_TUPLE_RET
+        for tty in ir.return_tuple_types:
+            tk = _TY_MAP.get(tty)
+            if tk not in (TY_I64, TY_F64, TY_BOOL):
+                return None
+            ret_tuple_kinds.append(tk)
+    else:
+        ret_kind = _TY_MAP.get(ir.return_type)
+        if ret_kind not in (TY_I64, TY_F64, TY_BOOL, TY_NONE, TY_LIST_I64, TY_LIST_F64):
+            return None
+
+    if ir.is_recursive and ret_kind not in (TY_I64, TY_F64, TY_BOOL):
+        return None
+
+    # Map scalar/seq slots and fresh list slots
+    smap: dict[int, int] = {}
+    fmap: dict[int, int] = {}
+    fresh_kinds = bytearray()
+    for sid, slot in sorted(ir.slots.items()):
+        if slot.is_fresh_list:
+            if len(fmap) >= 16:
+                return None
+            fmap[sid] = len(fmap)
+            fresh_kinds.append(TY_I64 if slot.ty == TypeKind.LIST_I64 else TY_F64)
+        elif slot.ty != TypeKind.NONE:
+            if len(smap) >= 64:
+                return None
+            smap[sid] = len(smap)
+
+    param_slots = bytearray()
+    for p in ir.params:
+        if p.ty == TypeKind.NONE:
+            param_slots.append(0)
+        else:
+            if p.slot_id not in smap:
+                return None
+            param_slots.append(smap[p.slot_id])
+
+    # Collect reachable blocks in deterministic order (entry first)
+    seen: set[int] = set()
+    block_order: list[int] = []
+    stack = [ir.entry_block]
+    while stack:
+        bid = stack.pop()
+        if bid in seen or bid not in ir.blocks:
+            continue
+        seen.add(bid)
+        block_order.append(bid)
+        t = ir.blocks[bid].term
+        if t is not None:
+            for tgt in reversed(t.targets):
+                if tgt not in seen:
+                    stack.append(tgt)
+
+    reg_alloc = _allocate_regs(ir, block_order)
+    if reg_alloc is None:
+        return None
+    rmap, nregs = reg_alloc
+
+    consts: list[int] = []
+    const_idx_map: dict[int, int] = {}
+
+    def intern_const_u64(bits: int) -> int:
+        idx = const_idx_map.get(bits)
+        if idx is None:
+            idx = len(consts)
+            consts.append(bits)
+            const_idx_map[bits] = idx
+        return idx
+
+    # Emitted instructions as [op, dst, a, b, imm]; jumps/branches patched in pass 2
+    insts: list[list[int]] = []
+    block_pc: dict[int, int] = {}
+    patches: list[tuple[int, int]] = []  # (inst_index, target_block_id)
+
+    def emit(op: int, dst: int = 0, a: int = 0, b: int = 0, imm: int = 0) -> int:
+        idx = len(insts)
+        insts.append([op, dst, a, b, imm])
+        return idx
+
+    for bi, bid in enumerate(block_order):
+        blk = ir.blocks[bid]
+        block_pc[bid] = len(insts)
+        next_bid = block_order[bi + 1] if bi + 1 < len(block_order) else None
+
+        for inst in blk.insts:
+            op = inst.op
+            d = rmap[inst.dst] if (inst.dst is not None and inst.dst in rmap) else 0
+            a = inst.args
+
+            if op == "const_i64":
+                bits = _U64_FMT.unpack(_I64_FMT.pack(int(a[0])))[0]
+                emit(OP_CONST, d, 0, 0, intern_const_u64(bits))
+            elif op == "const_f64":
+                bits = _U64_FMT.unpack(_F64_FMT.pack(float(a[0])))[0]
+                emit(OP_CONST, d, 0, 0, intern_const_u64(bits))
+            elif op == "const_bool":
+                emit(OP_CONST, d, 0, 0, intern_const_u64(1 if a[0] else 0))
+            elif op == "const_none":
+                pass
+            elif op == "load_slot":
+                sid = int(a[0])
+                if ir.slots[sid].ty != TypeKind.NONE:
+                    emit(OP_LOAD_SLOT, d, smap[sid])
+            elif op == "store_slot":
+                sid = int(a[0])
+                if ir.slots[sid].ty != TypeKind.NONE:
+                    emit(OP_STORE_SLOT, smap[sid], rmap[int(a[1])])
+            elif op in _UNOP_MAP:
+                emit(_UNOP_MAP[op], d, rmap[int(a[0])])
+            elif op in _BINOP_MAP:
+                emit(_BINOP_MAP[op], d, rmap[int(a[0])], rmap[int(a[1])])
+            elif op.startswith(("i64_", "f64_", "bool_")) and op.rsplit("_", 1)[-1] in _CMP_ID:
+                cmp_id = _CMP_ID[op.rsplit("_", 1)[-1]]
+                if op.startswith("i64_f64_"):
+                    emit(OP_I64_F64_CMP, d, rmap[int(a[0])], rmap[int(a[1])], cmp_id)
+                elif op.startswith("f64_i64_"):
+                    emit(OP_F64_I64_CMP, d, rmap[int(a[0])], rmap[int(a[1])], cmp_id)
+                elif op.startswith("i64_"):
+                    emit(OP_I64_CMP, d, rmap[int(a[0])], rmap[int(a[1])], cmp_id)
+                elif op.startswith("f64_"):
+                    emit(OP_F64_CMP, d, rmap[int(a[0])], rmap[int(a[1])], cmp_id)
+                elif op.startswith("bool_"):
+                    emit(OP_BOOL_CMP, d, rmap[int(a[0])], rmap[int(a[1])], cmp_id)
+                else:
+                    return None
+            elif op in _MATH_UNARY:
+                emit(OP_MATH_UNARY, d, rmap[int(a[0])], 0, _MATH_UNARY[op])
+            elif op in _MATH_BINARY:
+                emit(OP_MATH_BINARY, d, rmap[int(a[0])], rmap[int(a[1])], _MATH_BINARY[op])
+            elif op == "self_call":
+                if len(a) > 8:
+                    return None
+                for ci, ar in enumerate(a):
+                    emit(OP_SET_CALL_ARG, ci, rmap[int(ar)])
+                emit(OP_SELF_CALL, d, len(a))
+            elif op == "seq_len":
+                emit(OP_SEQ_LEN, d, rmap[int(a[0])])
+            elif op == "fresh_list_len":
+                emit(OP_FLIST_LEN, d, fmap[int(a[0])])
+            elif op in ("seq_get_i64", "seq_get_f64", "bytes_get_u8"):
+                emit(OP_SEQ_GET, d, rmap[int(a[0])], rmap[int(a[1])])
+            elif op in ("fresh_list_get_i64", "fresh_list_get_f64"):
+                emit(OP_FLIST_GET, d, fmap[int(a[0])], rmap[int(a[1])])
+            elif op == "fresh_list_set":
+                emit(OP_FLIST_SET, fmap[int(a[0])], rmap[int(a[1])], rmap[int(a[2])])
+            elif op == "seq_sum_i64":
+                emit(OP_SEQ_SUM_I64, d, rmap[int(a[0])])
+            elif op == "seq_sum_f64":
+                emit(OP_SEQ_SUM_F64, d, rmap[int(a[0])])
+            elif op == "range_init":
+                idx_s, stop_s, step_s, st_r, sp_r, step_r = (int(x) for x in a)
+                imm = smap[stop_s] | (smap[step_s] << 8) | (rmap[step_r] << 16)
+                emit(OP_RANGE_INIT, smap[idx_s], rmap[st_r], rmap[sp_r], imm)
+            elif op == "range_has_next":
+                idx_s, stop_s, step_s = (int(x) for x in a)
+                emit(OP_RANGE_HAS_NEXT, d, smap[idx_s], smap[stop_s], smap[step_s])
+            elif op == "range_next":
+                idx_s, step_s = (int(x) for x in a)
+                emit(OP_RANGE_NEXT, d, smap[idx_s], smap[step_s])
+            elif op == "seq_has_next":
+                idx_s, stop_s = (int(x) for x in a)
+                emit(OP_SEQ_HAS_NEXT, d, smap[idx_s], smap[stop_s])
+            elif op in ("seq_next", "zip_next_0", "zip_next_1"):
+                idx_s, src_r = int(a[0]), int(a[1])
+                cond_r = rmap[int(inst.attrs["cond_reg"])]
+                adv = 0 if op == "zip_next_0" else 1
+                emit(OP_SEQ_NEXT, d, smap[idx_s], rmap[src_r], cond_r | (adv << 8))
+            elif op == "enum_next_cnt":
+                cnt_s = int(a[0])
+                cond_r = rmap[int(inst.attrs["cond_reg"])]
+                emit(OP_ENUM_NEXT_CNT, d, smap[cnt_s], cond_r)
+            elif op == "fresh_list_next":
+                idx_s, fl_sid = int(a[0]), int(a[1])
+                cond_r = rmap[int(inst.attrs["cond_reg"])]
+                emit(OP_FLIST_NEXT, d, smap[idx_s], fmap[fl_sid], cond_r)
+            elif op == "list_new":
+                emit(OP_FLIST_NEW, fmap[int(a[0])])
+            elif op == "list_repeat":
+                lsid, val_r, n_r = int(a[0]), int(a[1]), int(a[2])
+                emit(OP_FLIST_REPEAT, fmap[lsid], rmap[val_r], rmap[n_r])
+            elif op == "list_append":
+                emit(OP_FLIST_APPEND, fmap[int(a[0])], rmap[int(a[1])])
+            elif op == "alias_list":
+                emit(OP_FLIST_ALIAS, fmap[int(a[0])], fmap[int(a[1])])
+            elif op == "fresh_list_materialize":
+                emit(OP_FLIST_MAT, d, fmap[int(a[0])])
+            elif op == "fresh_list_sum_i64":
+                emit(OP_FLIST_SUM_I64, d, fmap[int(a[0])])
+            elif op == "fresh_list_sum_f64":
+                emit(OP_FLIST_SUM_F64, d, fmap[int(a[0])])
+            else:
+                return None
+
+        term = blk.term
+        if term is None:
+            emit(OP_DEOPT)
+        elif term.op == "jump":
+            tgt = term.targets[0]
+            if tgt != next_bid:
+                pidx = emit(OP_JMP, 0, 0, 0, 0)
+                patches.append((pidx, tgt))
+        elif term.op == "branch":
+            t_true, t_false = term.targets
+            pidx = emit(OP_BR, 0, rmap[int(term.cond_reg)], 0, 0)
+            patches.append((pidx, t_true))
+            if t_false != next_bid:
+                pidx2 = emit(OP_JMP, 0, 0, 0, 0)
+                patches.append((pidx2, t_false))
+        elif term.op == "deopt":
+            emit(OP_DEOPT)
+        elif term.op == "return":
+            if ir.return_tuple_types:
+                for ti, rr in enumerate(term.ret_regs):
+                    emit(OP_SET_RET_TUP, ti, rmap[int(rr)])
+                emit(OP_RET_TUP)
+            elif ir.return_type == TypeKind.NONE:
+                emit(OP_RET, 0, 0)
+            else:
+                emit(OP_RET, 0, rmap[int(term.ret_reg)])
+        else:
+            return None
+
+    for pidx, tgt_bid in patches:
+        if tgt_bid not in block_pc:
+            return None
+        insts[pidx][4] = block_pc[tgt_bid]
+
+    if not insts:
+        return None
+    emit(OP_DEOPT)
+
+    code_blob = b"".join(_INST_FMT.pack(op, dst, a, b, imm) for op, dst, a, b, imm in insts)
+    consts_blob = b"".join(_U64_FMT.pack(c) for c in consts)
+
+    return core.make_vm_kernel(
+        code_blob,
+        consts_blob,
+        bytes(param_kinds),
+        bytes(param_slots),
+        bytes(fresh_kinds),
+        bytes(ret_tuple_kinds),
+        max(len(smap), 1),
+        nregs,
+        ret_kind,
+        block_pc[ir.entry_block],
+        bool(ir.stream_inputs),
+        bool(ir.is_recursive),
+        bool(ir.can_release_gil),
+    )

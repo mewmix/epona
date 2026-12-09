@@ -126,6 +126,7 @@ class Telemetry:
                 "compile_triggers": int(hs.get("compile_triggers", 0)),
                 "kernel_matches": self.tier3_kernel_matches + int(hs.get("fast_kernel_matches", 0)),
                 "fast_kernel_matches": int(hs.get("fast_kernel_matches", 0)),
+                "vm_compiled": sum(1 for r in self.tier3_compilations if r.tier == "tier3-vm"),
                 "zig_compiled": sum(1 for r in self.tier3_compilations if r.tier == "tier3-zig"),
                 "rejected": self.tier3_rejected,
                 "cache_hits": self.tier3_cache_hits,

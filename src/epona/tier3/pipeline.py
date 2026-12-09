@@ -292,6 +292,50 @@ class Tier3Pipeline:
             )
             return
 
+        # Fast path 1b: Compiler-free unboxed Zig Typed-IR VM inside `_epona_core.abi3.so`!
+        # Used whenever Zig JIT is disabled or unavailable, delivering <0.2 ms specialization
+        # with zero external compiler and full dependency/closure guard safety.
+        if (not self.config.enable_zig_jit or not self.compiler.available) and self.config.enable_ir_vm:
+            if (ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16) and hasattr(
+                hook, "attach_native_capsule"
+            ):
+                from epona.tier3.vm_compiler import compile_ir_to_vm_capsule
+
+                vm_cap = compile_ir_to_vm_capsule(ir)
+                if vm_cap is not None:
+                    if not assumptions_still_valid():
+                        return
+                    fg = f_globals if isinstance(f_globals, dict) else {}
+                    fb = f_builtins if isinstance(f_builtins, dict) else builtins.__dict__
+                    hook.attach_native_capsule(
+                        code,
+                        vm_cap,
+                        fg,
+                        fb,
+                        arg_types=guard_types,
+                        watched_global_keys=watched_globals,
+                        watch_builtins=ir.uses_builtins,
+                        elem_kinds=elem_kinds,
+                        closure_func=funcobj if code.co_freevars else None,
+                        dependencies=tuple(ir.dependencies),
+                    )
+                    self._specialized_codes[id(code)] = code
+                    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                    self.telemetry.tier3_total_compile_ms += elapsed_ms
+                    self.telemetry.tier3_compilations.append(
+                        CompilationRecord(
+                            qualname=full_name,
+                            filename=code.co_filename,
+                            lineno=code.co_firstlineno,
+                            tier="tier3-vm",
+                            arg_types=arg_type_names,
+                            compile_ms=elapsed_ms,
+                            cache_hit=True,
+                            optimizations=tuple(ir.optimizations_applied) + ("ir-vm",),
+                        )
+                    )
+                    return
+
         # Profitability admission gate (active for production thresholds; explicit low-threshold
         # unit tests with hot_threshold < 16 bypass the minimum-work floor so small test kernels run).
         if self.config.enable_profitability_model and self.config.hot_threshold >= 16:

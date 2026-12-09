@@ -340,6 +340,45 @@ All 7 unchanged Ethereum workloads run in `/tmp/epona-eth-venv` (104 pinned pack
 
 [Full Ethereum benchmark JSON](results/p4-ethereum-speedup.json) · [Ethereum benchmark script](eth_bench.py)
 
+## 12. Checkpoint 5 — Compiler-Free Threaded Zig Typed-IR VM, P1.3 Polynomial/Recurrence Reductions, and P1.2 Native-Resident `u256` Regions
 
+To deliver general compiler-free acceleration beyond fixed structural kernels while continuing the P1.2 and P1.3 mathematical frontier tracks, we added three portable (`Py_LIMITED_API 0x030B0000`) native subsystems inside `_epona_core.abi3.so`:
 
+1. **Compiler-Free Unboxed Zig Typed-IR Register VM (`native/ir_vm.zig`, `src/epona/tier3/vm_compiler.py`)**:
+   - Lowers any Tier 3 `IRFunction` into fixed 8-byte instructions + constant pool in **0.5–1.5 ms** (zero external compiler, zero subprocess) and attaches it via direct C-ABI `"epona.ctx_native_fn"` `PyCapsule` with full dependency and closure-cell invalidation guards (`py_attach_native_capsule` extended with `closure_func` and `dependencies`).
+   - Uses Zig 0.14 **labeled-switch direct-threaded dispatch** (`sw: switch (inst.op)`) and `comptime`-specialized register frames (`[32]u64`/`[16]u64` fast path vs `[256]u64`/`[64]u64`), with checked `i64` overflow/div-zero/bounds deopt, IEEE-754 `f64`, all `math.*` intrinsics, contiguous sequences, fresh local lists, and bounded self-recursion.
+   - Also added a forward must-be-initialized CFG dataflow verifier in `src/epona/tier3/lifter.py` to preserve exact Python `UnboundLocalError` semantics when loop variables are read after a potentially empty loop, plus constant-tuple `LOAD_CONST` unpacking (`a, b = 0, 1`).
+2. **P1.3 Exact Polynomial Range Sums & `O(log n)` Linear Recurrences (`native/math_wide.zig`, `src/epona/tier3/kernel_matcher.py`)**:
+   - **Faulhaber degree-2/3 polynomial range sums** (`core.make_poly_kernel`): reduces $\text{seed} + \sum_{x \in \text{range}} (c_3 x^3 + c_2 x^2 + c_1 x + c_0)$ to $O(1)$ exact overflow-checked `i256` arithmetic (with conservative CPython fallback beyond 256 bits).
+   - **2-state linear recurrence fast doubling** (`core.make_recurrence_kernel`): reduces `a, b = b, (p*a + q*b) [% m]` over `range(...)` to $O(\log n)$ $2\times 2$ matrix exponentiation in `i256` (unbounded, checked) or exact `u128` modular arithmetic (`m <= 2^61`).
+3. **P1.2 Native-Resident `u256` Montgomery Modular Arithmetic (`native/math_wide.zig`, `WideModRing`)**:
+   - Full 4-limb CIOS Montgomery multiplication (exact even for full 256-bit primes such as secp256k1 and BN254), binary extended GCD `modInvOddU256`, Stein binary `gcdU256`, and binary-seeded Newton `isqrtU256`, exposed both as conversion-inclusive scalar calls (`wide_modpow`, `wide_modinv`, `wide_gcd`, `wide_isqrt`) and as a native-resident `WideModRing` (`chain_pow`, `modpow_sum`, Montgomery's-trick `modinv_batch`).
 
+### Compiler-Free IR VM & P1.3 Math Reductions (7 rounds, CPython 3.12.16, `enable_zig_jit=False`)
+
+| Workload | Stock (ms) | Epona CF (ms) | Speedup | Tier | Compile time |
+| --- | ---: | ---: | ---: | --- | ---: |
+| `leibniz_pi(200k)` | 33.819 | **7.691** | **4.40×** | `tier3-vm` | 0.96 ms (warm) |
+| `sieve_primes(100k)` | 12.708 | **4.128** | **3.08×** | `tier3-vm` | 1.45 ms |
+| `fib_rec(28)` | 75.422 | **38.339** | **1.97×** | `tier3-vm` | 0.47 ms |
+| `bytes_fnv1a(64 KiB)` | 12.243 | **1.866** | **6.56×** | `tier3-vm` | 0.57 ms |
+| `poly_cubic(200k)` | 95.775 | **0.0007** | **135,851×** | `tier3-kernel` (`poly_range_sum`) | 0.74 ms |
+| `fib_iter_mod(200k)` | 27.296 | **0.0019** | **14,299×** | `tier3-kernel` (`linear_recurrence2`) | 0.62 ms |
+
+### P1.2 Resident vs Conversion-Inclusive `u256` Benchmark (secp256k1 prime, 7 rounds, CPython 3.12.16)
+
+| Operation | Mode | Stock CPython (ms) | Epona Zig (ms) | Speedup | Finding |
+| --- | --- | ---: | ---: | ---: | --- |
+| `chain_pow(200×, e=65537)` | Native-resident | 2.669 | **0.137** | **19.49×** | Eliminates 199 intermediate box/unbox round-trips |
+| `modpow_sum(256×, e=65537)` | Native-resident | 3.319 | **0.437** | **7.60×** | Precomputed Montgomery ring + native sum |
+| `modinv_batch(256×)` | Native-resident (Montgomery trick) | 10.544 | **0.423** | **24.93×** | Replaces 256 extended GCDs with 765 Mont muls + 1 inv |
+| `wide_modpow(32×, 256-bit exp)` | Conversion-inclusive | 7.421 | **0.680** | **10.91×** | CIOS Montgomery beats CPython 30-bit limbs even per-call |
+| `wide_modinv(64×, 256-bit)` | Conversion-inclusive | 2.601 | **0.491** | **5.29×** | Binary extended GCD beats CPython `pow(x, -1, p)` |
+| `wide_gcd(128×, 256-bit)` | Conversion-inclusive | 0.473 | 0.629 | **0.75×** | **Rejected for single-call hook**: Limited-API conversion (~1.5 µs) outweighs C `math.gcd` |
+| `wide_isqrt(256×, 256-bit)` | Conversion-inclusive | 0.332 | 1.623 | **0.20×** | **Rejected for single-call hook**: CPython `math.isqrt` accesses `ob_digit` directly |
+
+This empirical split directly validates P1.2: keeping 256-bit arithmetic native-resident (`WideModRing`) delivers **7.6×–24.9×** speedups, whereas single-call Limited-API wrapping loses to CPython's internal C `math.gcd`/`math.isqrt` due to `PyLong` limb conversion overhead.
+
+**Verification:** Full 3.12 `pytest` (99 passed, 1 skipped in `.venv`, including Hypothesis differential tests on `poly_range_sum` and `linear_recurrence2`), `/tmp/epona-eth-venv` `test_eth_kernels.py` (5/5 passed), and CPython 3.11, 3.13, 3.14, and 3.15 cross-version ABI3 + hook qualification (40 passed, 1 skipped on each version across `test_ir_vm_and_math.py`, `test_eval_hook.py`, `test_p0_safety.py`, `test_portability.py`, `test_eth_kernels.py`).
+
+[Full Checkpoint 5 JSON results](results/p5-ir-vm-math-wide.json) · [Checkpoint 5 benchmark script](p5_vm_math_bench.py)
