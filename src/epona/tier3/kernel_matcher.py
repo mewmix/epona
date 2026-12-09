@@ -82,6 +82,143 @@ def _is_seq_f64(ty: TypeKind) -> bool:
     return ty in (TypeKind.LIST_F64, TypeKind.TUPLE_F64)
 
 
+# An integer is a literal and a one-element tuple selects an argument.
+_Operand = int | tuple[int]
+
+
+def _range_operand(rmap: dict[int, IRInst], reg: int, params: dict[int, int]) -> _Operand | None:
+    value = _const_i64(rmap, reg)
+    if value is not None:
+        return value
+    slot = _loaded_slot(rmap, reg)
+    if slot in params:
+        return (params[slot],)
+    return None
+
+
+def _match_affine_term(
+    rmap: dict[int, IRInst], reg: int, index_slot: int, params: dict[int, int],
+) -> tuple[_Operand, _Operand, set[int]] | None:
+    """Prove the input register is scale * index + bias, recording the used definitions."""
+    if _loaded_slot(rmap, reg) == index_slot:
+        return 1, 0, {reg}
+    invariant = _range_operand(rmap, reg, params)
+    if invariant is not None:
+        return 0, invariant, {reg}
+    inst = rmap.get(reg)
+    if inst is None or inst.op not in ("i64_mul", "i64_add") or len(inst.args) != 2:
+        return None
+    lhs, rhs = inst.args
+    for value, constant in ((lhs, rhs), (rhs, lhs)):
+        scalar = _range_operand(rmap, constant, params)
+        if scalar is None:
+            continue
+        if inst.op == "i64_mul" and _loaded_slot(rmap, value) == index_slot:
+            return scalar, 0, {reg, value, constant}
+        if inst.op == "i64_add":
+            value_inst = rmap.get(value)
+            if _loaded_slot(rmap, value) == index_slot:
+                return 1, scalar, {reg, value, constant}
+            if value_inst is not None and value_inst.op == "i64_mul":
+                factor = _match_affine_term(rmap, value, index_slot, params)
+                if factor is not None:
+                    return factor[0], scalar, factor[2] | {reg, constant}
+    return None
+
+
+def _match_affine_range_sum(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | None:
+    """Recognize a complete, pure integer range reduction over invariant operands."""
+    if (
+        len(reachable) != 4
+        or ir.return_type != TypeKind.I64
+        or not ir.uses_builtins
+        or "range" not in ir.watched_globals
+        or ir.inlined_calls
+        or any(param.ty != TypeKind.I64 for param in ir.params)
+        or not hasattr(core, "_try_affine_range_sum")
+    ):
+        return None
+    params = {param.slot_id: index for index, param in enumerate(ir.params)}
+    entry = ir.blocks[ir.entry_block]
+    if entry.term is None or entry.term.op != "jump" or len(entry.term.targets) != 1:
+        return None
+    head = ir.blocks[entry.term.targets[0]]
+    if (head.term is None or head.term.op != "branch" or len(head.term.targets) != 2
+            or len(head.insts) != 2):
+        return None
+    body, end = (ir.blocks[target] for target in head.term.targets)
+    if {entry.id, head.id, body.id, end.id} != reachable:
+        return None
+    if (
+        end.term is None or end.term.op != "return" or len(end.insts) != 1
+        or end.insts[0].op != "load_slot" or end.term.ret_reg != end.insts[0].dst
+        or end.term.ret_ty != TypeKind.I64
+    ):
+        return None
+    acc_slot, = end.insts[0].args
+
+    if not entry.insts or entry.insts[-1].op != "range_init":
+        return None
+    idx_slot, stop_slot, step_slot, start_reg, stop_reg, step_reg = entry.insts[-1].args
+    has_next, next_value = head.insts
+    if (
+        has_next.op != "range_has_next" or has_next.args != (idx_slot, stop_slot, step_slot)
+        or head.term.cond_reg != has_next.dst
+        or next_value.op != "range_next" or next_value.args != (idx_slot, step_slot)
+    ):
+        return None
+
+    setup = _reg_map(entry)
+    initializers = [inst for inst in entry.insts[:-1] if inst.dst is None]
+    if len(initializers) != 1 or initializers[0].op != "store_slot":
+        return None
+    seed_slot, seed_reg = initializers[0].args
+    if seed_slot != acc_slot or set(setup) != {start_reg, stop_reg, step_reg, seed_reg}:
+        return None
+    start, stop, step, seed = (_range_operand(setup, reg, params)
+                               for reg in (start_reg, stop_reg, step_reg, seed_reg))
+    if None in (start, stop, step, seed):
+        return None
+
+    if body.term is None or body.term.op != "jump" or body.term.targets != (head.id,):
+        return None
+    if not 4 <= len(body.insts) <= 12:
+        return None
+    store_index, *expr, store_acc = body.insts
+    if store_index.op != "store_slot" or store_acc.op != "store_slot":
+        return None
+    index_slot, index_reg = store_index.args
+    update_slot, update_reg = store_acc.args
+    if (
+        index_reg != next_value.dst or update_slot != acc_slot
+        or index_slot == acc_slot or index_slot in params or acc_slot in params
+        or any(inst.dst is None for inst in expr)
+    ):
+        return None
+    rmap = _reg_map(body)
+    update = rmap.get(update_reg)
+    if update is None or update.op != "i64_add" or len(update.args) != 2:
+        return None
+    old_acc, term = update.args
+    if _loaded_slot(rmap, old_acc) != acc_slot:
+        old_acc, term = term, old_acc
+    if _loaded_slot(rmap, old_acc) != acc_slot:
+        return None
+    affine = _match_affine_term(rmap, term, index_slot, params)
+    if affine is None:
+        return None
+    scale, bias, used = affine
+    if set(rmap) != used | {old_acc, update_reg}:
+        return None
+
+    plan = (start, stop, step, scale, bias, seed)
+    if len(params) == 1 and plan == (0, (0,), 1, 1, 0, 0):
+        capsule = core.get_direct_kernel("range_sum_0")
+        if capsule is not None:
+            return "core.direct.range_sum_0", capsule
+    return "core.affine_range_sum", functools.partial(core._try_affine_range_sum, plan)
+
+
 def _match_builtin_sum_i64(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | None:
     """`return sum(xs)` over list[i64] or tuple[i64]."""
     if len(ir.params) != 1 or len(reachable) != 1:
@@ -806,6 +943,7 @@ def match_precompiled_kernel(ir: IRFunction) -> tuple[str, Any] | None:
     for matcher in (
         _match_builtin_sum_i64,
         _match_sum_loop,
+        _match_affine_range_sum,
         _match_dot_zip_loop,
         _match_filtered_i64_loop,
         _match_early_exit_enumerate,

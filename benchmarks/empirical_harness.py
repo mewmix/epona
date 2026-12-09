@@ -212,7 +212,7 @@ import sys
 def tri(n):
     s = 0
     for i in range(n):
-        s += i
+        s += i ^ 1
     return s
 
 cache_dir = Path(sys.argv[1])
@@ -233,7 +233,7 @@ from epona.tier3 import compiler, lifter
 def tri(n):
     s = 0
     for i in range(n):
-        s += i
+        s += i ^ 1
     return s
 
 def boom(*a, **kw):

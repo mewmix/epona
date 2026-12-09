@@ -143,7 +143,8 @@ def worker(mode, workload, cache, instrument):
         stats = runtime.stats()
         sample["runtime"] = stats
         if mode == "artifact_cache" and workload == "range_sum":
-            assert stats["tier3"]["cache_hits"] and sample["target_code"]["hits"], sample
+            assert sample["target_code"]["hits"], sample
+            assert stats["tier3"]["cache_hits"] or stats["tier3"]["kernel_matches"], sample
         if mode == "compiler_free" and workload == "sequence_sum":
             assert stats["tier3"]["kernel_matches"] and sample["target_code"]["hits"], sample
         if mode in {"tier3", "cold_jit", "warm_jit", "cold_toolchain"} and workload == "range_sum":

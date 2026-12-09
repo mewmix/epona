@@ -47,3 +47,4 @@ def _load_extensions() -> None:
 
 
 _load_extensions()
+BUILTIN_RANGE = getattr(core, "_RANGE_TYPE", None)

@@ -1,0 +1,22 @@
+Benchmarks with tag 'serialize':
+================================
+
+Benchmark hidden because not significant (1): json_loads
+
+Benchmarks with tag 'template':
+===============================
+
+Benchmark hidden because not significant (1): django_template
+
+All benchmarks:
+===============
+
++----------------+---------------------+-----------------------+-----------------------+
+| Benchmark      | pyperformance-stock | pyperformance-main    | pyperformance-affine  |
++================+=====================+=======================+=======================+
+| richards       | 35.9 ms             | 47.3 ms: 1.32x slower | 45.2 ms: 1.26x slower |
++----------------+---------------------+-----------------------+-----------------------+
+| Geometric mean | (ref)               | 1.07x slower          | 1.06x slower          |
++----------------+---------------------+-----------------------+-----------------------+
+
+Benchmark hidden because not significant (4): deltablue, django_template, json_loads, meteor_contest

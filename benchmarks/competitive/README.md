@@ -52,3 +52,20 @@ The timing table uses medians and a paired percentile bootstrap interval on the 
 | B and C | Specialized and native rows require separate equivalent algorithms, pinned toolchains and inputs. A source citation in the provenance document is not a measurement. |
 
 For low-level comparisons, preserve fixed-width domains, exception parity, Python output identities where observable, and materialization costs. Maintain optimization workloads and held-out evaluation corpora as different inputs. Report failures and unsupported cases in the ledger.
+
+## Reproduce the affine comparison
+
+Build a main JIT wheel and an affine checkpoint compiler-free wheel in separate environments as above. The manual exact Python formula uses no optional dependencies. The native Zig comparison uses scalar i128 results with u32 trip counts and excludes Python calling and boxing.
+
+```sh
+python benchmarks/competitive/affine_scale.py \
+    --stock-python "$STOCK_PYTHON" --baseline-python "$MAIN_JIT_PYTHON" \
+    --candidate-python "$CANDIDATE_WHEEL_PYTHON" \
+    --cpu 0 --samples 15 --output affine-scale.json
+
+"$MAIN_JIT_PYTHON" -m ziglang build-exe -O ReleaseFast -mcpu=baseline \
+    benchmarks/competitive/native_affine.zig -femit-bin="$BASE/native-affine"
+taskset -c 0 "$BASE/native-affine" 262144 2000000
+```
+
+For the public subset, `pyperformance==1.14.0` selects its own isolated worker environments. Use `-b deltablue,django_template,json_loads,meteor_contest,richards` and record unsupported cases and failures. For compiler-free Epona, unzip the wheel into an otherwise empty directory and set `PYTHONPATH` to `benchmarks/competitive/pyperformance_bootstrap` plus that extracted directory. Set `EPONA_COMPETITIVE_ACTIVE=1`. To collect per-worker hits, set `EPONA_COMPETITIVE_TELEMETRY` to an existing empty directory. Pass those names to `--inherit-environ` and use `--same-loops` with the stock pyperf file. The helper installs Epona in benchmark scripts without changing their workload sources. Worker dependency versions are archived with the results.

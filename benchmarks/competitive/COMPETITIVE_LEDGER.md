@@ -24,3 +24,42 @@ Measured main `0bb1b00ac258ea53153d286bd7f38cf4b9c4b6dc` on GIL-enabled CPython 
 - **Retained unsuccessful trial.** The first harness smoke run configured `enable_zig_jit=False` when reading the artifact cache. It produced zero hits with `[missing_compiler]` because the configuration disables manifest lookup. The measured configuration enables manifest reads while removing the Zig package and executable search path. The corrected worker asserts a manifest hit for the baseline range control.
 
 [Paired samples and telemetry](results/main-0bb1b00-cp312-linux-x86_64.json.gz) · [Legacy suite](results/main-0bb1b00-legacy.json) · [Counter probe](results/main-0bb1b00-hardware-counters.txt)
+
+## 1. Compiler-free affine range sums
+
+The prototype evaluates a pure exact affine range reduction in constant arithmetic operations for i64 inputs. The initial candidate used one generic native callable. The final wheel also uses a direct capsule for the zero-seeded sum of `range(n)`. The generic code and its scaling experiment are the same across both builds. [Proof and guards](../../docs/research/MATHEMATICAL_FRONTIER.md#compiler-free-affine-range-reduction)
+
+| 24 calls, 15 paired processes | Stock, ms | Compiler-free, ms | Paired speedup and 95% interval | Native hits per process |
+| --- | ---: | ---: | ---: | ---: |
+| Range sum, 200k terms | 132.525 | 24.927 | 5.24× [5.09, 5.41] | 23 |
+| Affine range, 100k descending terms | 126.370 | 24.571 | 5.12× [5.05, 5.19] | 23 |
+
+The first call is interpreted under the measurement threshold. The fresh-process wall times for the candidate compiler-free run are 71.587 ms and 67.828 ms respectively. The baseline ran in 202.226 ms and 196.553 ms compiler-free on the same host. Warm in-process batch medians dropped from 5.525 ms to 0.006 ms for the simple range and from 4.150 ms to 0.012 ms for the generic affine range. Both candidate lifecycles recorded zero Zig compiles. The cache-labelled candidate runs attached a precompiled kernel.
+
+| Warm trip count or case | A stock, ns/call | A old Zig JIT, ns/call | A Epona wheel, ns/call | B manual Python formula, ns/call |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 94 | 73 | 278 | 91 |
+| 1 | 122 | 74 | 201 | 153 |
+| 16 | 462 | 110 | 207 | 177 |
+| 256 | 10,540 | 528 | 207 | 189 |
+| 4,096 | 206,659 | 6,982 | 209 | 238 |
+| 65,536 | 3,812,950 | 111,367 | 209 | 262 |
+| 262,144 | 14,385,044 | 441,642 | 210 | 260 |
+| Negative stride | 1,875,540 | 57,384 | 212 | 268 |
+| Wide cancellation | 40,112 | 40,584 | 206 | 197 |
+| Wide positive or negative result | 8,901 | 9,220 | 374 | 285 |
+| 1,000-bit input and scale, fallback | 735,423 | 740,077 | 736,915 | 1,504 |
+
+The 1,000-bit case and the generic empty case recorded zero Epona native hits. All other candidate scaling cases asserted a hit for every timed call and checked exact stock result digests. The old JIT guard falls back on wide intermediates or bounds. Category C standalone Zig, compiled in ReleaseFast mode for the baseline CPU target, takes about 3.1 ns on nonempty native-scalar cases. The executable checksums agree with the same mathematical formula.
+
+**Verification.** The final CPython 3.12 suite passed all 82 tests. Focused tier/compiler tests were run on CPython 3.11–3.15 on Linux x86-64. The compiler-free smoke checked a native range hit, native list kernel hit and untouched nonlinear stock fallback. ASan/UBSan C extensions plus Zig ReleaseSafe passed all six affine tests after linking compiler-rt. The first ReleaseSafe build omitted compiler-rt, so the loader could not resolve `__zig_probe_stack`; it produced no native hits and was rejected. The unchanged legacy three-pair gate passed. This checkpoint qualifies the behavior on Linux x86-64 only.
+
+[Lifecycle](results/affine-lifecycle.json.gz) · [Paired scaling](results/affine-scale.json.gz) · [Zig ceiling](results/affine-native-zig.json) · [Regression gate](results/affine-regression-gate.txt)
+
+### Held-out public subset
+
+Pyperformance 1.14.0, CPython 3.12.14, CPU 1 and matching calibrated loops ran DeltaBlue, Django template, JSON loads, Meteor Contest and Richards. These `--fast` samples are exploratory. The isolated worker initially failed to reach PyPI for setuptools. Retrying with the environment's proxy variables inherited by the worker completed all five selected benchmarks.
+
+Richards ran in 35.9 ms stock, 47.3 ms on the compiler-free baseline wheel, and 45.2 ms on the candidate wheel. Pyperf flagged the other four stock comparisons as statistically indistinguishable in this run. Every Epona worker in this subset reported zero native hits and zero affine matches. The comparison measures unsupported-workload overhead. The full public suite, more interpreters and paired application repetitions are pending.
+
+[Pyperf comparison](results/pyperformance-comparison.txt) · [Stock samples](results/pyperformance-stock.json) · [Main wheel samples](results/pyperformance-main.json) · [Candidate wheel samples](results/pyperformance-affine.json) · [Worker telemetry](results/pyperformance-worker-telemetry.tar.gz) · [Worker dependencies](results/pyperformance-worker-versions.txt)

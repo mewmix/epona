@@ -21,6 +21,7 @@ import types
 from dataclasses import dataclass
 from typing import Any
 
+from epona.native_loader import BUILTIN_RANGE
 from epona.tier3.bytecode_frontend import (
     CALL_NULL_BEFORE_CALLABLE,
     END_FOR_POPS,
@@ -364,7 +365,7 @@ def lift_code_to_ir(
             raise LiftError(f"unsupported or unstable argument type at index {i}")
 
     f_globals = f_globals or {}
-    f_builtins = f_builtins or builtins.__dict__
+    f_builtins = builtins.__dict__ if f_builtins is None else f_builtins
 
     if not raw_insts:
         raise LiftError("empty bytecode")
@@ -753,7 +754,8 @@ def lift_code_to_ir(
                         ir.watched_globals.add(gname)
                         ir.uses_builtins = True
                         bval = f_builtins[gname]
-                        if bval is getattr(builtins, gname, None):
+                        expected = BUILTIN_RANGE if gname == "range" else getattr(builtins, gname, None)
+                        if bval is not None and bval is expected:
                             ir.lift_assumptions.append(("dict_absent", f_globals, gname, None))
                             ir.lift_assumptions.append(("dict_val", f_builtins, gname, bval))
                             loaded = _BuiltinRef(gname)

@@ -92,6 +92,69 @@ pub inline fn extractExactF64(obj: Object) ?f64 {
     return py.PyFloat_AsDouble(obj);
 }
 
+fn boxRangeSum(value: i256) Object {
+    if (value >= std.math.minInt(i64) and value <= std.math.maxInt(i64)) {
+        return py.PyLong_FromLongLong(@intCast(value));
+    }
+    // Base 16 is exempt from CPython's decimal conversion digit limit.
+    var buf: [66:0]u8 = undefined;
+    buf[buf.len] = 0;
+    var offset = buf.len;
+    var magnitude: u256 = @abs(value);
+    while (magnitude != 0) : (magnitude >>= 4) {
+        offset -= 1;
+        const digit: u4 = @truncate(magnitude);
+        buf[offset] = "0123456789abcdef"[digit];
+    }
+    if (value < 0) {
+        offset -= 1;
+        buf[offset] = '-';
+    }
+    return py.PyLong_FromString(@ptrCast(buf[offset.. :0].ptr), null, 16);
+}
+
+export fn za_try_range_sum_0(module: Object, stop_obj: Object) Object {
+    const stop: i128 = extractExactI64(stop_obj) orelse return za_return_fallback(module);
+    if (stop <= 0) return py.PyLong_FromLongLong(0);
+    return boxRangeSum(@divExact(stop * (stop - 1), 2));
+}
+
+export fn za_try_affine_range_sum(
+    module: Object,
+    start_obj: Object,
+    stop_obj: Object,
+    step_obj: Object,
+    scale_obj: Object,
+    bias_obj: Object,
+    seed_obj: Object,
+) Object {
+    const start: i128 = extractExactI64(start_obj) orelse return za_return_fallback(module);
+    const stop: i128 = extractExactI64(stop_obj) orelse return za_return_fallback(module);
+    const step: i128 = extractExactI64(step_obj) orelse return za_return_fallback(module);
+    // Replay zero steps for the exact exception. Empty loops must return the
+    // original accumulator object, including bytecode constants.
+    if (step == 0 or (step > 0 and start >= stop) or (step < 0 and start <= stop)) {
+        return za_return_fallback(module);
+    }
+    const scale: i256 = extractExactI64(scale_obj) orelse return za_return_fallback(module);
+    const bias: i256 = extractExactI64(bias_obj) orelse return za_return_fallback(module);
+    const seed: i256 = extractExactI64(seed_obj) orelse return za_return_fallback(module);
+
+    const distance: u64 = @intCast(@abs(stop - start));
+    const stride: u64 = @intCast(@abs(step));
+    const count = (distance - 1) / stride + 1;
+    const last = start + @as(i128, count - 1) * step;
+    const endpoints = start + last;
+    // When count is odd, last-start is even and therefore so is start+last.
+    const indices = if (count % 2 == 0)
+        @as(i128, count / 2) * endpoints
+    else
+        @as(i128, count) * @divExact(endpoints, 2);
+    // The absolute index sum is less than 2^127. Multiplying by an i64
+    // coefficient and adding the bias for every index fits comfortably in i256.
+    return boxRangeSum(seed + @as(i256, indices) * scale + @as(i256, count) * bias);
+}
+
 // ============================================================================
 // Tier 1 Kernel: SIMD Hex, ASCII, Byte Ops & Zero-Copy Buffer Ops
 // ============================================================================

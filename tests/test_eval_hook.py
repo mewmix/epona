@@ -362,7 +362,7 @@ def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
     def real_loop(n):
         s = 0
         for i in range(n):
-            s += i * 3
+            s += (i ^ 1) * 3
         return s
 
     cfg = AccelConfig(cache_dir=tmp_path / "cache", enable_tier1=False, enable_tier2=False, hot_threshold=16, loop_threshold=2)
@@ -370,7 +370,7 @@ def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
         for _ in range(30):
             assert tiny_add(5) == 6
         for _ in range(5):
-            assert real_loop(500) == sum(i * 3 for i in range(500))
+            assert real_loop(500) == sum((i ^ 1) * 3 for i in range(500))
         st = rt.stats()["tier3"]
         tiny_recs = [f for f in st["functions"] if f["qualname"].endswith("tiny_add")]
         loop_recs = [f for f in st["functions"] if f["qualname"].endswith("real_loop")]
@@ -382,7 +382,7 @@ def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
     def another_loop(n):
         s = 0
         for i in range(n):
-            s += i * 7 + 1
+            s += (i ^ 1) * 7 + 1
         return s
 
     cfg_zero = AccelConfig(
@@ -395,7 +395,7 @@ def test_profitability_model_skips_tiny_helpers_and_enforces_budget(tmp_path):
     )
     with epona.AcceleratorRuntime(cfg_zero) as rt2:
         for _ in range(5):
-            assert another_loop(100) == sum(i * 7 + 1 for i in range(100))
+            assert another_loop(100) == sum((i ^ 1) * 7 + 1 for i in range(100))
         recs = [f for f in rt2.stats()["tier3"]["functions"] if f["qualname"].endswith("another_loop")]
         assert recs and "[budget_exhausted]" in recs[0]["reason"]
 

@@ -23,3 +23,13 @@ The order below is provisional until application profiles quantify eligible exec
 5. Establish profile-backed time budgets before general polyhedral scheduling, AI-discovered sorting and exact matrix kernels, or equality saturation.
 
 See [competitive baseline and procedure](../../benchmarks/competitive/README.md) and [defeat analysis](PERFORMANCE_DEFEAT_ANALYSIS.md) for measurements and pending evidence.
+
+## Compiler-free affine range reduction
+
+A complete four-block typed CFG can reduce an integer accumulator over `range(start, stop, step)` when each update adds `scale*i+bias`. Start, stop, step, scale, bias and seed may be exact i64 arguments or literals. The matcher checks every instruction and the unique return value. It rejects other loop effects, exits, uses of the final iterator variable and unguarded dependencies.
+
+For a nonempty interval, let `n = 1 + (abs(stop-start)-1)//abs(step)` and `last = start+(n-1)*step`. Pairing the endpoints gives `sum(i)=n*(start+last)//2`. When `n` is even, halve it first. Otherwise `last-start` is even and `start+last` can be halved exactly. With signed 64-bit endpoints, `n < 2**64` and every term has magnitude at most `2**63`, so the index sum fits signed 128 bits. Scaling, bias accumulation and seed fit signed 256 bits. Results beyond i64 go through the CPython Stable ABI hexadecimal constructor, which preserves the exact Python result independently of decimal conversion settings.
+
+The compiler checks the canonical CPython `range` type and watches global and builtin bindings for invalidation. The cache manifest version advances so old artifacts and cached rejections cannot bypass the new eligibility checks. Zero steps, unsupported operand representations, and general empty ranges replay in CPython before observable effects. This preserves exact exceptions and the identity of the original accumulator on empty input. The direct zero-seeded unit-stride kernel can return the cached Python zero for an empty interval.
+
+The fixed-width native path uses a constant number of arithmetic operations in trip count, with bounded boxing work in the result width. Stock CPython and previously generated Zig code visit each term. Independent detection for unbounded Python inputs remains a research item. [Paired lifecycle and scaling results](../../benchmarks/competitive/COMPETITIVE_LEDGER.md)

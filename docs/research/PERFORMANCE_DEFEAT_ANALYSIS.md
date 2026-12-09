@@ -11,3 +11,13 @@ Measured medians compare identical Python code on validated main, CPython 3.12.1
 | 5 | Cold native specialization overhead on boxed sequences | Compiler-free sequence sum takes 30.132 ms versus 22.029 ms stock, then runs in 9.278 ms once attached. The initial kernel record reports about 3 ms for lift plus match, with a larger cold gap including lazy imports. Disentangle imports, boxing, refcount traffic and boundary costs before modifying the existing kernel. |
 
 Warm JSON is a negative control with no measured CPU gain. Native and specialized competitors require their own measured rows before further defeat categories can be attributed. Hardware events are unavailable on this host, so cache and branch behavior remain unquantified.
+
+## Affine range follow-up
+
+The warm generic kernel takes about 207–210 ns per call across trip counts from 16 to 262,144. A standalone native Zig formula takes approximately 3.1 ns on native scalars. The native function disassembly shows up to six exact-int guards and CPython integer unboxes, one word division on the range distance, widened multiplication, and final Python boxing. The native ceiling also avoids the PEP 523 transition, argument tuple and operand mapping. These boundaries explain the large ratio on already reducible workloads.
+
+The generic kernel loses on empty and singleton loops (278 ns and 201 ns versus 94 ns and 122 ns stock). Empty intervals replay to preserve the accumulator object. The direct unit-stride zero-seed plan uses the existing capsule dispatch to remove generic operand mapping and handle empty intervals natively. For 1,000-bit bounds and scale, stock enumeration and the guarded fallback both take about 0.74 ms per call; the equivalent hand-written formula takes about 1.5 µs. Extending native exact operands beyond i64 remains a possible application-driven pass.
+
+A separate import-time run of the stock-main JSON decode control attributed 17.6 ms cumulative to the lifter import, including 5.3 ms for dataclasses and 4.7 ms for inspect within it. It recorded zero native target calls. A cheap watch-aware rejection before loading the lifter is a falsifiable next hypothesis. [Import-time trace](../../benchmarks/competitive/results/main-0bb1b00-json-importtime.txt)
+
+Richards is the largest measured remaining gap on the public subset. The compiler-free wheels record zero native hits, about 164 rejections per worker, and a persistent 26–32% slowdown vs stock. Compare an installed frame hook with a disabled runtime and inspect CPython's inlined Python call path before attributing the remaining dispatch cost. [Pyperf comparison](../../benchmarks/competitive/results/pyperformance-comparison.txt)

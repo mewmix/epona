@@ -250,6 +250,9 @@ extern PyObject *za_try_buffer_dot_f64(PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_parallel_unhex_batch(PyObject *, PyObject *, int);
 extern PyObject *za_validate_ascii_str(PyObject *, PyObject *, int);
 extern PyObject *za_try_sum_i64_seq(PyObject *, PyObject *, int64_t);
+extern PyObject *za_try_range_sum_0(PyObject *, PyObject *);
+extern PyObject *za_try_affine_range_sum(PyObject *, PyObject *, PyObject *, PyObject *,
+                                        PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_sum_f64_loop(PyObject *, PyObject *, double);
 extern PyObject *za_try_dot_i64_loop(PyObject *, PyObject *, PyObject *, int64_t);
 extern PyObject *za_try_dot_f64_loop(PyObject *, PyObject *, PyObject *, double);
@@ -1133,6 +1136,34 @@ static PyObject *py_try_sum_i64_seq(PyObject *m, PyObject *args) {
     return za_try_sum_i64_seq(m, seq, (int64_t)init_v);
 }
 
+static PyObject *py_try_affine_range_sum(PyObject *m, PyObject *args) {
+    PyObject *plan = PyTuple_GetItem(args, 0);
+    if (plan == NULL) return NULL;
+    if (!PyTuple_CheckExact(plan) || PyTuple_Size(plan) != 6) {
+        PyErr_SetString(PyExc_TypeError, "expected six affine range operands");
+        return NULL;
+    }
+    PyObject *operands[6];
+    for (Py_ssize_t i = 0; i < 6; ++i) {
+        PyObject *operand = PyTuple_GetItem(plan, i);
+        if (PyTuple_CheckExact(operand)) {
+            PyObject *index = PyTuple_GetItem(operand, 0);
+            if (index == NULL) return NULL;
+            Py_ssize_t arg_count = PyTuple_Size(args) - 1;
+            Py_ssize_t offset = PyLong_AsSsize_t(index);
+            if (offset == -1 && PyErr_Occurred()) return NULL;
+            if (offset < 0 || offset >= arg_count) {
+                PyErr_SetString(PyExc_IndexError, "affine range argument index out of range");
+                return NULL;
+            }
+            operand = PyTuple_GetItem(args, offset + 1);
+        }
+        operands[i] = operand;
+    }
+    return za_try_affine_range_sum(m, operands[0], operands[1], operands[2],
+                                   operands[3], operands[4], operands[5]);
+}
+
 static PyObject *py_try_sum_f64_loop(PyObject *m, PyObject *args) {
     PyObject *seq = NULL; double init_v = 0.0;
     if (!PyArg_ParseTuple(args, "O|d", &seq, &init_v)) return NULL;
@@ -1210,6 +1241,12 @@ static PyObject *abi_sum_i64_seq_0(PyObject *const *args, Py_ssize_t nargs, PyOb
     return abi_finish(za_try_sum_i64_seq(g_core_module_ref, args[0], 0), guard_failed);
 }
 
+static PyObject *abi_range_sum_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_range_sum_0(g_core_module_ref, args[0]), guard_failed);
+}
+
 static PyObject *abi_sum_f64_loop_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
     (void)globals;
     if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
@@ -1280,6 +1317,7 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     (void)nlen;
     void *fn = NULL;
     if (strcmp(name, "sum_i64_seq_0") == 0) fn = (void *)abi_sum_i64_seq_0;
+    else if (strcmp(name, "range_sum_0") == 0) fn = (void *)abi_range_sum_0;
     else if (strcmp(name, "sum_f64_loop_0") == 0) fn = (void *)abi_sum_f64_loop_0;
     else if (strcmp(name, "dot_i64_loop_0") == 0) fn = (void *)abi_dot_i64_loop_0;
     else if (strcmp(name, "dot_f64_loop_0") == 0) fn = (void *)abi_dot_f64_loop_0;
@@ -1313,6 +1351,7 @@ static PyMethodDef module_methods[] = {
     {"try_byte_freq", za_try_byte_freq, METH_O, "256-bucket byte frequency histogram."},
     {"try_sum_list", za_try_sum_list, METH_O, "Guarded homogeneous list sum (i64 overflow-checked / exact f64)."},
     {"try_sum_i64_seq", py_try_sum_i64_seq, METH_VARARGS, "Guarded list/tuple i64 sum loop."},
+    {"_try_affine_range_sum", py_try_affine_range_sum, METH_VARARGS, NULL},
     {"try_sum_f64_loop", py_try_sum_f64_loop, METH_VARARGS, "Guarded list/tuple left-to-right f64 sum loop."},
     {"try_dot_list", py_try_dot_list, METH_VARARGS, "Guarded list dot product."},
     {"try_dot_i64_loop", py_try_dot_i64_loop, METH_VARARGS, "Guarded list/tuple i64 dot loop."},
@@ -1362,6 +1401,7 @@ static int module_exec(PyObject *module) {
     st->lazy_record_alloc = (allocfunc)PyType_GetSlot(st->lazy_record_type, Py_tp_alloc);
 
     if (PyModule_AddObjectRef(module, "GUARD_FALLBACK", st->guard_fallback) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "_RANGE_TYPE", (PyObject *)&PyRange_Type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "VerifiedStr", (PyObject *)st->verified_str_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "Schema", (PyObject *)st->schema_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "BinarySchema", (PyObject *)st->bin_schema_type) < 0) return -1;
