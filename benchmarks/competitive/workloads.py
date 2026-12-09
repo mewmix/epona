@@ -42,6 +42,10 @@ def decode_json(document):
 
 
 def setup(name):
+    if name.startswith("ethereum-"):
+        from ethereum_workloads import setup as setup_ethereum
+
+        return setup_ethereum(name)
     if name == "range_sum":
         return range_sum, (200_000,)
     if name == "range_affine":

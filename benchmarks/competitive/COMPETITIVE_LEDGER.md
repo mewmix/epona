@@ -152,3 +152,21 @@ All 97 default pyperformance 1.14.0 manifest entries completed under stock CPyth
 - The initial stock availability pass had an inactive Epona bootstrap and its extracted wheel on the import path. The clean stock rerun used an Epona-free search path. Both are retained. The 123 original Epona worker reports covered 67 distinct workload directories and recorded zero native hits in this debug run. The recovered websocket and Dulwich rows are availability results.
 
 [Clean stock run](results/pyperformance-full-stock-clean.json.gz) · [Epona run](results/pyperformance-full-epona.json.gz) · [Worker telemetry](results/pyperformance-full-worker-telemetry.tar.gz) · [Dulwich recovery](results/pyperformance-full-dulwich-epona.json) · [Websocket recovery](results/pyperformance-full-websocket-epona.json)
+
+## 7. Local Ethereum orchestration
+
+Fifteen randomized paired processes ran identical Ape 0.8.55 calldata, Web3.py 7.16.0 codec, eth-abi 5.2.0, RLP 5.0.0, eth-utils 5.3.1 checksum/Keccak, and eth-account 0.13.7 sign-and-recover workflows. The secp256k1 path used CoinCurve 21.0.0. All operations were local, all worker digests agreed, and fixtures checked a known checksum, Keccak digest, RLP encoding and secp256k1 generator address.
+
+| Workflow | Stock CPython, ms | Compiler-free Epona, ms |
+| --- | ---: | ---: |
+| Ape calldata | 1.215 | 2.125 |
+| Web3.py codec | 0.738 | 1.605 |
+| eth-abi | 0.719 | 1.514 |
+| RLP | 0.375 | 1.023 |
+| eth-utils checksum | 0.469 | 1.389 |
+| Keccak | 0.402 | 0.921 |
+| eth-account sign and recover | 6.242 | 8.533 |
+
+Values are median wall milliseconds for 24 calls and exclude import and setup. End-to-end medians also favored stock CPython. Epona recorded zero native hits in every worker. These are negative results for local orchestration, with existing cryptographic implementations intact. They give no basis for claims about production RPC latency.
+
+[Paired results and telemetry](results/ethereum-workflows.json.gz) · [Dependency lock](requirements-ethereum.txt)

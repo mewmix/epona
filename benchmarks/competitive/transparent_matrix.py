@@ -12,6 +12,7 @@ import tempfile
 import time
 
 from baseline import median_ratio
+from ethereum_workloads import ETHEREUM_WORKLOADS
 
 
 WORKLOADS = ("range_sum", "range_affine", "sequence_sum", "json_decode")
@@ -51,8 +52,9 @@ def run(args):
             engines[label] = path, mode, jit
     rng = random.Random(761322)
     os.sched_setaffinity(0, {args.cpu})
+    workloads = tuple(dict.fromkeys(args.workload or WORKLOADS))
     variants = {label: {} for label in engines}
-    samples = {case: {label: [] for label in engines} for case in WORKLOADS}
+    samples = {case: {label: [] for label in engines} for case in workloads}
     worker = str(Path(__file__).with_name("baseline.py").absolute())
     overrides = dict(args.worker_override)
     cinderx = dict(args.cinderx)
@@ -65,6 +67,7 @@ def run(args):
             for key in ("PYTHONPATH", "ZIG", "ZIG_LIB_DIR", "EPONA_CACHE_DIR"):
                 env.pop(key, None)
             env.pop("EPONA_COMPETITIVE_CINDERX_THRESHOLD", None)
+            env["APE_DATA_FOLDER"] = str(Path(tmp) / "ape" / label)
             if label in cinderx:
                 env["EPONA_COMPETITIVE_CINDERX_THRESHOLD"] = str(args.cinderx_threshold)
             if mode == "compiler_free":
@@ -76,7 +79,7 @@ def run(args):
             if jit and not probe["native_jit"]:
                 raise RuntimeError(f"{label} did not enable the CPython native JIT")
             variants[label] = dict(probe, epona=mode == "compiler_free", worker_override=label in overrides)
-        combinations = [(case, label) for case in WORKLOADS for label in engines]
+        combinations = [(case, label) for case in workloads for label in engines]
         for i in range(args.samples):
             rng.shuffle(combinations)
             for position, (case, label) in enumerate(combinations):
@@ -114,6 +117,7 @@ def main():
     parser.add_argument("--cinderx-threshold", type=int, default=4)
     parser.add_argument("--worker-override", action="append", default=[], type=engine,
                         help="label=/path/to/baseline.py next to the unchanged compiled workload module")
+    parser.add_argument("--workload", action="append", choices=(*WORKLOADS, *ETHEREUM_WORKLOADS))
     parser.add_argument("--cpu", type=int, default=min(os.sched_getaffinity(0)))
     parser.add_argument("--samples", type=int, default=15)
     parser.add_argument("--output", required=True, type=Path)

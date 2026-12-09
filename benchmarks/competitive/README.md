@@ -43,13 +43,13 @@ The timing table uses medians and a paired percentile bootstrap interval on the 
 
 | Area | Initial coverage and pending comparison |
 | --- | --- |
-| A runtime matrix | GIL-enabled CPython 3.12 Linux x86_64. Stock 3.11/3.13/3.14/3.15, native CPython JIT, PyPy, CinderX and Nuitka require independent workload execution and compatibility records. |
-| Public suites | Use pinned `pyperformance` and retain the existing CI benchmark suite. Track which tests lack support or their build dependencies. |
-| Frameworks and tooling | JSON Schema baseline. Django, Jinja, FastAPI, Pydantic, SQLAlchemy, Black, Pygments, Docutils and packaging application workloads remain to be measured here. |
-| Mathematics and algorithms | Diagnostic exact reductions. Richards, DeltaBlue, B-tree, allocation, interpreter dispatch, graph and dynamic programming workloads and the mathematical library matrix are pending. |
-| Data and serialization | Stdlib JSON negative control. CSV, XML, binary protocols and serialization libraries require comparable corpora and materialization checks. |
-| Ethereum and systems | Ape, Web3.py, ABI, RLP, signing, filesystem, subprocess and network orchestration need pinned representative applications. Treat external I/O as a negative control. |
-| B and C | Specialized and native rows require separate equivalent algorithms, pinned toolchains and inputs. A source citation in the provenance document is not a measurement. |
+| A runtime matrix | Four unmodified diagnostics on Linux x86-64 across CPython 3.11–3.15, CPython native JIT, PyPy, CinderX, Nuitka, and the compiler-free Epona wheel. Broader engine and platform qualification remains pending. |
+| Public suites | Full pyperformance 1.14.0 availability on CPython 3.12 and Epona, and repeated timings for five public workloads. The existing CI benchmark suite and gates remain in place. |
+| Frameworks and tooling | Measured JSON Schema and Django template timings, plus pyperformance availability that includes SQLAlchemy. A dedicated framework and tooling comparison remains pending. |
+| Mathematics and algorithms | Exact reduction scaling, Richards and DeltaBlue timing, and the integer library sweep. Graph, allocation, B-tree, dynamic programming and broader mathematical application matrices remain pending. |
+| Data and serialization | Stdlib JSON negative control and equivalent specialized JSON decoder throughput. Complete CSV, XML and binary protocol competitor comparisons remain pending. |
+| Ethereum and systems | Local Ethereum library orchestration and public I/O availability checks. Filesystem, subprocess, production RPC and hardware orchestration comparisons remain pending. |
+| B and C | Specialized Python formulas, GMP/FLINT-backed Python libraries and JSON libraries, plus standalone Zig and ACL numeric ceilings. Other specialized and native engines are documented research targets. |
 
 For low-level comparisons, preserve fixed-width domains, exception parity, Python output identities where observable, and materialization costs. Maintain optimization workloads and held-out evaluation corpora as different inputs. Report failures and unsupported cases in the ledger.
 
@@ -93,3 +93,7 @@ For the Nuitka row, install `Nuitka==4.4.2` in a separate CPython 3.12 environme
 Install `requirements-serialization.txt` in a separate environment and run `python benchmarks/competitive/serialization.py --samples 15 --cpu 0 --output serialization.json`. The result includes contract probes independent of the common-domain timings.
 
 The optional verifier uses `z3-solver==5.5.0.0`. Run `python benchmarks/competitive/verify_arithmetic.py` in a research environment. Epona's wheel and normal tests do not import Z3.
+
+## Local Ethereum workloads
+
+Build two CPython 3.12 environments with `requirements-ethereum.txt`. Install the Epona wheel in the candidate environment and leave the stock environment Epona-free. Run `transparent_matrix.py` with the stock reference, the compiler-free Epona environment, and repeated `--workload ethereum-ape-calldata`, `ethereum-web3-codec`, `ethereum-eth-abi`, `ethereum-rlp`, `ethereum-checksum`, `ethereum-keccak`, or `ethereum-sign-recover` selections. The runner assigns a temporary Ape data directory. The fixtures use no RPC provider or external account.
