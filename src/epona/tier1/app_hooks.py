@@ -22,7 +22,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
     if not CORE_AVAILABLE or not hasattr(core, "make_html_escaper"):
         return
 
-    saved: list[tuple[Any, str, Any]] = []
+    saved: list[tuple[Any, str, Any, Any]] = []
     hits = registry._telemetry.tier1_hits
     fallbacks = registry._telemetry.tier1_fallbacks
     providers = registry._telemetry.tier1_stat_providers
@@ -37,7 +37,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             setattr(replacement, "__epona_original__", orig)
         except AttributeError:
             pass
-        saved.append((owner, attr, orig))
+        saved.append((owner, attr, orig, replacement))
         setattr(owner, attr, replacement)
         return orig
 
@@ -176,6 +176,12 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             return None
         return G_cls, DG_cls
 
+    def _nx_native_dispatch_allowed() -> bool:
+        nx = sys.modules.get("networkx")
+        priorities = getattr(getattr(nx, "config", None), "backend_priority", None)
+        # A configured backend must retain NetworkX's own dispatch semantics.
+        return not getattr(priorities, "algos", priorities)
+
     def _hook_nx_betweenness(mod: Any) -> None:
         orig_bc = getattr(mod, "betweenness_centrality", None)
         if orig_bc is None or getattr(orig_bc, "__epona_app_patched__", False):
@@ -190,8 +196,18 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             weight: Any = None,
             endpoints: bool = False,
             seed: Any = None,
+            *,
+            backend: Any = None,
+            **backend_kwargs: Any,
         ) -> Any:
-            if weight is None:
+            if backend is not None or backend_kwargs:
+                fallbacks["networkx.betweenness_centrality"] += 1
+                return orig_bc(G, k=k, normalized=normalized, weight=weight, endpoints=endpoints,
+                               seed=seed, backend=backend, **backend_kwargs)
+            if (weight is None and type(normalized) is bool and type(endpoints) is bool
+                    and (k is None or (type(k) is int and k > 0))
+                    and (seed is None or type(seed) is int)
+                    and _nx_native_dispatch_allowed()):
                 nt = _get_nx_types()
                 if nt is not None:
                     G_cls, DG_cls = nt
@@ -201,13 +217,13 @@ def register_app_hooks(registry: KernelRegistry) -> None:
                         n = len(adj)
                         if k is None or k == n:
                             sources = None
-                        elif type(k) is int and 0 <= k <= n:
+                        elif type(k) is int and 0 < k < n and type(seed) is int:
                             rng = create_py_random_state(seed)
                             sources = rng.sample(list(adj.keys()), k)
                         else:
                             sources = sentinel
                         if sources is not sentinel:
-                            res = try_nx_bc(adj, sources, gt is DG_cls, bool(normalized), bool(endpoints))
+                            res = try_nx_bc(adj, sources, gt is DG_cls, normalized, endpoints)
                             if res is not sentinel:
                                 hits["networkx.betweenness_centrality"] += 1
                                 return res
@@ -224,9 +240,13 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             return
 
         @functools.wraps(orig_tri)
-        def _triangles_fast(G: Any, nodes: Any = None) -> Any:
+        def _triangles_fast(G: Any, nodes: Any = None, *, backend: Any = None,
+                            **backend_kwargs: Any) -> Any:
+            if backend is not None or backend_kwargs:
+                fallbacks["networkx.triangles"] += 1
+                return orig_tri(G, nodes=nodes, backend=backend, **backend_kwargs)
             nt = _get_nx_types()
-            if nt is not None and type(G) is nt[0]:
+            if _nx_native_dispatch_allowed() and nt is not None and type(G) is nt[0]:
                 res = try_nx_tri(G._adj, nodes)
                 if res is not sentinel:
                     hits["networkx.triangles"] += 1
@@ -249,8 +269,15 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             source: Any,
             cutoff: Any = None,
             weight: Any = "weight",
+            *,
+            backend: Any = None,
+            **backend_kwargs: Any,
         ) -> Any:
-            if type(weight) is str:
+            if backend is not None or backend_kwargs:
+                fallbacks["networkx.single_source_dijkstra_path_length"] += 1
+                return orig_dijk(G, source, cutoff=cutoff, weight=weight,
+                                 backend=backend, **backend_kwargs)
+            if type(weight) is str and _nx_native_dispatch_allowed():
                 nt = _get_nx_types()
                 if nt is not None:
                     gt = type(G)
@@ -280,13 +307,14 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             if tmod is None:
                 continue
             for attr, wrapper in nx_wrappers.items():
-                if hasattr(tmod, attr) and getattr(tmod, attr) is not wrapper:
+                if getattr(tmod, attr, None) is getattr(wrapper, "__wrapped__", None):
                     _patch(tmod, attr, wrapper)
 
     def _uninstall_app_hooks() -> None:
-        for owner, attr, orig in reversed(saved):
+        for owner, attr, orig, replacement in reversed(saved):
             try:
-                setattr(owner, attr, orig)
+                if getattr(owner, attr, None) is replacement:
+                    setattr(owner, attr, orig)
             except (AttributeError, TypeError):
                 pass
         saved.clear()
