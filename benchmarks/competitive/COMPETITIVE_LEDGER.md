@@ -467,3 +467,7 @@ All workloads run unmodified from the installed `pyperformance` suite with exact
 
 
 
+
+## 16. Transparent JSON feasibility
+
+The experiment branched from `e533920` and retained an isolated CPython encoder probe and the complete comparison evidence. Direct ASCII emission improved warm stock throughput by 1.42× on Twitter encode and 1.55× on repeated records, with 1.11× and 1.08× warm speedups in Requests preparation and Django serialization. The original pyperformance JSON workloads were effectively flat against stock, and natural decode and encode workloads remained behind orjson and msgspec. The investigation stopped at feasibility. The production Epona code and package configuration are identical to the frontier checkpoint. [Decision, correctness and raw benchmarks](../../docs/research/TRANSPARENT_JSON_FEASIBILITY.md)
