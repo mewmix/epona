@@ -18,7 +18,8 @@ from workloads import CONTROLS, EVOLUTION_CASES, VM_CASES, setup
 
 
 PREPARED = ('prepare-control', 'prepare-once')
-EPONA_ENGINES = ('frontier', 'separate', 'candidate', 'strength', 'newton', 'integrated_newton', *PREPARED)
+EPONA_ENGINES = ('frontier', 'separate', 'candidate', 'strength', 'newton', 'integrated_newton',
+                 'integrated_prepared', *PREPARED)
 
 
 def call(fn, inputs):
@@ -86,7 +87,8 @@ def worker(engine, case):
             prepared = PreparedDispatch(namespace['eval_times_u'], targets, engine == 'prepare-once')
             namespace['eval_times_u'] = prepared
         rt = epona.install(enable_zig_jit=False, enable_tier1=False, enable_tier2=False,
-                           enable_ir_vm=True, enable_scalar_evolution=engine == 'integrated_newton',
+                           enable_ir_vm=True, enable_scalar_evolution=engine in ('integrated_newton', 'integrated_prepared'),
+                           enable_prepared_sequences=engine == 'integrated_prepared',
                            loop_threshold=2, hot_threshold=4)
     elif engine == 'zig' and case == 'spectral_norm' and 'EPONA_SPECTRAL_REFERENCE' in os.environ:
         fn = native_spectral_reference()
@@ -98,6 +100,8 @@ def worker(engine, case):
     warmups = [call(fn, args if small is None else small)[1] for _ in range(4)]
     hits_before = rt.stats()['tier3']['native_hits'] if rt else 0
     batches_before, rows_before, unboxed_before = (prepared.batches, prepared.rows, prepared.unboxed) if prepared else (0, 0, 0)
+    if engine == 'integrated_prepared':
+        batches_before, rows_before = epona.core.prepared_counts()
     cpu = time.process_time_ns()
     wall = time.perf_counter_ns()
     result = None
@@ -109,6 +113,10 @@ def worker(engine, case):
     metadata = rt.stats()['tier3'] if rt else {}
     assert not metadata.get('zig_compiled', 0)
     digest, numeric = signature(result)
+    batches, rows, unboxed = (prepared.batches, prepared.rows, prepared.unboxed) if prepared else (0, 0, 0)
+    if engine == 'integrated_prepared':
+        batches, rows = epona.core.prepared_counts()
+        unboxed, unboxed_before = rows, rows_before
     hits = {target.__qualname__: (epona.hook.code_stats(target.__code__) or {}).get('hits', 0)
             for target in targets} if rt else {}
     return dict(first_wall_ns=first_wall, first_cpu_ns=first_cpu, warmups_ns=warmups,
@@ -117,9 +125,9 @@ def worker(engine, case):
                 vm_compiled=metadata.get('vm_compiled', 0),
                 compile_ms=metadata.get('total_compile_ms', 0),
                 native_coverage=metadata.get('native_coverage', 0),
-                prepared_batches=prepared.batches - batches_before if prepared else 0,
-                prepared_rows=prepared.rows - rows_before if prepared else 0,
-                prepared_unboxed=prepared.unboxed - unboxed_before if prepared else 0,
+                prepared_batches=batches - batches_before,
+                prepared_rows=rows - rows_before,
+                prepared_unboxed=unboxed - unboxed_before,
                 functions=[f for f in metadata.get('functions', ()) if f['tier'] != 'rejected'],
                 target_hits=hits, result_sha256=digest, numeric_result=numeric)
 

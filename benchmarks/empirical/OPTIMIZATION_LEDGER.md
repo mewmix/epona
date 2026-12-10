@@ -398,3 +398,7 @@ The experimental `enable_decimal_json` flag shares Zig's binary64 primitives bet
 ## Experimental scalar evolution integration
 
 `enable_scalar_evolution` enables Newton and affine lowering in the ordinary Tier 3 optimizer with its own manifest namespace. Spectral norm was 1.46× over flag-off Epona, and the warm recurrence and cubic results tracked the research path. First-use compilation adds cold import cost, so the default remains off. [Integrated scalar evolution](../../docs/research/GENERALIZED_SCALAR_EVOLUTION.md#runtime-integration)
+
+## Transparent prepared sequence integration
+
+The CPython 3.12 experimental `enable_prepared_sequences` flag automatically recognizes a checked repeated-call comprehension and attaches a guarded Tier 3 specialization. Unmodified spectral norm gained 1.56× versus generalized scalar evolution alone and tracked the explicit prepared research adapter. The four warm calls each sample recorded 160 native prepared invocations and 20,800 row evaluations total. [Transparent integration](../../docs/research/VM_PREPARED_SEQUENCE.md#transparent-integration)

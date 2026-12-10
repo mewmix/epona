@@ -58,6 +58,8 @@ typedef struct {
     allocfunc html_escaper_alloc;
     uint64_t decimal_reads;
     uint64_t decimal_writes;
+    uint64_t prepared_batches;
+    uint64_t prepared_rows;
 } ModuleState;
 
 #include "json_decimal.h"
@@ -2028,6 +2030,40 @@ static const char *validate_vm_program(
     return NULL;
 }
 
+extern PyObject *za_vm_prepared_map(const ZaVmProgram *, PyObject *, int);
+
+static PyObject *py_vm_prepared_map(PyObject *m, PyObject *args) {
+    PyObject *capsule, *sequence;
+    int reuse;
+    if (!PyArg_ParseTuple(args, "OOp", &capsule, &sequence, &reuse))
+        return NULL;
+    if (!PyCapsule_IsValid(capsule, "epona.ctx_native_fn") ||
+        PyCapsule_GetDestructor(capsule) != release_vm_kernel_capsule) {
+        PyErr_SetString(PyExc_TypeError, "expected an Epona VM capsule");
+        return NULL;
+    }
+    const ZaVmCapsule *vm = PyCapsule_GetPointer(capsule, "epona.ctx_native_fn");
+    if (!vm)
+        return NULL;
+    PyObject *result = za_vm_prepared_map(&vm->prog, sequence, reuse);
+    if (result) {
+        ModuleState *state = PyModule_GetState(m);
+        state->prepared_batches++;
+        state->prepared_rows += (uint64_t)PyList_Size(result);
+    }
+    if (!result && !PyErr_Occurred()) {
+        ModuleState *state = PyModule_GetState(m);
+        return Py_NewRef(state->guard_fallback);
+    }
+    return result;
+}
+
+static PyObject *py_prepared_counts(PyObject *m, PyObject *unused) {
+    ModuleState *state = PyModule_GetState(m);
+    return Py_BuildValue("(KK)", (unsigned long long)state->prepared_batches,
+                         (unsigned long long)state->prepared_rows);
+}
+
 static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     PyObject *code_bytes = NULL;
     PyObject *consts_bytes = NULL;
@@ -3057,6 +3093,8 @@ static PyMethodDef module_methods[] = {
     {"json_parse_decimal", py_json_parse_decimal, METH_O, NULL},
     {"try_json_decimal_dump", py_try_json_decimal_dump, METH_VARARGS, NULL},
     {"decimal_counts", py_decimal_counts, METH_NOARGS, NULL},
+    {"vm_prepared_map", py_vm_prepared_map, METH_VARARGS, NULL},
+    {"prepared_counts", py_prepared_counts, METH_NOARGS, NULL},
     {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
     {"make_html_escape_capsule", py_make_html_escape_capsule, METH_VARARGS, "Create direct C-ABI SIMD HTML escape kernel capsule."},
     {"make_html_escaper", py_make_html_escaper, METH_VARARGS, "Create zero-Python-frame C HtmlEscaper callable."},

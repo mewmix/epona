@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import os
+import sys
 import time
 import types
 
@@ -94,6 +95,11 @@ class Tier3Pipeline:
             return
 
         from epona.tier3.types import TypeKind, observe_value_type
+
+        if (self.config.enable_prepared_sequences and self.config.enable_ir_vm
+                and len(sample_args) == 2 and type(sample_args[0]) is types.FunctionType
+                and self._attach_prepared(code, sample_args, f_globals, f_builtins, full_name)):
+            return
 
         observed = tuple(observe_value_type(a) for a in sample_args)
         arg_type_names = tuple(t.value for t in observed)
@@ -442,6 +448,31 @@ class Tier3Pipeline:
             )
             hook.reject_signature(code, sample_args)
 
+    def _attach_prepared(self, code, sample_args, namespace, builtin_namespace, full_name):
+        from epona.tier3.prepared import try_prepare
+
+        started = time.perf_counter()
+        plan = try_prepare(code, sample_args, namespace, builtin_namespace,
+                           scalar_evolution=self.config.enable_scalar_evolution)
+        if plan is None:
+            return False
+        run, ir, kind = plan
+        sequence = kind.tup2_seq_type
+        hook.attach_callable(
+            code, run, namespace, builtin_namespace,
+            arg_types=(types.FunctionType, sequence.py_guard_type),
+            elem_kinds=(0, sequence.elem_guard_code),
+        )
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-vm", arg_types=("function", sequence.value), compile_ms=elapsed,
+            cache_hit=True, optimizations=tuple(ir.optimizations_applied) + ("vm:prepared-sequence",),
+        ))
+        return True
+
     def install(self) -> bool:
         if self._installed or not HOOK_AVAILABLE:
             return False
@@ -457,6 +488,8 @@ class Tier3Pipeline:
             telemetry_level=tlevel,
             excluded_prefixes=self.config.excluded_module_prefixes,
             compiler_free=not self.config.enable_zig_jit,
+            prepared_sequences=(self.config.enable_prepared_sequences and self.config.enable_ir_vm
+                                and sys.version_info[:2] == (3, 12)),
         )
         self._installed = True
         return True
