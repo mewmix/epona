@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[3]
 VM_CASES = ('leibniz', 'sieve', 'fib', 'fnv', 'squares', 'trig', 'division',
             'spectral_norm', 'fannkuch_8', 'fannkuch_9')
 CONTROLS = ('polynomial', 'recurrence', 'json_decode', 'deltablue')
+EVOLUTION_CASES = ('evolution_polynomial', 'evolution_affine', 'evolution_geometric')
 
 
 def source_function(path, name):
@@ -52,6 +53,16 @@ def setup(case):
         path, name, inputs, small, rounds = fixtures[case]
         fn = source_function(path, name)
         return fn, inputs, small, [fn], rounds
+    if case in EVOLUTION_CASES:
+        path = Path(__file__).with_name('evolution_contracts.py')
+        fixtures = {
+            'evolution_polynomial': ('ascending', (1, 20000, 4, 7), (1, 40, 4, 7)),
+            'evolution_affine': ('affine', (200000, 3, 1, 7), (30, 3, 1, 7)),
+            'evolution_geometric': ('geometric', (200000, 4, 1, 2), (30, 4, 1, 2)),
+        }
+        name, args, small = fixtures[case]
+        fn = source_function(path, name)
+        return fn, args, small, [fn], 20
     if case == 'spectral_norm':
         mod = public_module(case)
 

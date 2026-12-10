@@ -14,7 +14,10 @@ import subprocess
 import sys
 import time
 
-from workloads import CONTROLS, VM_CASES, setup
+from workloads import CONTROLS, EVOLUTION_CASES, VM_CASES, setup
+
+
+EPONA_ENGINES = ('frontier', 'separate', 'candidate', 'strength', 'newton')
 
 
 def call(fn, inputs):
@@ -51,21 +54,24 @@ def worker(engine, case):
     fn, args, small, targets, repeats = setup(case)
     rt = None
     custom = engine in ('zig', 'numba', 'cython')
-    if engine in ('frontier', 'separate', 'candidate', 'strength'):
+    if engine in EPONA_ENGINES:
         import epona
 
         if engine == 'separate':
             from epona.tier3 import vm_compiler
 
             vm_compiler.compile_ir_to_vm_capsule = partial(vm_compiler.compile_ir_to_vm_capsule, coalesce=False)
-        elif engine == 'strength':
-            from strength_reduction import reduce_triangular
+        elif engine in ('strength', 'newton'):
             from epona.tier3 import vm_compiler
+            if engine == 'strength':
+                from strength_reduction import reduce_triangular as transform
+            else:
+                from scalar_evolution import reduce_evolution as transform
 
             compile_vm = vm_compiler.compile_ir_to_vm_capsule
 
             def compile_with_strength_reduction(ir):
-                reduce_triangular(ir)
+                transform(ir)
                 return compile_vm(ir)
 
             vm_compiler.compile_ir_to_vm_capsule = compile_with_strength_reduction
@@ -125,7 +131,7 @@ def run(args):
         env.pop('PYTHONPATH', None)
         if search_path:
             env['PYTHONPATH'] = search_path
-        if label in ('frontier', 'separate', 'candidate', 'strength'):
+        if label in EPONA_ENGINES:
             env['PATH'] = '/nonexistent'
         modes[label] = (interpreter, env)
     versions = {mode: subprocess.check_output([py, '-VV'], env=env, text=True).strip()
@@ -173,7 +179,7 @@ def run(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--engine', action='append')
-    p.add_argument('--case', action='append', choices=VM_CASES + CONTROLS)
+    p.add_argument('--case', action='append', choices=VM_CASES + CONTROLS + EVOLUTION_CASES)
     p.add_argument('--samples', type=int, default=5)
     p.add_argument('--cpu', type=int, default=min(os.sched_getaffinity(0)))
     p.add_argument('--output', type=Path)

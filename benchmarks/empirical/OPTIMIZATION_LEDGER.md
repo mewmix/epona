@@ -382,3 +382,7 @@ A guarded scalar-evolution probe recognizes a triangular induction expression in
 ## Exact numeric conversion probes
 
 The pinned JSON source harness independently measured Eisel–Lemire, Dragonbox, reciprocal integer extraction and the Champagne Gareau–Lemire IFMA method. Eisel–Lemire was 2.57× warm on Canada. The structural and numeric paths combined to 2.53× on repeated numeric records. Dragonbox was 2.48× on numeric JSON encode, and the stand-alone integer gains were smaller. Exact text and bitwise parse contracts passed. The checkpoints retain the prototypes and paired samples without changing the packaged codec. [Exact numeric conversion](../../docs/research/EXACT_NUMERIC_CONVERSION.md)
+
+## Generalized scalar evolution
+
+A bounded typed-IR pass generalized the triangular experiment to degree-two and degree-three expressions, constant strides, shared Newton differences and guarded invariants. A separate CFG lowering uses affine-map composition for logarithmic affine recurrences and progression accumulation. Spectral norm measured 1.44× warm and 1.16× process speedup over the coalesced VM in the final paired run. Offline identities, 876 differential inputs and ASan/UBSan passed. [Generalized scalar evolution](../../docs/research/GENERALIZED_SCALAR_EVOLUTION.md)
