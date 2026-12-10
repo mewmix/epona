@@ -386,3 +386,7 @@ The pinned JSON source harness independently measured Eisel–Lemire, Dragonbox,
 ## Generalized scalar evolution
 
 A bounded typed-IR pass generalized the triangular experiment to degree-two and degree-three expressions, constant strides, shared Newton differences and guarded invariants. A separate CFG lowering uses affine-map composition for logarithmic affine recurrences and progression accumulation. Spectral norm measured 1.44× warm and 1.16× process speedup over the coalesced VM in the final paired run. Offline identities, 876 differential inputs and ASan/UBSan passed. [Generalized scalar evolution](../../docs/research/GENERALIZED_SCALAR_EVOLUTION.md)
+
+## Invocation-scoped prepared VM sequences
+
+The spectral norm census guided an isolated prepared-map build that unboxes a sequence once per 130-row pass. The same-source batched control still unboxes each row, isolating the effect of reuse. Warm unboxing fell 130-fold and the paired warm speedup was 1.36× over that control and 1.47× over the transparent generalized VM. PyPy's paired warm lead was 2.05× in the final run. Exact results, mutation and dependency guards, and sanitizer checks passed. [Prepared VM sequence results](../../docs/research/VM_PREPARED_SEQUENCE.md)

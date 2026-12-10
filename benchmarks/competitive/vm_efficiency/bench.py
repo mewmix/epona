@@ -17,7 +17,8 @@ import time
 from workloads import CONTROLS, EVOLUTION_CASES, VM_CASES, setup
 
 
-EPONA_ENGINES = ('frontier', 'separate', 'candidate', 'strength', 'newton')
+PREPARED = ('prepare-control', 'prepare-once')
+EPONA_ENGINES = ('frontier', 'separate', 'candidate', 'strength', 'newton', *PREPARED)
 
 
 def call(fn, inputs):
@@ -53,6 +54,7 @@ def worker(engine, case):
     started = time.perf_counter_ns()
     fn, args, small, targets, repeats = setup(case)
     rt = None
+    prepared = None
     custom = engine in ('zig', 'numba', 'cython')
     if engine in EPONA_ENGINES:
         import epona
@@ -75,6 +77,14 @@ def worker(engine, case):
                 return compile_vm(ir)
 
             vm_compiler.compile_ir_to_vm_capsule = compile_with_strength_reduction
+        elif engine in PREPARED:
+            if case != 'spectral_norm':
+                raise ValueError('The prepared-map pilot only has a spectral-norm workload adapter')
+            from prepared_dispatch import PreparedDispatch
+
+            namespace = targets[0].__globals__
+            prepared = PreparedDispatch(namespace['eval_times_u'], targets, engine == 'prepare-once')
+            namespace['eval_times_u'] = prepared
         rt = epona.install(enable_zig_jit=False, enable_tier1=False, enable_tier2=False,
                            enable_ir_vm=True, loop_threshold=2, hot_threshold=4)
     elif engine == 'zig' and case == 'spectral_norm' and 'EPONA_SPECTRAL_REFERENCE' in os.environ:
@@ -86,6 +96,7 @@ def worker(engine, case):
     _, first_wall, first_cpu = call(fn, args)
     warmups = [call(fn, args if small is None else small)[1] for _ in range(4)]
     hits_before = rt.stats()['tier3']['native_hits'] if rt else 0
+    batches_before, rows_before, unboxed_before = (prepared.batches, prepared.rows, prepared.unboxed) if prepared else (0, 0, 0)
     cpu = time.process_time_ns()
     wall = time.perf_counter_ns()
     result = None
@@ -105,6 +116,9 @@ def worker(engine, case):
                 vm_compiled=metadata.get('vm_compiled', 0),
                 compile_ms=metadata.get('total_compile_ms', 0),
                 native_coverage=metadata.get('native_coverage', 0),
+                prepared_batches=prepared.batches - batches_before if prepared else 0,
+                prepared_rows=prepared.rows - rows_before if prepared else 0,
+                prepared_unboxed=prepared.unboxed - unboxed_before if prepared else 0,
                 functions=[f for f in metadata.get('functions', ()) if f['tier'] != 'rejected'],
                 target_hits=hits, result_sha256=digest, numeric_result=numeric)
 
