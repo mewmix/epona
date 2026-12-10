@@ -1,6 +1,7 @@
 """Interleaved fresh-process benchmarks for the frontier VM and one candidate."""
 
 import argparse
+from functools import partial
 import hashlib
 import json
 import math
@@ -33,9 +34,13 @@ def worker(engine, case):
     fn, args, small, targets, repeats = setup(case)
     rt = None
     custom = engine in ('zig', 'numba', 'cython')
-    if engine in ('frontier', 'candidate'):
+    if engine in ('frontier', 'separate', 'candidate'):
         import epona
 
+        if engine == 'separate':
+            from epona.tier3 import vm_compiler
+
+            vm_compiler.compile_ir_to_vm_capsule = partial(vm_compiler.compile_ir_to_vm_capsule, coalesce=False)
         rt = epona.install(enable_zig_jit=False, enable_tier1=False, enable_tier2=False,
                            enable_ir_vm=True, loop_threshold=2, hot_threshold=4)
     elif custom:
@@ -90,7 +95,7 @@ def run(args):
         env.pop('PYTHONPATH', None)
         if search_path:
             env['PYTHONPATH'] = search_path
-        if label in ('frontier', 'candidate'):
+        if label in ('frontier', 'separate', 'candidate'):
             env['PATH'] = '/nonexistent'
         modes[label] = (interpreter, env)
     versions = {mode: subprocess.check_output([py, '-VV'], env=env, text=True).strip()

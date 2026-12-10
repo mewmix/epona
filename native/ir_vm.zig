@@ -176,6 +176,7 @@ pub const VmProgram = extern struct {
     stream_inputs: u8,
     is_recursive: u8,
     can_release_gil: u8,
+    shared_slots: u8,
     entry_pc: u32,
 };
 
@@ -466,9 +467,10 @@ fn vmExecFrame(
     if (prog.nregs > 0) {
         @memset(regs[0..prog.nregs], 0);
     }
-    var slots: [S]u64 = undefined;
-    if (prog.nslots > 0) {
-        @memset(slots[0..prog.nslots], 0);
+    var separate_slots: [S]u64 = undefined;
+    const slots = if (prog.shared_slots != 0) regs[0..S] else separate_slots[0..S];
+    if (prog.shared_slots == 0 and prog.nslots > 0) {
+        @memset(separate_slots[0..prog.nslots], 0);
     }
     var call_args: [8]u64 = .{0} ** 8;
 

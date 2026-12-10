@@ -461,6 +461,7 @@ typedef struct {
     uint8_t stream_inputs;
     uint8_t is_recursive;
     uint8_t can_release_gil;
+    uint8_t shared_slots;
     uint32_t entry_pc;
 } ZaVmProgram;
 
@@ -2031,13 +2032,13 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     PyObject *fresh_kinds_b = NULL;
     PyObject *ret_tuple_kinds_b = NULL;
     unsigned int nslots = 0, nregs = 0, ret_kind = 0, entry_pc = 0;
-    int stream_inputs = 0, is_recursive = 0, can_release_gil = 0;
+    int stream_inputs = 0, is_recursive = 0, can_release_gil = 0, shared_slots = 0;
     if (!PyArg_ParseTuple(
-            args, "OOOOOOIIIIppp",
+            args, "OOOOOOIIIIppp|p",
             &code_bytes, &consts_bytes, &param_kinds_b, &param_slots_b,
             &fresh_kinds_b, &ret_tuple_kinds_b,
             &nslots, &nregs, &ret_kind, &entry_pc,
-            &stream_inputs, &is_recursive, &can_release_gil)) {
+            &stream_inputs, &is_recursive, &can_release_gil, &shared_slots)) {
         return NULL;
     }
     if (!PyBytes_CheckExact(code_bytes) || !PyBytes_CheckExact(consts_bytes) ||
@@ -2060,7 +2061,7 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
         (klen % (Py_ssize_t)sizeof(uint64_t)) != 0 ||
         pklen != pslen || pklen < 0 || pklen > 8 ||
         fklen < 0 || fklen > 16 || rtlen < 0 || rtlen > 8 ||
-        nslots > 64 || nregs > 255) {
+        nslots > 64 || nregs > 255 || (shared_slots && nslots > nregs)) {
         PyErr_SetString(PyExc_ValueError, "invalid VM program dimensions");
         return NULL;
     }
@@ -2118,6 +2119,7 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     obj->prog.stream_inputs = stream_inputs ? 1 : 0;
     obj->prog.is_recursive = is_recursive ? 1 : 0;
     obj->prog.can_release_gil = can_release_gil ? 1 : 0;
+    obj->prog.shared_slots = shared_slots ? 1 : 0;
     obj->prog.entry_pc = entry_pc;
 
     obj->header.fn = za_vm_exec;

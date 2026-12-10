@@ -206,6 +206,36 @@ _I64_FMT = struct.Struct("=q")
 _F64_FMT = struct.Struct("=d")
 
 
+def _inst_uses(inst: IRInst) -> list[int]:
+    op = inst.op
+    a = inst.args
+    if op in ("const_i64", "const_f64", "const_bool", "const_none", "load_slot",
+              "range_has_next", "range_next", "seq_has_next", "list_new", "list_copy",
+              "fresh_list_len", "fresh_list_materialize", "fresh_list_sum_i64",
+              "fresh_list_sum_f64", "alias_list", "unpack_tup2"):
+        return []
+    if op == "store_slot":
+        return [int(a[1])]
+    if op == "range_init":
+        return [int(a[3]), int(a[4]), int(a[5])]
+    if op in ("seq_next", "zip_next_0", "zip_next_1"):
+        return [int(a[1]), int(inst.attrs["cond_reg"])]
+    if op in ("enum_next_cnt", "fresh_list_next"):
+        return [int(inst.attrs["cond_reg"])]
+    if op == "list_repeat":
+        return [int(a[1]), int(a[2])]
+    if op == "list_range":
+        return [int(a[1]), int(a[2]), int(a[3])]
+    if op == "list_rev_prefix":
+        return [int(a[1]), int(a[2])]
+    if op == "list_append":
+        return [int(a[1])]
+    if op in ("fresh_list_get_i64", "fresh_list_get_f64", "fresh_list_pop"):
+        return [int(a[1])]
+    if op in ("fresh_list_set", "fresh_list_insert"):
+        return [int(a[1]), int(a[2])]
+    return [int(x) for x in a if isinstance(x, int)]
+
 def _allocate_regs(ir: IRFunction, block_order: list[int]) -> tuple[dict[int, int], int] | None:
     """Allocate SSA registers to dense [0..255] physical registers.
 
@@ -219,36 +249,6 @@ def _allocate_regs(ir: IRFunction, block_order: list[int]) -> tuple[dict[int, in
     # Identify cross-block registers (defined in one block, used in another)
     def_block: dict[int, int] = {}
     cross_block: set[int] = set()
-
-    def _inst_uses(inst: IRInst) -> list[int]:
-        op = inst.op
-        a = inst.args
-        if op in ("const_i64", "const_f64", "const_bool", "const_none", "load_slot",
-                  "range_has_next", "range_next", "seq_has_next", "list_new", "list_copy",
-                  "fresh_list_len", "fresh_list_materialize", "fresh_list_sum_i64",
-                  "fresh_list_sum_f64", "alias_list", "unpack_tup2"):
-            return []
-        if op == "store_slot":
-            return [int(a[1])]
-        if op == "range_init":
-            return [int(a[3]), int(a[4]), int(a[5])]
-        if op in ("seq_next", "zip_next_0", "zip_next_1"):
-            return [int(a[1]), int(inst.attrs["cond_reg"])]
-        if op in ("enum_next_cnt", "fresh_list_next"):
-            return [int(inst.attrs["cond_reg"])]
-        if op == "list_repeat":
-            return [int(a[1]), int(a[2])]
-        if op == "list_range":
-            return [int(a[1]), int(a[2]), int(a[3])]
-        if op == "list_rev_prefix":
-            return [int(a[1]), int(a[2])]
-        if op == "list_append":
-            return [int(a[1])]
-        if op in ("fresh_list_get_i64", "fresh_list_get_f64", "fresh_list_pop"):
-            return [int(a[1])]
-        if op in ("fresh_list_set", "fresh_list_insert"):
-            return [int(a[1]), int(a[2])]
-        return [int(x) for x in a if isinstance(x, int)]
 
     for bid in block_order:
         blk = ir.blocks[bid]
@@ -338,7 +338,176 @@ def _allocate_regs(ir: IRFunction, block_order: list[int]) -> tuple[dict[int, in
     return rmap, max(max_phys, 1)
 
 
-def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
+_IMPLICIT_SLOT_WRITES = {
+    "range_init": (0, 1, 2), "range_next": (0,),
+    "seq_next": (0,), "zip_next_1": (0,),
+    "enum_next_cnt": (0,), "fresh_list_next": (0,),
+}
+
+_IMPLICIT_SLOT_READS = {
+    "range_has_next": (0, 1, 2), "range_next": (0, 1), "seq_has_next": (0, 1),
+    "seq_next": (0,), "zip_next_0": (0,), "zip_next_1": (0,),
+    "enum_next_cnt": (0,), "fresh_list_next": (0,),
+}
+
+_CONDITIONAL_RESULTS = {"seq_next", "zip_next_0", "zip_next_1", "enum_next_cnt", "fresh_list_next"}
+
+_FORWARDABLE_RESULTS = {
+    *_UNOP_MAP, *_BINOP_MAP, *_MATH_UNARY, *_MATH_BINARY,
+    "const_i64", "const_f64", "const_bool", "range_next",
+    "seq_len", "seq_get_i64", "seq_get_f64", "bytes_get_u8",
+    "fresh_list_len", "fresh_list_get_i64", "fresh_list_get_f64",
+}
+
+
+def _coalesce_registers(ir, block_order, smap, rmap):
+    """Assign copy endpoints a common cell when their live ranges agree."""
+    if len(set(rmap.values())) != len(rmap):
+        return None  # The legacy overflow allocator may share local temporaries.
+    uses = {}
+    definitions = {}
+    load_results = set()
+    accesses = {}
+    implicit_slots = set()
+    ordinary_slots = set(smap)
+    for bid in block_order:
+        block = ir.blocks[bid]
+        for pos, inst in enumerate(block.insts):
+            if inst.dst in rmap and inst.op not in _CONDITIONAL_RESULTS:
+                definitions[inst.dst] = bid, pos
+            if inst.op == "unpack_tup2":
+                definitions[inst.attrs["r1"]] = bid, pos
+            if inst.op in ("load_slot", "store_slot"):
+                accesses.setdefault(inst.args[0], []).append((bid, pos, inst))
+                if inst.op == "load_slot":
+                    load_results.add(inst.dst)
+            for reg in _inst_uses(inst):
+                uses.setdefault(reg, []).append((bid, pos))
+            for idx in _IMPLICIT_SLOT_WRITES.get(inst.op, ()):
+                ordinary_slots.discard(inst.args[idx])
+            for idx in _IMPLICIT_SLOT_READS.get(inst.op, ()):
+                implicit_slots.add(inst.args[idx])
+        term = block.term
+        if term:
+            for reg in (term.cond_reg, term.ret_reg, *term.ret_regs):
+                if reg is not None:
+                    uses.setdefault(reg, []).append((bid, len(block.insts)))
+
+    private_slots = ordinary_slots - implicit_slots - {p.slot_id for p in ir.params}
+    copies, eliminated = _forward_local_copies(accesses, private_slots, rmap, load_results, uses)
+    aliases = {}
+    for bid in block_order:
+        insts = ir.blocks[bid].insts
+        forwarded = {}
+        for pos in range(1, len(insts)):
+            store, producer = insts[pos], insts[pos - 1]
+            if (store.op != "store_slot" or (bid, pos) in eliminated
+                    or producer.op not in _FORWARDABLE_RESULTS):
+                continue
+            slot, reg = store.args
+            if (slot in ordinary_slots and producer.dst == reg and reg in rmap
+                    and uses.get(reg) == [(bid, pos)] and producer.ty == ir.slots[slot].ty):
+                # This producer reads its operands before writing its result.
+                aliases[reg] = smap[slot]
+                forwarded[pos - 1] = slot
+                eliminated.add((bid, pos))
+
+        next_write = {}
+        for pos in reversed(range(len(insts))):
+            inst = insts[pos]
+            if pos in forwarded:
+                next_write[forwarded[pos]] = pos
+            if inst.op == "store_slot" and (bid, pos) not in eliminated:
+                next_write[inst.args[0]] = pos
+            if (inst.op != "load_slot" or (bid, pos) in eliminated
+                    or inst.dst not in rmap or inst.args[0] not in ordinary_slots):
+                continue
+            slot = inst.args[0]
+            end = next_write.get(slot, len(insts) + 1)
+            if all(use_bid == bid and pos < use_pos <= end for use_bid, use_pos in uses.get(inst.dst, ())):
+                aliases[inst.dst] = smap[slot]
+                eliminated.add((bid, pos))
+
+    if not eliminated:
+        return None
+    nslots = max(1, len(smap))
+    nregs = _allocate_shared_temporaries(rmap, definitions, uses, aliases, nslots, copies)
+    if nregs > 255 or (len(rmap) <= 32 < nregs and nslots <= 16):
+        return None
+    aliases.update({result: aliases[source] for result, source in copies.items()})
+    return aliases, nregs, eliminated
+
+
+def _forward_local_copies(accesses, private_slots, rmap, load_results, uses):
+    """Propagate a stored snapshot through a slot confined to a single block."""
+    copies = {}
+    eliminated = set()
+    for slot in private_slots:
+        refs = accesses.get(slot, ())
+        if len(refs) < 2:
+            continue
+        bid, write, store = refs[0]
+        if store.op != "store_slot":
+            continue
+        source = store.args[1]
+        if source not in rmap or source in load_results:
+            continue
+        reads = refs[1:]
+        if any(read_bid != bid or pos <= write or load.op != "load_slot" or load.dst not in rmap
+               or any(use_bid != bid or use_pos <= pos for use_bid, use_pos in uses.get(load.dst, ()))
+               for read_bid, pos, load in reads):
+            continue
+        eliminated.add((bid, write))
+        for _, pos, load in reads:
+            copies[load.dst] = source
+            uses[source].extend(uses.pop(load.dst, ()))
+            eliminated.add((bid, pos))
+    return copies, eliminated
+
+
+def _allocate_shared_temporaries(rmap, definitions, uses, aliases, nslots, copies):
+    """Color local live intervals by linear scan and reserve cells for CFG edges."""
+    locals_by_block = {}
+    first_local = nslots
+    for reg in rmap:
+        if reg in aliases or reg in copies:
+            continue
+        definition = definitions.get(reg)
+        readers = uses.get(reg, ())
+        if definition is not None:
+            bid, start = definition
+            if all(reader_bid == bid and start <= pos for reader_bid, pos in readers):
+                end = max((pos for _, pos in readers), default=start)
+                locals_by_block.setdefault(bid, []).append((start, end, reg))
+                continue
+        aliases[reg] = first_local
+        first_local += 1
+
+    high_water = first_local
+    for intervals in locals_by_block.values():
+        live = []
+        free = []
+        next_cell = first_local
+        for start, end, reg in sorted(intervals):
+            still_live = []
+            for last, cell in live:
+                if last < start:
+                    free.append(cell)
+                else:
+                    still_live.append((last, cell))
+            live = still_live
+            if free:
+                cell = free.pop()
+            else:
+                cell = next_cell
+                next_cell += 1
+            aliases[reg] = cell
+            live.append((end, cell))
+        high_water = max(high_water, next_cell)
+    return high_water
+
+
+def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True) -> Any | None:
     """Lower a Tier 3 `IRFunction` into an `_epona_core` VM `PyCapsule`, or None if unsupported."""
     if not CORE_AVAILABLE or not hasattr(core, "make_vm_kernel"):
         return None
@@ -416,6 +585,13 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
     if reg_alloc is None:
         return None
     rmap, nregs = reg_alloc
+    shared_slots = False
+    eliminated = set()
+    if coalesce:
+        allocation = _coalesce_registers(ir, block_order, smap, rmap)
+        if allocation is not None:
+            rmap, nregs, eliminated = allocation
+            shared_slots = True
 
     consts: list[int] = []
     const_idx_map: dict[int, int] = {}
@@ -443,7 +619,9 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
         block_pc[bid] = len(insts)
         next_bid = block_order[bi + 1] if bi + 1 < len(block_order) else None
 
-        for inst in blk.insts:
+        for pos, inst in enumerate(blk.insts):
+            if (bid, pos) in eliminated:
+                continue
             op = inst.op
             d = rmap[inst.dst] if (inst.dst is not None and inst.dst in rmap) else 0
             a = inst.args
@@ -464,7 +642,7 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
                     emit(OP_LOAD_SLOT, d, smap[sid])
             elif op == "store_slot":
                 sid = int(a[0])
-                if ir.slots[sid].ty != TypeKind.NONE:
+                if ir.slots[sid].ty != TypeKind.NONE and (not shared_slots or smap[sid] != rmap[int(a[1])]):
                     emit(OP_STORE_SLOT, smap[sid], rmap[int(a[1])])
             elif op in _UNOP_MAP:
                 emit(_UNOP_MAP[op], d, rmap[int(a[0])])
@@ -620,4 +798,5 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
         bool(ir.stream_inputs),
         bool(ir.is_recursive),
         bool(ir.can_release_gil),
+        shared_slots,
     )

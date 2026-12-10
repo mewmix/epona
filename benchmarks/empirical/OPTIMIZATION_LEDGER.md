@@ -368,3 +368,7 @@ The branch from `perf/mathematical-frontier` at `e533920` profiled the stock nat
 ## Repeated-schema JSON decoding
 
 The mathematical program transformation branch from `badc6e5` reused the pinned JSON profiles and workloads. A bounded document-local name plan improved warm Django signing deserialization by 1.27× against the identical-source scanner. The same comparison was 1.03× for Requests and 0.95× for the numeric Canada control. The decoder passed differential tests and ASan/UBSan at the pinned version. Runtime adoption remains gated on unrelated application gains and portability. [Structural JSON implementation, measurements, and qualification](../../docs/research/STRUCTURAL_JSON_DECODING.md)
+
+## Compiler-free VM register coalescing
+
+The committed dynamic instruction census guided a shared slot/register frame and bounded block-local liveness. Snapshot guards, single-use producer forwarding, and copy propagation reduced physical copies. The final ten-case warm geomean was 1.337× against `badc6e5` and 1.298× against the same-source separate-slot VM. Earlier variants missed the 1.30× target. Same-source controls, cold performance, memory, native hits, offline proof, compiler-free installation, and sanitizer qualification are recorded in the checkpoint. [Coalescing implementation and results](../../docs/research/VM_REGISTER_COALESCING.md)
