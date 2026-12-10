@@ -185,6 +185,7 @@ class KernelRegistry:
         self._specs: dict[str, KernelSpec] = {}
         self._by_module: dict[str, list[KernelSpec]] = {}
         self._module_callbacks: dict[str, list[Callable[[Any], Any]]] = {}
+        self._uninstall_callbacks: list[Callable[[], None]] = []
         self._by_original: dict[int, KernelSpec] = {}
         self._patched: dict[str, _PatchedTarget] = {}
         self._compositions: dict[tuple[str, ...], Callable[..., Any]] = {}
@@ -197,6 +198,10 @@ class KernelRegistry:
             callbacks.append(callback)
         if self._installed and module_name in sys.modules:
             callback(sys.modules[module_name])
+
+    def register_uninstall_hook(self, callback: Callable[[], None]) -> None:
+        if callback not in self._uninstall_callbacks:
+            self._uninstall_callbacks.append(callback)
 
     def register(self, spec: KernelSpec) -> None:
         self._specs[spec.name] = spec
@@ -293,7 +298,11 @@ class KernelRegistry:
             return len(self._patched)
         self._installed = True
         count = 0
-        for mod_name in list(self._by_module.keys()):
+        seen_mods: set[str] = set()
+        for mod_name in (*self._by_module.keys(), *self._module_callbacks.keys()):
+            if mod_name in seen_mods:
+                continue
+            seen_mods.add(mod_name)
             mod = sys.modules.get(mod_name)
             if mod is not None:
                 count += self.activate_for_module(mod_name, mod)
@@ -309,6 +318,11 @@ class KernelRegistry:
             except ValueError:
                 pass
             self._meta_finder = None
+        for cb in list(self._uninstall_callbacks):
+            try:
+                cb()
+            except Exception:
+                pass
         for target in list(self._patched.values()):
             try:
                 setattr(target.owner, target.attr, target.original)

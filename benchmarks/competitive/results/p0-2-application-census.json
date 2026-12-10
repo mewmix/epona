@@ -1,0 +1,5966 @@
+{
+  "workloads": [
+    {
+      "workload": "ethereum-ape-calldata",
+      "iters": 200,
+      "profiled_wall_ms": 85.942,
+      "python_time_pct": 82.5,
+      "c_ext_time_pct": 17.5,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 70.7,
+        "c_builtin_or_extension": 17.5,
+        "generator_iterator": 4.8,
+        "loop_free_helper": 3.6,
+        "dict_set_containers": 1.5,
+        "string_slice_ops": 0.8,
+        "object_arg_types": 0.7,
+        "unsupported_opcodes": 0.4
+      },
+      "top_python_functions": [
+        {
+          "func": "ecosystem.py:754:decode_calldata",
+          "ncalls": 200,
+          "excl_ms": 4.126,
+          "excl_pct": 4.81,
+          "incl_ms": 44.78,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RERAISE": 6,
+            "KW_NAMES": 3,
+            "BUILD_MAP": 1,
+            "FORMAT_VALUE": 1,
+            "PUSH_EXC_INFO": 1
+          },
+          "unsupported_attrs": {
+            "inputs": 3,
+            "canonical_type": 1,
+            "model_dump": 1,
+            "decode_primitive_value": 1,
+            "name": 1
+          },
+          "arg_types": [
+            [
+              "Ethereum",
+              "MethodABI",
+              "HexBytes"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:131:encode",
+          "ncalls": 200,
+          "excl_ms": 3.709,
+          "excl_pct": 4.33,
+          "incl_ms": 23.602,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 2,
+            "MAKE_CELL": 1,
+            "STORE_DEREF": 1,
+            "BINARY_SLICE": 1,
+            "LOAD_CLOSURE": 1
+          },
+          "unsupported_attrs": {
+            "validate_value": 1,
+            "encoders": 1,
+            "join": 1
+          },
+          "arg_types": [
+            [
+              "TupleEncoder",
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:249:decode",
+          "ncalls": 1800,
+          "excl_ms": 3.622,
+          "excl_pct": 4.23,
+          "incl_ms": 12.091,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "decoder_fn": 2,
+            "read_data_from_stream": 1,
+            "split_data_and_padding": 1,
+            "validate_padding_bytes": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ],
+            [
+              "_ApeUnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "converters.py:328:convert",
+          "ncalls": 800,
+          "excl_ms": 2.731,
+          "excl_pct": 3.19,
+          "incl_ms": 4.186,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 3,
+            "RERAISE": 3,
+            "BUILD_STRING": 2,
+            "RAISE_VARARGS": 2,
+            "KW_NAMES": 1
+          },
+          "unsupported_attrs": {
+            "convert": 3,
+            "_converters": 2,
+            "join": 1,
+            "is_type": 1,
+            "is_convertible": 1
+          },
+          "arg_types": [
+            [
+              "ConversionManager",
+              "list",
+              "tuple"
+            ],
+            [
+              "ConversionManager",
+              "int",
+              "type"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:1:int_to_big_endian",
+          "ncalls": 1000,
+          "excl_ms": 2.668,
+          "excl_pct": 3.11,
+          "incl_ms": 3.483,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "to_bytes": 1,
+            "bit_length": 1
+          },
+          "arg_types": [
+            [
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:194:encode",
+          "ncalls": 1000,
+          "excl_ms": 2.253,
+          "excl_pct": 2.63,
+          "incl_ms": 10.28,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "encode_fn": 2,
+            "data_byte_size": 2,
+            "validate_value": 1,
+            "is_big_endian": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerEncoder",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "ecosystem.py:742:encode_calldata",
+          "ncalls": 200,
+          "excl_ms": 2.182,
+          "excl_pct": 2.55,
+          "incl_ms": 39.858,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_CELL": 1,
+            "LOAD_CLOSURE": 1,
+            "MAKE_FUNCTION": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "inputs": 3,
+            "encode_input": 1,
+            "canonical_type": 1,
+            "conversion_manager": 1,
+            "convert": 1
+          },
+          "arg_types": [
+            [
+              "Ethereum",
+              "MethodABI"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:253:validate_value",
+          "ncalls": 1200,
+          "excl_ms": 2.067,
+          "excl_pct": 2.41,
+          "incl_ms": 4.643,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 3,
+            "KW_NAMES": 2,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1,
+            "IS_OP": 1
+          },
+          "unsupported_attrs": {
+            "invalidate_value": 3,
+            "type_check_fn": 2,
+            "illegal_value_fn": 2,
+            "value_bit_size": 2,
+            "bounds_fn": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerEncoder",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "codec.py:129:decode",
+          "ncalls": 200,
+          "excl_ms": 1.997,
+          "excl_pct": 2.33,
+          "incl_ms": 33.057,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 2,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "_registry": 1,
+            "get_decoder": 1,
+            "stream_class": 1
+          },
+          "arg_types": [
+            [
+              "ABICodec",
+              "list",
+              "HexBytes",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "base.py:118:__init__",
+          "ncalls": 800,
+          "excl_ms": 1.979,
+          "excl_pct": 2.31,
+          "incl_ms": 3.887,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "items": 1,
+            "format": 1,
+            "__name__": 1,
+            "validate": 1
+          },
+          "arg_types": [
+            [
+              "HeadTailDecoder"
+            ],
+            [
+              "TupleEncoder"
+            ]
+          ]
+        },
+        {
+          "func": "base.py:37:model_dump",
+          "ncalls": 600,
+          "excl_ms": 1.686,
+          "excl_pct": 1.97,
+          "incl_ms": 4.108,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BUILD_MAP": 2,
+            "DICT_MERGE": 2,
+            "CALL_FUNCTION_EX": 2,
+            "LOAD_SUPER_ATTR": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "ABIType"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:130:__call__",
+          "ncalls": 2600,
+          "excl_ms": 1.642,
+          "excl_pct": 1.92,
+          "incl_ms": 23.941,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "decode": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ],
+            [
+              "_ApeUnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 31.589,
+      "paired_epona_ms": 33.218,
+      "ratio": 1.052,
+      "native_hits": 0,
+      "compile_triggers": 1
+    },
+    {
+      "workload": "ethereum-web3-codec",
+      "iters": 200,
+      "profiled_wall_ms": 59.052,
+      "python_time_pct": 82.5,
+      "c_ext_time_pct": 17.5,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 67.6,
+        "c_builtin_or_extension": 17.5,
+        "loop_free_helper": 6.7,
+        "generator_iterator": 5.4,
+        "dict_set_containers": 1.3,
+        "object_arg_types": 0.8,
+        "string_slice_ops": 0.7
+      },
+      "top_python_functions": [
+        {
+          "func": "encoding.py:131:encode",
+          "ncalls": 200,
+          "excl_ms": 3.398,
+          "excl_pct": 5.77,
+          "incl_ms": 21.949,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 2,
+            "MAKE_CELL": 1,
+            "STORE_DEREF": 1,
+            "BINARY_SLICE": 1,
+            "LOAD_CLOSURE": 1
+          },
+          "unsupported_attrs": {
+            "validate_value": 1,
+            "encoders": 1,
+            "join": 1
+          },
+          "arg_types": [
+            [
+              "TupleEncoder",
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:249:decode",
+          "ncalls": 1800,
+          "excl_ms": 3.357,
+          "excl_pct": 5.7,
+          "incl_ms": 11.756,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "decoder_fn": 2,
+            "read_data_from_stream": 1,
+            "split_data_and_padding": 1,
+            "validate_padding_bytes": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ],
+            [
+              "ByteStringDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:194:encode",
+          "ncalls": 1000,
+          "excl_ms": 2.046,
+          "excl_pct": 3.47,
+          "incl_ms": 8.435,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "encode_fn": 2,
+            "data_byte_size": 2,
+            "validate_value": 1,
+            "is_big_endian": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerEncoder",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "codec.py:129:decode",
+          "ncalls": 200,
+          "excl_ms": 1.904,
+          "excl_pct": 3.23,
+          "incl_ms": 31.882,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 2,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "_registry": 1,
+            "get_decoder": 1,
+            "stream_class": 1
+          },
+          "arg_types": [
+            [
+              "ABICodec",
+              "list",
+              "bytes",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:253:validate_value",
+          "ncalls": 1200,
+          "excl_ms": 1.9,
+          "excl_pct": 3.23,
+          "incl_ms": 4.486,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 3,
+            "KW_NAMES": 2,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1,
+            "IS_OP": 1
+          },
+          "unsupported_attrs": {
+            "invalidate_value": 3,
+            "type_check_fn": 2,
+            "illegal_value_fn": 2,
+            "value_bit_size": 2,
+            "bounds_fn": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerEncoder",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "base.py:118:__init__",
+          "ncalls": 800,
+          "excl_ms": 1.748,
+          "excl_pct": 2.97,
+          "incl_ms": 3.556,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "items": 1,
+            "format": 1,
+            "__name__": 1,
+            "validate": 1
+          },
+          "arg_types": [
+            [
+              "HeadTailDecoder"
+            ],
+            [
+              "TupleEncoder"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:396:split_data_and_padding",
+          "ncalls": 1600,
+          "excl_ms": 1.52,
+          "excl_pct": 2.58,
+          "incl_ms": 1.9,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BINARY_SLICE": 4
+          },
+          "unsupported_attrs": {
+            "_get_value_byte_size": 1,
+            "data_byte_size": 1,
+            "is_big_endian": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:130:__call__",
+          "ncalls": 2600,
+          "excl_ms": 1.516,
+          "excl_pct": 2.57,
+          "incl_ms": 23.551,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "decode": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ],
+            [
+              "TupleDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:188:validate_pointers",
+          "ncalls": 200,
+          "excl_ms": 1.491,
+          "excl_pct": 2.53,
+          "incl_ms": 7.753,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 1,
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "tell": 2,
+            "decoders": 2,
+            "getbuffer": 1,
+            "seek": 1
+          },
+          "arg_types": [
+            [
+              "TupleDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:385:read_data_from_stream",
+          "ncalls": 1600,
+          "excl_ms": 1.479,
+          "excl_pct": 2.51,
+          "incl_ms": 2.545,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 2,
+            "BUILD_STRING": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "data_byte_size": 3,
+            "read": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:172:__init__",
+          "ncalls": 200,
+          "excl_ms": 1.457,
+          "excl_pct": 2.47,
+          "incl_ms": 5.401,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 2,
+            "STORE_ATTR": 2,
+            "LOAD_SUPER_ATTR": 1,
+            "BUILD_MAP": 1,
+            "DICT_MERGE": 1
+          },
+          "unsupported_attrs": {
+            "decoders": 2
+          },
+          "arg_types": [
+            [
+              "TupleDecoder"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:92:__call__",
+          "ncalls": 1600,
+          "excl_ms": 1.305,
+          "excl_pct": 2.22,
+          "incl_ms": 22.256,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "encode": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerEncoder",
+              "int"
+            ],
+            [
+              "TupleEncoder",
+              "list"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 20.3,
+      "paired_epona_ms": 20.939,
+      "ratio": 1.031,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "ethereum-eth-abi",
+      "iters": 200,
+      "profiled_wall_ms": 56.979,
+      "python_time_pct": 82.5,
+      "c_ext_time_pct": 17.5,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 68.0,
+        "c_builtin_or_extension": 17.5,
+        "loop_free_helper": 6.1,
+        "generator_iterator": 5.5,
+        "dict_set_containers": 1.3,
+        "string_slice_ops": 0.8,
+        "object_arg_types": 0.8
+      },
+      "top_python_functions": [
+        {
+          "func": "encoding.py:131:encode",
+          "ncalls": 200,
+          "excl_ms": 3.519,
+          "excl_pct": 6.2,
+          "incl_ms": 20.336,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 2,
+            "MAKE_CELL": 1,
+            "STORE_DEREF": 1,
+            "BINARY_SLICE": 1,
+            "LOAD_CLOSURE": 1
+          },
+          "unsupported_attrs": {
+            "validate_value": 1,
+            "encoders": 1,
+            "join": 1
+          },
+          "arg_types": [
+            [
+              "TupleEncoder",
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:249:decode",
+          "ncalls": 1800,
+          "excl_ms": 3.294,
+          "excl_pct": 5.8,
+          "incl_ms": 11.326,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "decoder_fn": 2,
+            "read_data_from_stream": 1,
+            "split_data_and_padding": 1,
+            "validate_padding_bytes": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ],
+            [
+              "ByteStringDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:194:encode",
+          "ncalls": 1000,
+          "excl_ms": 1.971,
+          "excl_pct": 3.47,
+          "incl_ms": 7.967,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "encode_fn": 2,
+            "data_byte_size": 2,
+            "validate_value": 1,
+            "is_big_endian": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerEncoder",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "codec.py:129:decode",
+          "ncalls": 200,
+          "excl_ms": 1.818,
+          "excl_pct": 3.2,
+          "incl_ms": 31.365,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 2,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "_registry": 1,
+            "get_decoder": 1,
+            "stream_class": 1
+          },
+          "arg_types": [
+            [
+              "ABICodec",
+              "list",
+              "bytes",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:253:validate_value",
+          "ncalls": 1200,
+          "excl_ms": 1.786,
+          "excl_pct": 3.15,
+          "incl_ms": 4.105,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 3,
+            "KW_NAMES": 2,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1,
+            "IS_OP": 1
+          },
+          "unsupported_attrs": {
+            "invalidate_value": 3,
+            "type_check_fn": 2,
+            "illegal_value_fn": 2,
+            "value_bit_size": 2,
+            "bounds_fn": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerEncoder",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:130:__call__",
+          "ncalls": 2600,
+          "excl_ms": 1.677,
+          "excl_pct": 2.95,
+          "incl_ms": 23.095,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "decode": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ],
+            [
+              "TupleDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "base.py:118:__init__",
+          "ncalls": 800,
+          "excl_ms": 1.612,
+          "excl_pct": 2.84,
+          "incl_ms": 3.31,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "items": 1,
+            "format": 1,
+            "__name__": 1,
+            "validate": 1
+          },
+          "arg_types": [
+            [
+              "HeadTailDecoder"
+            ],
+            [
+              "TupleEncoder"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:172:__init__",
+          "ncalls": 200,
+          "excl_ms": 1.603,
+          "excl_pct": 2.83,
+          "incl_ms": 5.378,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 2,
+            "STORE_ATTR": 2,
+            "LOAD_SUPER_ATTR": 1,
+            "BUILD_MAP": 1,
+            "DICT_MERGE": 1
+          },
+          "unsupported_attrs": {
+            "decoders": 2
+          },
+          "arg_types": [
+            [
+              "TupleDecoder"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:188:validate_pointers",
+          "ncalls": 200,
+          "excl_ms": 1.493,
+          "excl_pct": 2.63,
+          "incl_ms": 7.661,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 1,
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "tell": 2,
+            "decoders": 2,
+            "getbuffer": 1,
+            "seek": 1
+          },
+          "arg_types": [
+            [
+              "TupleDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:385:read_data_from_stream",
+          "ncalls": 1600,
+          "excl_ms": 1.469,
+          "excl_pct": 2.59,
+          "incl_ms": 2.32,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 2,
+            "BUILD_STRING": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "data_byte_size": 3,
+            "read": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "ContextFramesBytesIO"
+            ]
+          ]
+        },
+        {
+          "func": "decoding.py:396:split_data_and_padding",
+          "ncalls": 1600,
+          "excl_ms": 1.421,
+          "excl_pct": 2.5,
+          "incl_ms": 1.849,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BINARY_SLICE": 4
+          },
+          "unsupported_attrs": {
+            "_get_value_byte_size": 1,
+            "data_byte_size": 1,
+            "is_big_endian": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerDecoder",
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "encoding.py:92:__call__",
+          "ncalls": 1600,
+          "excl_ms": 1.29,
+          "excl_pct": 2.27,
+          "incl_ms": 20.632,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "encode": 1
+          },
+          "arg_types": [
+            [
+              "UnsignedIntegerEncoder",
+              "int"
+            ],
+            [
+              "TupleEncoder",
+              "list"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 20.155,
+      "paired_epona_ms": 20.675,
+      "ratio": 1.026,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "ethereum-rlp",
+      "iters": 200,
+      "profiled_wall_ms": 29.372,
+      "python_time_pct": 71.8,
+      "c_ext_time_pct": 28.2,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 44.0,
+        "c_builtin_or_extension": 28.2,
+        "object_arg_types": 9.6,
+        "generator_iterator": 7.9,
+        "unsupported_opcodes": 6.0,
+        "dict_set_containers": 2.5,
+        "loop_free_helper": 1.2,
+        "try_except_control_flow": 0.7
+      },
+      "top_python_functions": [
+        {
+          "func": "codec.py:216:consume_payload",
+          "ncalls": 1200,
+          "excl_ms": 2.863,
+          "excl_pct": 9.79,
+          "incl_ms": 4.45,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "IS_OP": 2,
+            "RAISE_VARARGS": 2,
+            "BINARY_SLICE": 1
+          },
+          "unsupported_attrs": {
+            "insert": 1
+          },
+          "arg_types": [
+            [
+              "bytes",
+              "bytes",
+              "int",
+              "type",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "codec.py:328:infer_sedes",
+          "ncalls": 1200,
+          "excl_ms": 2.418,
+          "excl_pct": 8.27,
+          "incl_ms": 7.64,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "__class__": 2,
+            "is_valid_type": 1,
+            "abc": 1,
+            "Sequence": 1,
+            "__name__": 1
+          },
+          "arg_types": [
+            [
+              "bytes"
+            ],
+            [
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "codec.py:49:encode_raw",
+          "ncalls": 1200,
+          "excl_ms": 2.331,
+          "excl_pct": 7.97,
+          "incl_ms": 8.469,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 2,
+            "RERAISE": 2,
+            "MAKE_FUNCTION": 1,
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1
+          },
+          "unsupported_attrs": {
+            "abc": 1,
+            "Sequence": 1,
+            "join": 1,
+            "__name__": 1
+          },
+          "arg_types": [
+            [
+              "bytes"
+            ],
+            [
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "lists.py:69:serialize",
+          "ncalls": 1400,
+          "excl_ms": 1.644,
+          "excl_pct": 5.62,
+          "incl_ms": 5.492,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RERAISE": 4,
+            "RAISE_VARARGS": 3,
+            "RETURN_GENERATOR": 1,
+            "YIELD_VALUE": 1,
+            "PUSH_EXC_INFO": 1
+          },
+          "unsupported_attrs": {
+            "strict": 1,
+            "serialize": 1
+          },
+          "arg_types": [
+            [
+              "List",
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "lists.py:53:__init__",
+          "ncalls": 400,
+          "excl_ms": 1.573,
+          "excl_pct": 5.38,
+          "incl_ms": 6.238,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "LOAD_SUPER_ATTR": 1,
+            "STORE_ATTR": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "List",
+              "map",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "codec.py:174:consume_length_prefix",
+          "ncalls": 1200,
+          "excl_ms": 1.124,
+          "excl_pct": 3.84,
+          "incl_ms": 1.487,
+          "has_loop": false,
+          "blocker": "unsupported_opcodes",
+          "unsupported_ops": {
+            "BINARY_SLICE": 8,
+            "RAISE_VARARGS": 5
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "bytes",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "binary.py:45:serialize",
+          "ncalls": 800,
+          "excl_ms": 0.925,
+          "excl_pct": 3.16,
+          "incl_ms": 2.132,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 2,
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1
+          },
+          "unsupported_attrs": {
+            "is_valid_type": 1,
+            "is_valid_length": 1
+          },
+          "arg_types": [
+            [
+              "Binary",
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "binary.py:33:is_valid_type",
+          "ncalls": 2400,
+          "excl_ms": 0.923,
+          "excl_pct": 3.15,
+          "incl_ms": 1.369,
+          "has_loop": false,
+          "blocker": "object_arg_types",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "type",
+              "bytes"
+            ],
+            [
+              "type",
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "lists.py:26:is_sedes",
+          "ncalls": 2200,
+          "excl_ms": 0.837,
+          "excl_pct": 2.86,
+          "incl_ms": 1.655,
+          "has_loop": false,
+          "blocker": "object_arg_types",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "type"
+            ],
+            [
+              "Binary"
+            ]
+          ]
+        },
+        {
+          "func": "<frozen abc>:117:__instancecheck__",
+          "ncalls": 2600,
+          "excl_ms": 0.793,
+          "excl_pct": 2.71,
+          "incl_ms": 2.723,
+          "has_loop": false,
+          "blocker": "object_arg_types",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "ABCMeta",
+              "list"
+            ],
+            [
+              "SerializableBase",
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "functional.py:45:inner",
+          "ncalls": 400,
+          "excl_ms": 0.72,
+          "excl_pct": 2.46,
+          "incl_ms": 5.897,
+          "has_loop": false,
+          "blocker": "dict_set_containers",
+          "unsupported_ops": {
+            "BUILD_MAP": 1,
+            "DICT_MERGE": 1,
+            "CALL_FUNCTION_EX": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "codec.py:57:<genexpr>",
+          "ncalls": 1400,
+          "excl_ms": 0.674,
+          "excl_pct": 2.31,
+          "incl_ms": 6.322,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RETURN_GENERATOR": 1,
+            "YIELD_VALUE": 1,
+            "CALL_INTRINSIC_1": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "list_iterator"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 9.275,
+      "paired_epona_ms": 9.405,
+      "ratio": 1.014,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "ethereum-checksum",
+      "iters": 200,
+      "profiled_wall_ms": 31.044,
+      "python_time_pct": 76.4,
+      "c_ext_time_pct": 23.6,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 39.5,
+        "c_builtin_or_extension": 23.6,
+        "generator_iterator": 19.0,
+        "loop_free_helper": 7.4,
+        "dict_set_containers": 6.8,
+        "unsupported_opcodes": 2.0,
+        "kwargs_varargs_calls": 1.5,
+        "object_arg_types": 0.1
+      },
+      "top_python_functions": [
+        {
+          "func": "address.py:134:<genexpr>",
+          "ncalls": 8200,
+          "excl_ms": 5.885,
+          "excl_pct": 19.04,
+          "incl_ms": 7.48,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RETURN_GENERATOR": 1,
+            "YIELD_VALUE": 1,
+            "CALL_INTRINSIC_1": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "upper": 1
+          },
+          "arg_types": [
+            [
+              "range_iterator"
+            ]
+          ]
+        },
+        {
+          "func": "decorators.py:36:_has_one_val",
+          "ncalls": 400,
+          "excl_ms": 1.487,
+          "excl_pct": 4.81,
+          "incl_ms": 1.982,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 1
+          },
+          "unsupported_attrs": {
+            "chain": 1,
+            "values": 1
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "keccak.py:72:__init__",
+          "ncalls": 200,
+          "excl_ms": 1.361,
+          "excl_pct": 4.4,
+          "incl_ms": 3.094,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 5,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "keccak_init": 1,
+            "address_of": 1,
+            "digest_size": 1,
+            "get": 1,
+            "keccak_destroy": 1
+          },
+          "arg_types": [
+            [
+              "Keccak_Hash",
+              "bytes",
+              "int",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "decorators.py:79:wrapper",
+          "ncalls": 400,
+          "excl_ms": 1.334,
+          "excl_pct": 4.32,
+          "incl_ms": 6.478,
+          "has_loop": false,
+          "blocker": "dict_set_containers",
+          "unsupported_ops": {
+            "BUILD_MAP": 3,
+            "DICT_MERGE": 3,
+            "CALL_FUNCTION_EX": 3,
+            "CONTAINS_OP": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "address.py:125:to_checksum_address",
+          "ncalls": 200,
+          "excl_ms": 1.127,
+          "excl_pct": 3.65,
+          "incl_ms": 30.859,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_CELL": 2,
+            "STORE_DEREF": 2,
+            "LOAD_CLOSURE": 2,
+            "KW_NAMES": 1,
+            "MAKE_FUNCTION": 1
+          },
+          "unsupported_attrs": {
+            "join": 1
+          },
+          "arg_types": [
+            [
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "keccak.py:108:digest",
+          "ncalls": 200,
+          "excl_ms": 1.063,
+          "excl_pct": 3.44,
+          "incl_ms": 1.96,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "digest_size": 2,
+            "keccak_digest": 1,
+            "_state": 1,
+            "get": 1,
+            "_padding": 1
+          },
+          "arg_types": [
+            [
+              "Keccak_Hash"
+            ]
+          ]
+        },
+        {
+          "func": "hexadecimal.py:43:is_0x_prefixed",
+          "ncalls": 1000,
+          "excl_ms": 0.84,
+          "excl_pct": 2.72,
+          "incl_ms": 1.86,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "startswith": 1
+          },
+          "arg_types": [
+            [
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "keccak.py:146:new",
+          "ncalls": 200,
+          "excl_ms": 0.812,
+          "excl_pct": 2.63,
+          "incl_ms": 4.176,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 5,
+            "CONTAINS_OP": 3,
+            "POP_JUMP_IF_NONE": 1
+          },
+          "unsupported_attrs": {
+            "pop": 4
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "keccak.py:91:update",
+          "ncalls": 200,
+          "excl_ms": 0.598,
+          "excl_pct": 1.93,
+          "incl_ms": 0.914,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 2
+          },
+          "unsupported_attrs": {
+            "_digest_done": 1,
+            "_update_after_digest": 1,
+            "keccak_absorb": 1,
+            "_state": 1,
+            "get": 1
+          },
+          "arg_types": [
+            [
+              "Keccak_Hash",
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "hexadecimal.py:31:encode_hex",
+          "ncalls": 200,
+          "excl_ms": 0.597,
+          "excl_pct": 1.93,
+          "incl_ms": 1.637,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "encode": 1,
+            "hexlify": 1,
+            "decode": 1
+          },
+          "arg_types": [
+            [
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "types.py:21:is_text",
+          "ncalls": 1600,
+          "excl_ms": 0.554,
+          "excl_pct": 1.79,
+          "incl_ms": 0.837,
+          "has_loop": false,
+          "blocker": "loop_free_helper",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "crypto.py:15:keccak",
+          "ncalls": 200,
+          "excl_ms": 0.509,
+          "excl_pct": 1.65,
+          "incl_ms": 10.606,
+          "has_loop": false,
+          "blocker": "loop_free_helper",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "NoneType",
+              "NoneType",
+              "str"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 10.99,
+      "paired_epona_ms": 10.671,
+      "ratio": 0.971,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "ethereum-keccak",
+      "iters": 200,
+      "profiled_wall_ms": 11.52,
+      "python_time_pct": 92.8,
+      "c_ext_time_pct": 7.2,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 82.1,
+        "c_builtin_or_extension": 7.2,
+        "loop_free_helper": 5.2,
+        "dict_set_containers": 4.5,
+        "unsupported_opcodes": 0.8,
+        "object_arg_types": 0.3
+      },
+      "top_python_functions": [
+        {
+          "func": "keccak.py:91:update",
+          "ncalls": 200,
+          "excl_ms": 4.582,
+          "excl_pct": 39.97,
+          "incl_ms": 4.821,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 2
+          },
+          "unsupported_attrs": {
+            "_digest_done": 1,
+            "_update_after_digest": 1,
+            "keccak_absorb": 1,
+            "_state": 1,
+            "get": 1
+          },
+          "arg_types": [
+            [
+              "Keccak_Hash",
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "keccak.py:72:__init__",
+          "ncalls": 200,
+          "excl_ms": 0.91,
+          "excl_pct": 7.94,
+          "incl_ms": 6.3,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 5,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "keccak_init": 1,
+            "address_of": 1,
+            "digest_size": 1,
+            "get": 1,
+            "keccak_destroy": 1
+          },
+          "arg_types": [
+            [
+              "Keccak_Hash",
+              "bytes",
+              "int",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "keccak.py:108:digest",
+          "ncalls": 200,
+          "excl_ms": 0.874,
+          "excl_pct": 7.62,
+          "incl_ms": 1.451,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "digest_size": 2,
+            "keccak_digest": 1,
+            "_state": 1,
+            "get": 1,
+            "_padding": 1
+          },
+          "arg_types": [
+            [
+              "Keccak_Hash"
+            ]
+          ]
+        },
+        {
+          "func": "decorators.py:36:_has_one_val",
+          "ncalls": 200,
+          "excl_ms": 0.633,
+          "excl_pct": 5.52,
+          "incl_ms": 0.828,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 1
+          },
+          "unsupported_attrs": {
+            "chain": 1,
+            "values": 1
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "keccak.py:146:new",
+          "ncalls": 200,
+          "excl_ms": 0.533,
+          "excl_pct": 4.65,
+          "incl_ms": 7.049,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 5,
+            "CONTAINS_OP": 3,
+            "POP_JUMP_IF_NONE": 1
+          },
+          "unsupported_attrs": {
+            "pop": 4
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "crypto.py:15:keccak",
+          "ncalls": 200,
+          "excl_ms": 0.34,
+          "excl_pct": 2.96,
+          "incl_ms": 11.43,
+          "has_loop": false,
+          "blocker": "loop_free_helper",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "bytes",
+              "NoneType",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "pycryptodome.py:35:keccak256",
+          "ncalls": 200,
+          "excl_ms": 0.322,
+          "excl_pct": 2.81,
+          "incl_ms": 8.851,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 1
+          },
+          "unsupported_attrs": {
+            "new": 1,
+            "digest": 1
+          },
+          "arg_types": [
+            [
+              "CryptodomeBackend",
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "decorators.py:79:wrapper",
+          "ncalls": 200,
+          "excl_ms": 0.312,
+          "excl_pct": 2.73,
+          "incl_ms": 1.755,
+          "has_loop": false,
+          "blocker": "dict_set_containers",
+          "unsupported_ops": {
+            "BUILD_MAP": 3,
+            "DICT_MERGE": 3,
+            "CALL_FUNCTION_EX": 3,
+            "CONTAINS_OP": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "__init__.py:49:create_string_buffer",
+          "ncalls": 200,
+          "excl_ms": 0.286,
+          "excl_pct": 2.5,
+          "incl_ms": 0.4,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "STORE_ATTR": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "audit": 2
+          },
+          "arg_types": [
+            [
+              "int",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "main.py:39:__call__",
+          "ncalls": 200,
+          "excl_ms": 0.251,
+          "excl_pct": 2.19,
+          "incl_ms": 9.336,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "hasher": 1
+          },
+          "arg_types": [
+            [
+              "Keccak256",
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "decorators.py:42:_assert_one_val",
+          "ncalls": 200,
+          "excl_ms": 0.198,
+          "excl_pct": 1.73,
+          "incl_ms": 1.026,
+          "has_loop": false,
+          "blocker": "dict_set_containers",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 2,
+            "BUILD_MAP": 1,
+            "DICT_MERGE": 1,
+            "CALL_FUNCTION_EX": 1,
+            "BUILD_STRING": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "_raw_api.py:288:__del__",
+          "ncalls": 200,
+          "excl_ms": 0.191,
+          "excl_pct": 1.66,
+          "incl_ms": 0.191,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_EXCEPT": 2,
+            "RERAISE": 2,
+            "POP_JUMP_IF_NONE": 1,
+            "STORE_ATTR": 1,
+            "PUSH_EXC_INFO": 1
+          },
+          "unsupported_attrs": {
+            "_raw_pointer": 2,
+            "_destructor": 1
+          },
+          "arg_types": [
+            [
+              "SmartPointer"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 7.271,
+      "paired_epona_ms": 7.24,
+      "ratio": 0.996,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "ethereum-sign-recover",
+      "iters": 40,
+      "profiled_wall_ms": 52.95,
+      "python_time_pct": 67.2,
+      "c_ext_time_pct": 32.8,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 45.2,
+        "c_builtin_or_extension": 32.8,
+        "loop_free_helper": 6.4,
+        "dict_set_containers": 6.1,
+        "string_slice_ops": 2.8,
+        "generator_iterator": 2.6,
+        "unsupported_opcodes": 1.3,
+        "kwargs_varargs_calls": 1.3,
+        "object_arg_types": 0.9,
+        "try_except_control_flow": 0.6
+      },
+      "top_python_functions": [
+        {
+          "func": "decorators.py:36:_has_one_val",
+          "ncalls": 720,
+          "excl_ms": 2.476,
+          "excl_pct": 4.68,
+          "incl_ms": 3.075,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 1
+          },
+          "unsupported_attrs": {
+            "chain": 1,
+            "values": 1
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "decorators.py:79:wrapper",
+          "ncalls": 720,
+          "excl_ms": 1.695,
+          "excl_pct": 3.2,
+          "incl_ms": 11.834,
+          "has_loop": false,
+          "blocker": "dict_set_containers",
+          "unsupported_ops": {
+            "BUILD_MAP": 3,
+            "DICT_MERGE": 3,
+            "CALL_FUNCTION_EX": 3,
+            "CONTAINS_OP": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "conversions.py:117:to_bytes",
+          "ncalls": 480,
+          "excl_ms": 1.43,
+          "excl_pct": 2.7,
+          "incl_ms": 7.898,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NONE": 2,
+            "KW_NAMES": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "encode": 1
+          },
+          "arg_types": [
+            [
+              "int",
+              "NoneType",
+              "NoneType"
+            ],
+            [
+              "NoneType",
+              "str",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "address.py:134:<genexpr>",
+          "ncalls": 1640,
+          "excl_ms": 1.352,
+          "excl_pct": 2.55,
+          "incl_ms": 1.691,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RETURN_GENERATOR": 1,
+            "YIELD_VALUE": 1,
+            "CALL_INTRINSIC_1": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "upper": 1
+          },
+          "arg_types": [
+            [
+              "range_iterator"
+            ]
+          ]
+        },
+        {
+          "func": "keccak.py:72:__init__",
+          "ncalls": 160,
+          "excl_ms": 1.266,
+          "excl_pct": 2.39,
+          "incl_ms": 2.713,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 5,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "keccak_init": 1,
+            "address_of": 1,
+            "digest_size": 1,
+            "get": 1,
+            "keccak_destroy": 1
+          },
+          "arg_types": [
+            [
+              "Keccak_Hash",
+              "bytes",
+              "int",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "keccak.py:108:digest",
+          "ncalls": 160,
+          "excl_ms": 0.951,
+          "excl_pct": 1.8,
+          "incl_ms": 1.641,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "digest_size": 2,
+            "keccak_digest": 1,
+            "_state": 1,
+            "get": 1,
+            "_padding": 1
+          },
+          "arg_types": [
+            [
+              "Keccak_Hash"
+            ]
+          ]
+        },
+        {
+          "func": "functools.py:35:update_wrapper",
+          "ncalls": 200,
+          "excl_ms": 0.924,
+          "excl_pct": 1.75,
+          "incl_ms": 1.904,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_EXCEPT": 2,
+            "RERAISE": 2,
+            "BUILD_MAP": 1,
+            "STORE_ATTR": 1,
+            "PUSH_EXC_INFO": 1
+          },
+          "unsupported_attrs": {
+            "update": 1
+          },
+          "arg_types": [
+            [
+              "function",
+              "function",
+              "tuple",
+              "tuple"
+            ]
+          ]
+        },
+        {
+          "func": "decorators.py:42:_assert_one_val",
+          "ncalls": 720,
+          "excl_ms": 0.734,
+          "excl_pct": 1.39,
+          "incl_ms": 3.808,
+          "has_loop": false,
+          "blocker": "dict_set_containers",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 2,
+            "BUILD_MAP": 1,
+            "DICT_MERGE": 1,
+            "CALL_FUNCTION_EX": 1,
+            "BUILD_STRING": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "keccak.py:146:new",
+          "ncalls": 160,
+          "excl_ms": 0.7,
+          "excl_pct": 1.32,
+          "incl_ms": 3.629,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 5,
+            "CONTAINS_OP": 3,
+            "POP_JUMP_IF_NONE": 1
+          },
+          "unsupported_attrs": {
+            "pop": 4
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "decorators.py:23:__get__",
+          "ncalls": 200,
+          "excl_ms": 0.678,
+          "excl_pct": 1.28,
+          "incl_ms": 2.787,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_CELL": 3,
+            "LOAD_CLOSURE": 3,
+            "MAKE_FUNCTION": 1
+          },
+          "unsupported_attrs": {
+            "wraps": 1,
+            "method": 1
+          },
+          "arg_types": [
+            [
+              "combomethod",
+              "NoneType",
+              "ABCMeta"
+            ]
+          ]
+        },
+        {
+          "func": "types.py:13:is_integer",
+          "ncalls": 1320,
+          "excl_ms": 0.658,
+          "excl_pct": 1.24,
+          "incl_ms": 1.091,
+          "has_loop": false,
+          "blocker": "loop_free_helper",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "conversions.py:39:to_hex",
+          "ncalls": 200,
+          "excl_ms": 0.618,
+          "excl_pct": 1.17,
+          "incl_ms": 1.556,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NONE": 2,
+            "RAISE_VARARGS": 2,
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1
+          },
+          "unsupported_attrs": {
+            "lower": 1,
+            "encode": 1
+          },
+          "arg_types": [
+            [
+              "int",
+              "NoneType",
+              "NoneType"
+            ],
+            [
+              "bytes",
+              "NoneType",
+              "NoneType"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 27.077,
+      "paired_epona_ms": 27.038,
+      "ratio": 0.999,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "django_template",
+      "iters": 25,
+      "profiled_wall_ms": 673.141,
+      "python_time_pct": 77.3,
+      "c_ext_time_pct": 22.7,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 67.5,
+        "c_builtin_or_extension": 22.7,
+        "dict_set_containers": 4.1,
+        "generator_iterator": 3.3,
+        "loop_free_helper": 1.8,
+        "object_arg_types": 0.6,
+        "kwargs_varargs_calls": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "defaulttags.py:191:render",
+          "ncalls": 2025,
+          "excl_ms": 94.92,
+          "excl_pct": 14.1,
+          "incl_ms": 671.481,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_EXCEPT": 4,
+            "RERAISE": 4,
+            "PUSH_EXC_INFO": 2,
+            "CONTAINS_OP": 1,
+            "BUILD_MAP": 1
+          },
+          "unsupported_attrs": {
+            "loopvars": 3,
+            "push": 1,
+            "sequence": 1,
+            "resolve": 1,
+            "nodelist_empty": 1
+          },
+          "arg_types": [
+            [
+              "ForNode",
+              "Context"
+            ]
+          ]
+        },
+        {
+          "func": "base.py:802:resolve",
+          "ncalls": 22025,
+          "excl_ms": 55.987,
+          "excl_pct": 8.32,
+          "incl_ms": 379.645,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_EXCEPT": 4,
+            "LIST_EXTEND": 2,
+            "CALL_INTRINSIC_1": 2,
+            "CALL_FUNCTION_EX": 2,
+            "RERAISE": 2
+          },
+          "unsupported_attrs": {
+            "var": 3,
+            "resolve": 2,
+            "is_var": 1,
+            "filters": 1,
+            "use_tz": 1
+          },
+          "arg_types": [
+            [
+              "FilterExpression",
+              "Context",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "functional.py:224:wrapper",
+          "ncalls": 22025,
+          "excl_ms": 43.453,
+          "excl_pct": 6.46,
+          "incl_ms": 174.585,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BUILD_MAP": 2,
+            "DICT_MERGE": 2,
+            "CALL_FUNCTION_EX": 2,
+            "MAKE_FUNCTION": 1
+          },
+          "unsupported_attrs": {
+            "chain": 1,
+            "values": 1
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "html.py:120:conditional_escape",
+          "ncalls": 40000,
+          "excl_ms": 39.529,
+          "excl_pct": 5.87,
+          "incl_ms": 225.001,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "__html__": 1
+          },
+          "arg_types": [
+            [
+              "str"
+            ],
+            [
+              "SafeString"
+            ]
+          ]
+        },
+        {
+          "func": "base.py:1139:render_value_in_context",
+          "ncalls": 20000,
+          "excl_ms": 31.887,
+          "excl_pct": 4.74,
+          "incl_ms": 88.316,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 2
+          },
+          "unsupported_attrs": {
+            "use_tz": 1,
+            "use_l10n": 1,
+            "autoescape": 1
+          },
+          "arg_types": [
+            [
+              "SafeString",
+              "Context"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:12:escape",
+          "ncalls": 20000,
+          "excl_ms": 30.735,
+          "excl_pct": 4.57,
+          "incl_ms": 57.683,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "replace": 5
+          },
+          "arg_types": [
+            [
+              "str",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "defaultfilters.py:44:_dec",
+          "ncalls": 20000,
+          "excl_ms": 27.689,
+          "excl_pct": 4.11,
+          "incl_ms": 235.611,
+          "has_loop": false,
+          "blocker": "dict_set_containers",
+          "unsupported_ops": {
+            "LIST_EXTEND": 1,
+            "CALL_INTRINSIC_1": 1,
+            "BUILD_MAP": 1,
+            "DICT_MERGE": 1,
+            "CALL_FUNCTION_EX": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "base.py:964:_resolve_lookup",
+          "ncalls": 22025,
+          "excl_ms": 25.106,
+          "excl_pct": 3.73,
+          "incl_ms": 54.855,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RERAISE": 15,
+            "POP_EXCEPT": 13,
+            "PUSH_EXC_INFO": 7,
+            "CHECK_EXC_MATCH": 7,
+            "RAISE_VARARGS": 6
+          },
+          "unsupported_attrs": {
+            "template": 4,
+            "engine": 4,
+            "string_if_invalid": 4,
+            "lookups": 1,
+            "bind": 1
+          },
+          "arg_types": [
+            [
+              "Variable",
+              "Context"
+            ]
+          ]
+        },
+        {
+          "func": "html.py:52:escape",
+          "ncalls": 20000,
+          "excl_ms": 22.033,
+          "excl_pct": 3.27,
+          "incl_ms": 79.716,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "escape": 1
+          },
+          "arg_types": [
+            [
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "context.py:83:__getitem__",
+          "ncalls": 24025,
+          "excl_ms": 21.545,
+          "excl_pct": 3.2,
+          "incl_ms": 21.545,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "CONTAINS_OP": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "dicts": 1
+          },
+          "arg_types": [
+            [
+              "Context",
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "functional.py:226:<genexpr>",
+          "ncalls": 44050,
+          "excl_ms": 19.205,
+          "excl_pct": 2.85,
+          "incl_ms": 23.755,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RETURN_GENERATOR": 1,
+            "YIELD_VALUE": 1,
+            "CALL_INTRINSIC_1": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "chain"
+            ]
+          ]
+        },
+        {
+          "func": "base.py:1164:render",
+          "ncalls": 20000,
+          "excl_ms": 17.946,
+          "excl_pct": 2.67,
+          "incl_ms": 477.256,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_EXCEPT": 2,
+            "RERAISE": 2,
+            "PUSH_EXC_INFO": 1,
+            "CHECK_EXC_MATCH": 1
+          },
+          "unsupported_attrs": {
+            "filter_expression": 1,
+            "resolve": 1
+          },
+          "arg_types": [
+            [
+              "VariableNode",
+              "Context"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 179.37,
+      "paired_epona_ms": 190.104,
+      "ratio": 1.06,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "sqlalchemy_compile",
+      "iters": 15,
+      "profiled_wall_ms": 1057.277,
+      "python_time_pct": 87.3,
+      "c_ext_time_pct": 12.7,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 80.7,
+        "c_builtin_or_extension": 12.7,
+        "generator_iterator": 3.7,
+        "dict_set_containers": 1.3,
+        "object_arg_types": 0.8,
+        "kwargs_varargs_calls": 0.6,
+        "dynamic_def_import": 0.1,
+        "unsupported_opcodes": 0.1
+      },
+      "top_python_functions": [
+        {
+          "func": "coercions.py:323:expect",
+          "ncalls": 12000,
+          "excl_ms": 55.391,
+          "excl_pct": 5.25,
+          "incl_ms": 114.93,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "DICT_MERGE": 6,
+            "CALL_FUNCTION_EX": 6,
+            "BUILD_MAP": 5,
+            "KW_NAMES": 2,
+            "POP_JUMP_IF_NONE": 2
+          },
+          "unsupported_attrs": {
+            "PyWrapper": 2,
+            "_literal_coercion": 2,
+            "__clause_element__": 2,
+            "_propagate_attrs": 2,
+            "_post_coercion": 2
+          },
+          "arg_types": [
+            [
+              "type",
+              "Column"
+            ],
+            [
+              "type",
+              "sum"
+            ]
+          ]
+        },
+        {
+          "func": "visitors.py:116:_compiler_dispatch",
+          "ncalls": 15600,
+          "excl_ms": 50.354,
+          "excl_pct": 4.77,
+          "incl_ms": 731.368,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RERAISE": 3,
+            "BUILD_MAP": 2,
+            "DICT_MERGE": 2,
+            "CALL_FUNCTION_EX": 2,
+            "POP_EXCEPT": 2
+          },
+          "unsupported_attrs": {
+            "visit_unsupported_compilation": 1
+          },
+          "arg_types": [
+            [
+              "Column",
+              "StrSQLCompiler"
+            ],
+            [
+              "Select",
+              "StrSQLCompiler"
+            ]
+          ]
+        },
+        {
+          "func": "langhelpers.py:553:get_cls_kwargs",
+          "ncalls": 17400,
+          "excl_ms": 38.783,
+          "excl_pct": 3.67,
+          "incl_ms": 59.164,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 2,
+            "IS_OP": 1,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "LOAD_ASSERTION_ERROR": 1,
+            "FORMAT_VALUE": 1
+          },
+          "unsupported_attrs": {
+            "__dict__": 1,
+            "get": 1,
+            "FunctionType": 1,
+            "__code__": 1,
+            "CodeType": 1
+          },
+          "arg_types": [
+            [
+              "type"
+            ]
+          ]
+        },
+        {
+          "func": "util.py:983:reduce_columns",
+          "ncalls": 600,
+          "excl_ms": 26.359,
+          "excl_pct": 2.5,
+          "incl_ms": 58.196,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_CELL": 3,
+            "STORE_DEREF": 3,
+            "LOAD_CLOSURE": 3,
+            "RERAISE": 3,
+            "POP_EXCEPT": 3
+          },
+          "unsupported_attrs": {
+            "pop": 2,
+            "difference": 2,
+            "name": 2,
+            "OrderedSet": 1,
+            "column_set": 1
+          },
+          "arg_types": [
+            [
+              "generator"
+            ]
+          ]
+        },
+        {
+          "func": "compiler.py:2797:visit_column",
+          "ncalls": 5400,
+          "excl_ms": 25.403,
+          "excl_pct": 2.41,
+          "incl_ms": 69.037,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NONE": 2,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "LOAD_ASSERTION_ERROR": 1,
+            "RAISE_VARARGS": 1,
+            "CONTAINS_OP": 1
+          },
+          "unsupported_attrs": {
+            "preparer": 4,
+            "name": 2,
+            "_truncated_label": 2,
+            "_truncated_identifier": 2,
+            "_tq_label": 2
+          },
+          "arg_types": [
+            [
+              "StrSQLCompiler",
+              "Column",
+              "NoneType",
+              "bool",
+              "tuple",
+              "dict"
+            ],
+            [
+              "StrSQLCompiler",
+              "Column",
+              "method",
+              "bool",
+              "tuple",
+              "dict"
+            ]
+          ]
+        },
+        {
+          "func": "app_census.py:72:compile_queries",
+          "ncalls": 15,
+          "excl_ms": 24.802,
+          "excl_pct": 2.35,
+          "incl_ms": 1056.898,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "c": 9,
+            "id": 3,
+            "name": 2,
+            "select": 1,
+            "func": 1
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "type_api.py:2471:adapt_type",
+          "ncalls": 3000,
+          "excl_ms": 15.843,
+          "excl_pct": 1.5,
+          "incl_ms": 18.08,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_EXCEPT": 2,
+            "RERAISE": 2,
+            "BINARY_SLICE": 1,
+            "PUSH_EXC_INFO": 1,
+            "CHECK_EXC_MATCH": 1
+          },
+          "unsupported_attrs": {
+            "__class__": 2,
+            "__mro__": 1,
+            "adapt": 1
+          },
+          "arg_types": [
+            [
+              "Integer",
+              "dict"
+            ],
+            [
+              "String",
+              "dict"
+            ]
+          ]
+        },
+        {
+          "func": "compiler.py:8322:_requires_quotes",
+          "ncalls": 5400,
+          "excl_ms": 15.37,
+          "excl_pct": 1.46,
+          "incl_ms": 23.758,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "CONTAINS_OP": 2
+          },
+          "unsupported_attrs": {
+            "lower": 1,
+            "reserved_words": 1,
+            "illegal_initial_characters": 1,
+            "legal_characters": 1,
+            "match": 1
+          },
+          "arg_types": [
+            [
+              "IdentifierPreparer",
+              "quoted_name"
+            ],
+            [
+              "IdentifierPreparer",
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "compiler.py:4907:_label_select_column",
+          "ncalls": 1800,
+          "excl_ms": 14.806,
+          "excl_pct": 1.4,
+          "incl_ms": 215.76,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "IS_OP": 4,
+            "KW_NAMES": 4,
+            "LOAD_CLOSURE": 3,
+            "LOAD_ASSERTION_ERROR": 3,
+            "RAISE_VARARGS": 3
+          },
+          "unsupported_attrs": {
+            "dialect": 2,
+            "_truncated_label": 2,
+            "type": 1,
+            "dialect_impl": 1,
+            "_has_column_expression": 1
+          },
+          "arg_types": [
+            [
+              "StrSQLCompiler",
+              "Select",
+              "Column",
+              "bool",
+              "bool",
+              "dict",
+              "NoneType",
+              "quoted_name",
+              "quoted_name",
+              "bool",
+              "bool",
+              "bool",
+              "bool"
+            ],
+            [
+              "StrSQLCompiler",
+              "Select",
+              "Label",
+              "bool",
+              "bool",
+              "dict",
+              "NoneType",
+              "str",
+              "str",
+              "bool",
+              "bool",
+              "bool",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "compiler.py:5202:visit_select",
+          "ncalls": 600,
+          "excl_ms": 14.193,
+          "excl_pct": 1.34,
+          "incl_ms": 729.383,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "DICT_MERGE": 9,
+            "CALL_FUNCTION_EX": 9,
+            "POP_JUMP_IF_NONE": 8,
+            "BUILD_MAP": 7,
+            "RERAISE": 6
+          },
+          "unsupported_attrs": {
+            "stack": 4,
+            "process": 3,
+            "columns_plus_names": 3,
+            "_compile_state_factory": 2,
+            "statement": 2
+          },
+          "arg_types": [
+            [
+              "StrSQLCompiler",
+              "Select",
+              "bool",
+              "bool",
+              "NoneType",
+              "NoneType",
+              "NoneType",
+              "bool",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "selectable.py:5022:_normalize_froms",
+          "ncalls": 600,
+          "excl_ms": 13.525,
+          "excl_pct": 1.28,
+          "incl_ms": 33.227,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RERAISE": 2,
+            "MAKE_CELL": 1,
+            "IS_OP": 1,
+            "RAISE_VARARGS": 1,
+            "CONTAINS_OP": 1
+          },
+          "unsupported_attrs": {
+            "_cloned_set": 2,
+            "update": 2,
+            "element": 1,
+            "InvalidRequestError": 1,
+            "intersection": 1
+          },
+          "arg_types": [
+            [
+              "type",
+              "chain",
+              "Select",
+              "dict"
+            ]
+          ]
+        },
+        {
+          "func": "langhelpers.py:1609:constructor_copy",
+          "ncalls": 3000,
+          "excl_ms": 13.458,
+          "excl_pct": 1.27,
+          "incl_ms": 85.905,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_CELL": 1,
+            "LOAD_CLOSURE": 1,
+            "MAKE_FUNCTION": 1,
+            "BUILD_MAP": 1,
+            "DICT_MERGE": 1
+          },
+          "unsupported_attrs": {
+            "update": 1,
+            "difference": 1
+          },
+          "arg_types": [
+            [
+              "Integer",
+              "type"
+            ],
+            [
+              "String",
+              "type"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 601.587,
+      "paired_epona_ms": 624.544,
+      "ratio": 1.038,
+      "native_hits": 0,
+      "compile_triggers": 1
+    },
+    {
+      "workload": "jinja2_render",
+      "iters": 40,
+      "profiled_wall_ms": 176.969,
+      "python_time_pct": 64.2,
+      "c_ext_time_pct": 35.8,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 45.9,
+        "c_builtin_or_extension": 35.8,
+        "generator_iterator": 18.3,
+        "object_arg_types": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "__init__.py:24:escape",
+          "ncalls": 48000,
+          "excl_ms": 44.821,
+          "excl_pct": 25.34,
+          "incl_ms": 117.27,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "IS_OP": 1
+          },
+          "unsupported_attrs": {
+            "__html__": 1
+          },
+          "arg_types": [
+            [
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:122:__new__",
+          "ncalls": 48000,
+          "excl_ms": 34.725,
+          "excl_pct": 19.63,
+          "incl_ms": 60.758,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "LOAD_SUPER_ATTR": 2,
+            "POP_JUMP_IF_NOT_NONE": 1
+          },
+          "unsupported_attrs": {
+            "__html__": 1
+          },
+          "arg_types": [
+            [
+              "type",
+              "str",
+              "NoneType",
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "<template>:4:root",
+          "ncalls": 152120,
+          "excl_ms": 32.26,
+          "excl_pct": 18.24,
+          "incl_ms": 149.554,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "YIELD_VALUE": 7,
+            "BUILD_MAP": 2,
+            "RETURN_GENERATOR": 1,
+            "IS_OP": 1,
+            "KW_NAMES": 1
+          },
+          "unsupported_attrs": {
+            "resolve_or_missing": 1,
+            "undefined": 1,
+            "concat": 1
+          },
+          "arg_types": [
+            [
+              "Context",
+              "_MissingType",
+              "Environment"
+            ]
+          ]
+        },
+        {
+          "func": "runtime.py:93:new_context",
+          "ncalls": 40,
+          "excl_ms": 0.551,
+          "excl_pct": 0.31,
+          "incl_ms": 1.661,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BUILD_MAP": 2,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "DICT_MERGE": 1,
+            "CALL_FUNCTION_EX": 1,
+            "IS_OP": 1
+          },
+          "unsupported_attrs": {
+            "items": 1,
+            "context_class": 1
+          },
+          "arg_types": [
+            [
+              "Environment",
+              "NoneType",
+              "dict",
+              "dict",
+              "bool",
+              "ChainMap",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:1023:__iter__",
+          "ncalls": 80,
+          "excl_ms": 0.36,
+          "excl_pct": 0.2,
+          "incl_ms": 0.383,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BUILD_MAP": 1
+          },
+          "unsupported_attrs": {
+            "fromkeys": 1,
+            "maps": 1
+          },
+          "arg_types": [
+            [
+              "ChainMap"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:1009:__getitem__",
+          "ncalls": 240,
+          "excl_ms": 0.265,
+          "excl_pct": 0.15,
+          "incl_ms": 0.265,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_EXCEPT": 2,
+            "RERAISE": 2,
+            "PUSH_EXC_INFO": 1,
+            "CHECK_EXC_MATCH": 1
+          },
+          "unsupported_attrs": {
+            "maps": 1,
+            "__missing__": 1
+          },
+          "arg_types": [
+            [
+              "ChainMap",
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "runtime.py:165:__init__",
+          "ncalls": 40,
+          "excl_ms": 0.189,
+          "excl_pct": 0.11,
+          "incl_ms": 0.39,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 8,
+            "BUILD_MAP": 2,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "MAP_ADD": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "environment": 1,
+            "items": 1
+          },
+          "arg_types": [
+            [
+              "Context",
+              "Environment",
+              "dict",
+              "NoneType",
+              "dict",
+              "ChainMap"
+            ]
+          ]
+        },
+        {
+          "func": "environment.py:1275:render",
+          "ncalls": 40,
+          "excl_ms": 0.184,
+          "excl_pct": 0.1,
+          "incl_ms": 176.811,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BUILD_MAP": 2,
+            "DICT_MERGE": 2,
+            "CALL_FUNCTION_EX": 2,
+            "POP_EXCEPT": 2,
+            "RERAISE": 2
+          },
+          "unsupported_attrs": {
+            "environment": 3,
+            "is_async": 1,
+            "run": 1,
+            "render_async": 1,
+            "new_context": 1
+          },
+          "arg_types": [
+            [
+              "Template"
+            ]
+          ]
+        },
+        {
+          "func": "<frozen _collections_abc>:868:__iter__",
+          "ncalls": 280,
+          "excl_ms": 0.086,
+          "excl_pct": 0.05,
+          "incl_ms": 0.332,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RETURN_GENERATOR": 1,
+            "GET_YIELD_FROM_ITER": 1,
+            "SEND": 1,
+            "YIELD_VALUE": 1,
+            "END_SEND": 1
+          },
+          "unsupported_attrs": {
+            "_mapping": 1
+          },
+          "arg_types": [
+            [
+              "KeysView"
+            ]
+          ]
+        },
+        {
+          "func": "<frozen _collections_abc>:819:keys",
+          "ncalls": 40,
+          "excl_ms": 0.059,
+          "excl_pct": 0.03,
+          "incl_ms": 0.07,
+          "has_loop": false,
+          "blocker": "object_arg_types",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "ChainMap"
+            ]
+          ]
+        },
+        {
+          "func": "environment.py:1375:new_context",
+          "ncalls": 40,
+          "excl_ms": 0.035,
+          "excl_pct": 0.02,
+          "incl_ms": 1.696,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "environment": 1,
+            "name": 1,
+            "blocks": 1,
+            "globals": 1
+          },
+          "arg_types": [
+            [
+              "Template",
+              "dict",
+              "bool",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "nodes.py:76:__init__",
+          "ncalls": 40,
+          "excl_ms": 0.027,
+          "excl_pct": 0.02,
+          "incl_ms": 0.039,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 5
+          },
+          "unsupported_attrs": {
+            "autoescape": 3
+          },
+          "arg_types": [
+            [
+              "EvalContext",
+              "Environment",
+              "NoneType"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 55.581,
+      "paired_epona_ms": 55.924,
+      "ratio": 1.006,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "sympy_expand",
+      "iters": 10,
+      "profiled_wall_ms": 251.829,
+      "python_time_pct": 81.1,
+      "c_ext_time_pct": 18.9,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 65.6,
+        "c_builtin_or_extension": 18.9,
+        "generator_iterator": 11.3,
+        "kwargs_varargs_calls": 1.9,
+        "dict_set_containers": 1.3,
+        "object_arg_types": 0.6,
+        "unsupported_opcodes": 0.2,
+        "dynamic_def_import": 0.0,
+        "loop_free_helper": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "sympify.py:124:sympify",
+          "ncalls": 4750,
+          "excl_ms": 16.028,
+          "excl_pct": 6.36,
+          "incl_ms": 86.443,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RERAISE": 8,
+            "RAISE_VARARGS": 7,
+            "IMPORT_NAME": 6,
+            "IMPORT_FROM": 6,
+            "POP_EXCEPT": 5
+          },
+          "unsupported_attrs": {
+            "get": 2,
+            "evaluate": 1,
+            "isscalar": 1,
+            "_sympy_": 1,
+            "flat": 1
+          },
+          "arg_types": [
+            [
+              "Symbol",
+              "NoneType",
+              "bool",
+              "bool",
+              "bool",
+              "NoneType"
+            ],
+            [
+              "int",
+              "NoneType",
+              "bool",
+              "bool",
+              "bool",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "containers.py:260:__new__",
+          "ncalls": 1600,
+          "excl_ms": 11.297,
+          "excl_pct": 4.49,
+          "incl_ms": 59.311,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 2,
+            "RERAISE": 2,
+            "MAKE_FUNCTION": 1,
+            "RAISE_VARARGS": 1,
+            "LIST_EXTEND": 1
+          },
+          "unsupported_attrs": {
+            "items": 1,
+            "__new__": 1
+          },
+          "arg_types": [
+            [
+              "type"
+            ]
+          ]
+        },
+        {
+          "func": "sorting.py:202:ordered",
+          "ncalls": 3480,
+          "excl_ms": 10.669,
+          "excl_pct": 4.24,
+          "incl_ms": 28.378,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 2,
+            "RETURN_GENERATOR": 1,
+            "KW_NAMES": 1,
+            "GET_YIELD_FROM_ITER": 1,
+            "SEND": 1
+          },
+          "unsupported_attrs": {
+            "pop": 1,
+            "extend": 1,
+            "items": 1
+          },
+          "arg_types": [
+            [
+              "list",
+              "NoneType",
+              "bool",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "basic.py:677:free_symbols",
+          "ncalls": 5120,
+          "excl_ms": 10.361,
+          "excl_pct": 4.11,
+          "incl_ms": 17.839,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_FUNCTION": 1,
+            "CALL_FUNCTION_EX": 1
+          },
+          "unsupported_attrs": {
+            "union": 1,
+            "args": 1
+          },
+          "arg_types": [
+            [
+              "Integer"
+            ],
+            [
+              "Pow"
+            ]
+          ]
+        },
+        {
+          "func": "traversal.py:117:_preorder_traversal",
+          "ncalls": 15060,
+          "excl_ms": 10.075,
+          "excl_pct": 4.0,
+          "incl_ms": 12.738,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "YIELD_VALUE": 3,
+            "GET_YIELD_FROM_ITER": 2,
+            "SEND": 2,
+            "END_SEND": 2,
+            "CLEANUP_THROW": 2
+          },
+          "unsupported_attrs": {
+            "_preorder_traversal": 2,
+            "_skip_flag": 1,
+            "_argset": 1,
+            "args": 1
+          },
+          "arg_types": [
+            [
+              "preorder_traversal",
+              "Add",
+              "NoneType"
+            ],
+            [
+              "preorder_traversal",
+              "Integer",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "cache.py:69:wrapper",
+          "ncalls": 8750,
+          "excl_ms": 9.596,
+          "excl_pct": 3.81,
+          "incl_ms": 21.64,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RERAISE": 3,
+            "BUILD_MAP": 2,
+            "DICT_MERGE": 2,
+            "CALL_FUNCTION_EX": 2,
+            "POP_EXCEPT": 2
+          },
+          "unsupported_attrs": {
+            "args": 2,
+            "startswith": 1
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "basic.py:497:__eq__",
+          "ncalls": 3530,
+          "excl_ms": 8.626,
+          "excl_pct": 3.42,
+          "incl_ms": 14.588,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "IS_OP": 1
+          },
+          "unsupported_attrs": {
+            "is_Number": 3,
+            "_hashable_content": 2,
+            "_do_eq_sympify": 1
+          },
+          "arg_types": [
+            [
+              "Mul",
+              "Mul"
+            ],
+            [
+              "Add",
+              "Add"
+            ]
+          ]
+        },
+        {
+          "func": "exprtools.py:293:__init__",
+          "ncalls": 1600,
+          "excl_ms": 8.486,
+          "excl_pct": 3.37,
+          "incl_ms": 93.363,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "IS_OP": 7,
+            "BUILD_MAP": 5,
+            "CONTAINS_OP": 4,
+            "RAISE_VARARGS": 3,
+            "STORE_ATTR": 2
+          },
+          "unsupported_attrs": {
+            "One": 15,
+            "Zero": 6,
+            "NegativeOne": 4,
+            "p": 3,
+            "copy": 2
+          },
+          "arg_types": [
+            [
+              "Factors",
+              "defaultdict"
+            ]
+          ]
+        },
+        {
+          "func": "basic.py:725:<genexpr>",
+          "ncalls": 12600,
+          "excl_ms": 3.847,
+          "excl_pct": 1.53,
+          "incl_ms": 17.184,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RETURN_GENERATOR": 1,
+            "YIELD_VALUE": 1,
+            "CALL_INTRINSIC_1": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "free_symbols": 1
+          },
+          "arg_types": [
+            [
+              "tuple_iterator"
+            ]
+          ]
+        },
+        {
+          "func": "basic.py:1766:walk",
+          "ncalls": 2960,
+          "excl_ms": 3.81,
+          "excl_pct": 1.51,
+          "incl_ms": 27.044,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NONE": 1,
+            "CALL_FUNCTION_EX": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "func": 1
+          },
+          "arg_types": [
+            [
+              "Integer",
+              "function"
+            ],
+            [
+              "Mul",
+              "function"
+            ]
+          ]
+        },
+        {
+          "func": "mul.py:190:__neg__",
+          "ncalls": 1440,
+          "excl_ms": 3.626,
+          "excl_pct": 1.44,
+          "incl_ms": 17.918,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "IS_OP": 3
+          },
+          "unsupported_attrs": {
+            "as_coeff_mul": 1,
+            "ComplexInfinity": 1,
+            "One": 1,
+            "is_Number": 1,
+            "NegativeOne": 1
+          },
+          "arg_types": [
+            [
+              "Mul"
+            ]
+          ]
+        },
+        {
+          "func": "basic.py:906:args",
+          "ncalls": 18090,
+          "excl_ms": 3.513,
+          "excl_pct": 1.39,
+          "incl_ms": 3.513,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "_args": 1
+          },
+          "arg_types": [
+            [
+              "Integer"
+            ],
+            [
+              "Pow"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 191.153,
+      "paired_epona_ms": 197.057,
+      "ratio": 1.031,
+      "native_hits": 0,
+      "compile_triggers": 5
+    },
+    {
+      "workload": "networkx_graph",
+      "iters": 5,
+      "profiled_wall_ms": 673.839,
+      "python_time_pct": 76.8,
+      "c_ext_time_pct": 23.2,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 76.3,
+        "c_builtin_or_extension": 23.2,
+        "object_arg_types": 0.5,
+        "dict_set_containers": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "betweenness.py:402:_single_source_shortest_path_basic",
+          "ncalls": 150,
+          "excl_ms": 278.866,
+          "excl_pct": 41.39,
+          "incl_ms": 477.412,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BUILD_MAP": 2,
+            "CONTAINS_OP": 1
+          },
+          "unsupported_attrs": {
+            "fromkeys": 1,
+            "popleft": 1
+          },
+          "arg_types": [
+            [
+              "Graph",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "betweenness.py:461:_accumulate_basic",
+          "ncalls": 150,
+          "excl_ms": 74.757,
+          "excl_pct": 11.09,
+          "incl_ms": 92.715,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "fromkeys": 1,
+            "pop": 1
+          },
+          "arg_types": [
+            [
+              "dict",
+              "list",
+              "dict",
+              "dict",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "coreviews.py:81:__getitem__",
+          "ncalls": 60000,
+          "excl_ms": 41.885,
+          "excl_pct": 6.22,
+          "incl_ms": 50.4,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "_atlas": 1
+          },
+          "arg_types": [
+            [
+              "AdjacencyView",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "cluster.py:20:triangles",
+          "ncalls": 5,
+          "excl_ms": 25.633,
+          "excl_pct": 3.8,
+          "incl_ms": 54.267,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "CONTAINS_OP": 2,
+            "BUILD_MAP": 2,
+            "RERAISE": 2,
+            "POP_JUMP_IF_NONE": 1,
+            "MAP_ADD": 1
+          },
+          "unsupported_attrs": {
+            "adjacency": 1,
+            "fromkeys": 1,
+            "items": 1,
+            "update": 1
+          },
+          "arg_types": [
+            [
+              "Graph",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "graph.py:508:__getitem__",
+          "ncalls": 60000,
+          "excl_ms": 24.786,
+          "excl_pct": 3.68,
+          "incl_ms": 75.186,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "adj": 1
+          },
+          "arg_types": [
+            [
+              "Graph",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "weighted.py:784:_dijkstra_multisource",
+          "ncalls": 5,
+          "excl_ms": 18.204,
+          "excl_pct": 2.7,
+          "incl_ms": 38.364,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NONE": 6,
+            "POP_JUMP_IF_NOT_NONE": 5,
+            "BUILD_MAP": 3,
+            "CONTAINS_OP": 3,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "get": 2,
+            "_adj": 1,
+            "items": 1,
+            "reverse": 1
+          },
+          "arg_types": [
+            [
+              "Graph",
+              "set",
+              "function",
+              "NoneType",
+              "NoneType",
+              "NoneType",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "coreviews.py:50:__iter__",
+          "ncalls": 60000,
+          "excl_ms": 17.146,
+          "excl_pct": 2.54,
+          "incl_ms": 28.458,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "_atlas": 1
+          },
+          "arg_types": [
+            [
+              "AtlasView"
+            ]
+          ]
+        },
+        {
+          "func": "coreviews.py:44:__init__",
+          "ncalls": 60000,
+          "excl_ms": 8.515,
+          "excl_pct": 1.26,
+          "incl_ms": 8.515,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "AtlasView",
+              "dict"
+            ]
+          ]
+        },
+        {
+          "func": "betweenness.py:16:betweenness_centrality",
+          "ncalls": 5,
+          "excl_ms": 8.208,
+          "excl_pct": 1.22,
+          "incl_ms": 579.79,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 3,
+            "KW_NAMES": 1
+          },
+          "unsupported_attrs": {
+            "fromkeys": 1,
+            "sample": 1,
+            "nodes": 1,
+            "is_directed": 1
+          },
+          "arg_types": [
+            [
+              "Graph",
+              "int",
+              "bool",
+              "NoneType",
+              "bool",
+              "Random"
+            ]
+          ]
+        },
+        {
+          "func": "weighted.py:78:<lambda>",
+          "ncalls": 23920,
+          "excl_ms": 7.55,
+          "excl_pct": 1.12,
+          "incl_ms": 14.324,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "get": 1
+          },
+          "arg_types": [
+            [
+              "int",
+              "int",
+              "dict"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:669:update",
+          "ncalls": 11965,
+          "excl_ms": 6.592,
+          "excl_pct": 0.98,
+          "incl_ms": 26.202,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NONE": 1,
+            "LOAD_SUPER_ATTR": 1
+          },
+          "unsupported_attrs": {
+            "Mapping": 1,
+            "get": 1,
+            "items": 1,
+            "update": 1
+          },
+          "arg_types": [
+            [
+              "Counter",
+              "set"
+            ],
+            [
+              "Counter",
+              "dict"
+            ]
+          ]
+        },
+        {
+          "func": "<frozen abc>:117:__instancecheck__",
+          "ncalls": 11970,
+          "excl_ms": 3.258,
+          "excl_pct": 0.48,
+          "incl_ms": 7.317,
+          "has_loop": false,
+          "blocker": "object_arg_types",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "ABCMeta",
+              "set"
+            ],
+            [
+              "ABCMeta",
+              "list"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 308.14,
+      "paired_epona_ms": 304.442,
+      "ratio": 0.988,
+      "native_hits": 0,
+      "compile_triggers": 1
+    },
+    {
+      "workload": "black_format",
+      "iters": 6,
+      "profiled_wall_ms": 1179.417,
+      "python_time_pct": 14.0,
+      "c_ext_time_pct": 86.0,
+      "blockers_pct": {
+        "c_builtin_or_extension": 86.0,
+        "object_attr_method_dispatch": 14.0,
+        "generator_iterator": 0.0,
+        "try_except_control_flow": 0.0,
+        "object_arg_types": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "enum.py:1266:__hash__",
+          "ncalls": 57936,
+          "excl_ms": 99.821,
+          "excl_pct": 8.76,
+          "incl_ms": 111.487,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "_name_": 1
+          },
+          "arg_types": [
+            [
+              "TargetVersion"
+            ],
+            [
+              "Feature"
+            ]
+          ]
+        },
+        {
+          "func": "<string>:2:__init__",
+          "ncalls": 40692,
+          "excl_ms": 48.212,
+          "excl_pct": 4.23,
+          "incl_ms": 48.212,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 22,
+            "IS_OP": 4
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "Token",
+              "TokenType",
+              "int",
+              "int",
+              "int",
+              "int",
+              "int",
+              "int"
+            ],
+            [
+              "TokenIterator",
+              "str",
+              "bool",
+              "int",
+              "int",
+              "int",
+              "int",
+              "int",
+              "int",
+              "bool",
+              "int",
+              "_HAS_DEFAULT_FACTORY_CLASS",
+              "NoneType",
+              "_HAS_DEFAULT_FACTORY_CLASS",
+              "int",
+              "_HAS_DEFAULT_FACTORY_CLASS",
+              "_HAS_DEFAULT_FACTORY_CLASS",
+              "NoneType",
+              "NoneType",
+              "bool",
+              "bool",
+              "bool",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:280:_compile",
+          "ncalls": 1908,
+          "excl_ms": 6.52,
+          "excl_pct": 0.57,
+          "incl_ms": 9.705,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_EXCEPT": 6,
+            "RERAISE": 6,
+            "PUSH_EXC_INFO": 3,
+            "CHECK_EXC_MATCH": 3,
+            "RAISE_VARARGS": 2
+          },
+          "unsupported_attrs": {
+            "value": 1,
+            "pop": 1,
+            "isstring": 1,
+            "warn": 1,
+            "compile": 1
+          },
+          "arg_types": [
+            [
+              "Pattern",
+              "int"
+            ],
+            [
+              "str",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:179:sub",
+          "ncalls": 1836,
+          "excl_ms": 3.994,
+          "excl_pct": 0.35,
+          "incl_ms": 17.33,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "sub": 1
+          },
+          "arg_types": [
+            [
+              "Pattern",
+              "replace__normalize_unicode_escape_sequences_in_text_obj",
+              "str",
+              "int",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "tokenize.py:360:detect_encoding",
+          "ncalls": 36,
+          "excl_ms": 0.344,
+          "excl_pct": 0.03,
+          "incl_ms": 0.634,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_DEREF": 4,
+            "MAKE_CELL": 3,
+            "LOAD_CLOSURE": 3,
+            "MAKE_FUNCTION": 2,
+            "POP_EXCEPT": 2
+          },
+          "unsupported_attrs": {
+            "__self__": 1,
+            "name": 1,
+            "startswith": 1,
+            "match": 1
+          },
+          "arg_types": [
+            [
+              "builtin_function_or_method"
+            ]
+          ]
+        },
+        {
+          "func": "dataclasses.py:1540:replace",
+          "ncalls": 12,
+          "excl_ms": 0.246,
+          "excl_pct": 0.02,
+          "incl_ms": 0.381,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 3,
+            "IS_OP": 3,
+            "CONTAINS_OP": 2,
+            "FORMAT_VALUE": 2,
+            "BUILD_STRING": 2
+          },
+          "unsupported_attrs": {
+            "name": 6,
+            "_field_type": 2,
+            "values": 1,
+            "init": 1,
+            "default": 1
+          },
+          "arg_types": [
+            [
+              "Mode"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:174:search",
+          "ncalls": 72,
+          "excl_ms": 0.097,
+          "excl_pct": 0.01,
+          "incl_ms": 0.301,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "search": 1
+          },
+          "arg_types": [
+            [
+              "str",
+              "str",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "enum.py:819:<genexpr>",
+          "ncalls": 168,
+          "excl_ms": 0.086,
+          "excl_pct": 0.01,
+          "incl_ms": 0.086,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RETURN_GENERATOR": 1,
+            "YIELD_VALUE": 1,
+            "CALL_INTRINSIC_1": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "_member_map_": 1
+          },
+          "arg_types": [
+            [
+              "list_iterator"
+            ]
+          ]
+        },
+        {
+          "func": "enum.py:815:__iter__",
+          "ncalls": 12,
+          "excl_ms": 0.074,
+          "excl_pct": 0.01,
+          "incl_ms": 0.074,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_CELL": 1,
+            "LOAD_CLOSURE": 1,
+            "MAKE_FUNCTION": 1
+          },
+          "unsupported_attrs": {
+            "_member_names_": 1
+          },
+          "arg_types": [
+            [
+              "EnumType"
+            ]
+          ]
+        },
+        {
+          "func": "tokenize.py:390:find_cookie",
+          "ncalls": 36,
+          "excl_ms": 0.055,
+          "excl_pct": 0.0,
+          "incl_ms": 0.13,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 5,
+            "RERAISE": 4,
+            "POP_JUMP_IF_NOT_NONE": 2,
+            "PUSH_EXC_INFO": 2,
+            "CHECK_EXC_MATCH": 2
+          },
+          "unsupported_attrs": {
+            "format": 3,
+            "decode": 1,
+            "match": 1,
+            "group": 1
+          },
+          "arg_types": [
+            [
+              "bytes"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:1377:getLogger",
+          "ncalls": 12,
+          "excl_ms": 0.052,
+          "excl_pct": 0.0,
+          "incl_ms": 0.183,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 2,
+            "RERAISE": 2,
+            "RAISE_VARARGS": 1,
+            "CONTAINS_OP": 1,
+            "PUSH_EXC_INFO": 1
+          },
+          "unsupported_attrs": {
+            "loggerDict": 4,
+            "loggerClass": 2,
+            "_fixupParents": 2,
+            "_fixupChildren": 1
+          },
+          "arg_types": [
+            [
+              "Manager",
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:2149:getLogger",
+          "ncalls": 12,
+          "excl_ms": 0.049,
+          "excl_pct": 0.0,
+          "incl_ms": 0.237,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "name": 1,
+            "manager": 1,
+            "getLogger": 1
+          },
+          "arg_types": [
+            [
+              "str"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 1076.455,
+      "paired_epona_ms": 1099.771,
+      "ratio": 1.022,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pygments_highlight",
+      "iters": 15,
+      "profiled_wall_ms": 1740.582,
+      "python_time_pct": 41.6,
+      "c_ext_time_pct": 58.4,
+      "blockers_pct": {
+        "c_builtin_or_extension": 58.4,
+        "generator_iterator": 40.3,
+        "object_attr_method_dispatch": 1.3,
+        "object_arg_types": 0.0,
+        "dynamic_def_import": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "lexer.py:702:get_tokens_unprocessed",
+          "ncalls": 71790,
+          "excl_ms": 511.961,
+          "excl_pct": 29.41,
+          "incl_ms": 1476.85,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "YIELD_VALUE": 4,
+            "RERAISE": 3,
+            "POP_JUMP_IF_NONE": 2,
+            "BUILD_SLICE": 2,
+            "DELETE_SUBSCR": 2
+          },
+          "unsupported_attrs": {
+            "_tokens": 1,
+            "group": 1,
+            "end": 1,
+            "pop": 1
+          },
+          "arg_types": [
+            [
+              "PythonLexer",
+              "str",
+              "tuple"
+            ]
+          ]
+        },
+        {
+          "func": "html.py:830:_format_lines",
+          "ncalls": 7350,
+          "excl_ms": 141.456,
+          "excl_pct": 8.13,
+          "incl_ms": 1722.745,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "YIELD_VALUE": 4,
+            "FORMAT_VALUE": 4,
+            "RERAISE": 3,
+            "BUILD_STRING": 2,
+            "POP_EXCEPT": 2
+          },
+          "unsupported_attrs": {
+            "extend": 4,
+            "join": 4,
+            "path": 2,
+            "noclasses": 1,
+            "lineseparator": 1
+          },
+          "arg_types": [
+            [
+              "HtmlFormatter",
+              "generator"
+            ]
+          ]
+        },
+        {
+          "func": "lexer.py:269:streamer",
+          "ncalls": 71790,
+          "excl_ms": 31.204,
+          "excl_pct": 1.79,
+          "incl_ms": 1508.055,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "RETURN_GENERATOR": 1,
+            "YIELD_VALUE": 1,
+            "CALL_INTRINSIC_1": 1,
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {
+            "get_tokens_unprocessed": 1
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "lexer.py:389:callback",
+          "ncalls": 8130,
+          "excl_ms": 10.738,
+          "excl_pct": 0.62,
+          "incl_ms": 15.477,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 2,
+            "YIELD_VALUE": 2,
+            "STORE_ATTR": 2,
+            "RETURN_GENERATOR": 1,
+            "IS_OP": 1
+          },
+          "unsupported_attrs": {
+            "start": 3,
+            "group": 2,
+            "end": 1
+          },
+          "arg_types": [
+            [
+              "PythonLexer",
+              "Match",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:12:escape",
+          "ncalls": 7755,
+          "excl_ms": 8.857,
+          "excl_pct": 0.51,
+          "incl_ms": 16.792,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "replace": 5
+          },
+          "arg_types": [
+            [
+              "str",
+              "bool"
+            ]
+          ]
+        },
+        {
+          "func": "html.py:819:_translate_parts",
+          "ncalls": 7755,
+          "excl_ms": 7.228,
+          "excl_pct": 0.42,
+          "incl_ms": 28.34,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "KW_NAMES": 1
+          },
+          "unsupported_attrs": {
+            "split": 1
+          },
+          "arg_types": [
+            [
+              "HtmlFormatter",
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "html.py:956:format_unencoded",
+          "ncalls": 15,
+          "excl_ms": 6.285,
+          "excl_pct": 0.36,
+          "incl_ms": 1739.058,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "nowrap": 2,
+            "linenos": 2,
+            "_format_lines": 1,
+            "_wrap_inlinelinenos": 1,
+            "hl_lines": 1
+          },
+          "arg_types": [
+            [
+              "HtmlFormatter",
+              "generator",
+              "StringIO"
+            ]
+          ]
+        },
+        {
+          "func": "html.py:783:_wrap_div",
+          "ncalls": 7410,
+          "excl_ms": 2.993,
+          "excl_pct": 0.17,
+          "incl_ms": 1728.633,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "FORMAT_VALUE": 3,
+            "BUILD_STRING": 3,
+            "YIELD_VALUE": 3,
+            "RETURN_GENERATOR": 1,
+            "POP_JUMP_IF_NONE": 1
+          },
+          "unsupported_attrs": {
+            "style": 2,
+            "background_color": 2,
+            "cssstyles": 2,
+            "cssclass": 2,
+            "noclasses": 1
+          },
+          "arg_types": [
+            [
+              "HtmlFormatter",
+              "generator"
+            ]
+          ]
+        },
+        {
+          "func": "html.py:797:_wrap_pre",
+          "ncalls": 7380,
+          "excl_ms": 2.884,
+          "excl_pct": 0.17,
+          "incl_ms": 1725.634,
+          "has_loop": true,
+          "blocker": "generator_iterator",
+          "unsupported_ops": {
+            "YIELD_VALUE": 4,
+            "RETURN_GENERATOR": 1,
+            "FORMAT_VALUE": 1,
+            "BUILD_STRING": 1,
+            "GET_YIELD_FROM_ITER": 1
+          },
+          "unsupported_attrs": {
+            "prestyles": 2,
+            "filename": 2,
+            "noclasses": 1,
+            "_pre_style": 1,
+            "join": 1
+          },
+          "arg_types": [
+            [
+              "HtmlFormatter",
+              "generator"
+            ]
+          ]
+        },
+        {
+          "func": "lexer.py:206:_preprocess_lexer_input",
+          "ncalls": 15,
+          "excl_ms": 0.116,
+          "excl_pct": 0.01,
+          "incl_ms": 0.546,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BINARY_SLICE": 4,
+            "RERAISE": 3,
+            "IMPORT_NAME": 1,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "PUSH_EXC_INFO": 1
+          },
+          "unsupported_attrs": {
+            "encoding": 3,
+            "startswith": 3,
+            "decode": 3,
+            "replace": 2,
+            "strip": 2
+          },
+          "arg_types": [
+            [
+              "PythonLexer",
+              "str"
+            ]
+          ]
+        },
+        {
+          "func": "__init__.py:52:format",
+          "ncalls": 15,
+          "excl_ms": 0.093,
+          "excl_pct": 0.01,
+          "incl_ms": 1739.733,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 2,
+            "RERAISE": 2,
+            "PUSH_EXC_INFO": 1,
+            "CHECK_EXC_MATCH": 1,
+            "IMPORT_NAME": 1
+          },
+          "unsupported_attrs": {
+            "format": 2,
+            "getvalue": 1
+          },
+          "arg_types": [
+            [
+              "generator",
+              "HtmlFormatter",
+              "NoneType"
+            ]
+          ]
+        },
+        {
+          "func": "lexer.py:253:get_tokens",
+          "ncalls": 15,
+          "excl_ms": 0.085,
+          "excl_pct": 0.0,
+          "incl_ms": 0.651,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "MAKE_CELL": 2,
+            "LOAD_CLOSURE": 2,
+            "STORE_DEREF": 1,
+            "MAKE_FUNCTION": 1
+          },
+          "unsupported_attrs": {
+            "_preprocess_lexer_input": 1,
+            "filters": 1
+          },
+          "arg_types": [
+            [
+              "PythonLexer",
+              "str",
+              "bool"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 926.629,
+      "paired_epona_ms": 922.595,
+      "ratio": 0.996,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pyperf_richards",
+      "iters": 10,
+      "profiled_wall_ms": 2886.722,
+      "python_time_pct": 97.1,
+      "c_ext_time_pct": 2.9,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 97.1,
+        "c_builtin_or_extension": 2.9
+      },
+      "top_python_functions": [
+        {
+          "func": "run_benchmark.py:206:runTask",
+          "ncalls": 657900,
+          "excl_ms": 682.268,
+          "excl_pct": 23.63,
+          "incl_ms": 2065.929,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 1,
+            "POP_JUMP_IF_NOT_NONE": 1
+          },
+          "unsupported_attrs": {
+            "input": 2,
+            "isWaitingWithPacket": 1,
+            "link": 1,
+            "running": 1,
+            "packetPending": 1
+          },
+          "arg_types": [
+            [
+              "HandlerTask"
+            ],
+            [
+              "WorkTask"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:362:schedule",
+          "ncalls": 10,
+          "excl_ms": 557.391,
+          "excl_pct": 19.31,
+          "incl_ms": 2885.771,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NONE": 2
+          },
+          "unsupported_attrs": {
+            "ident": 2,
+            "taskList": 1,
+            "isTaskHoldingOrWaiting": 1,
+            "link": 1,
+            "runTask": 1
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "run_benchmark.py:139:isTaskHoldingOrWaiting",
+          "ncalls": 1066370,
+          "excl_ms": 262.451,
+          "excl_pct": 9.09,
+          "incl_ms": 262.451,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "task_holding": 1,
+            "packet_pending": 1,
+            "task_waiting": 1
+          },
+          "arg_types": [
+            [
+              "HandlerTask"
+            ],
+            [
+              "DeviceTask"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:280:fn",
+          "ncalls": 232520,
+          "excl_ms": 222.078,
+          "excl_pct": 7.69,
+          "incl_ms": 542.761,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 4,
+            "POP_JUMP_IF_NOT_NONE": 2,
+            "LOAD_ASSERTION_ERROR": 1,
+            "RAISE_VARARGS": 1,
+            "POP_JUMP_IF_NONE": 1
+          },
+          "unsupported_attrs": {
+            "waitTask": 2,
+            "link": 2,
+            "qpkt": 2,
+            "kind": 1,
+            "workInAdd": 1
+          },
+          "arg_types": [
+            [
+              "HandlerTask",
+              "Packet",
+              "HandlerTaskRec"
+            ],
+            [
+              "HandlerTask",
+              "NoneType",
+              "HandlerTaskRec"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:236:qpkt",
+          "ncalls": 232460,
+          "excl_ms": 211.46,
+          "excl_pct": 7.33,
+          "incl_ms": 357.389,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 3
+          },
+          "unsupported_attrs": {
+            "ident": 2,
+            "findtcb": 1,
+            "qpktCount": 1,
+            "addPacket": 1
+          },
+          "arg_types": [
+            [
+              "HandlerTask",
+              "Packet"
+            ],
+            [
+              "WorkTask",
+              "Packet"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:258:fn",
+          "ncalls": 278840,
+          "excl_ms": 176.378,
+          "excl_pct": 6.11,
+          "incl_ms": 378.042,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 2,
+            "STORE_ATTR": 2,
+            "LOAD_ASSERTION_ERROR": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "pending": 1,
+            "waitTask": 1,
+            "qpkt": 1,
+            "datum": 1,
+            "hold": 1
+          },
+          "arg_types": [
+            [
+              "DeviceTask",
+              "Packet",
+              "DeviceTaskRec"
+            ],
+            [
+              "DeviceTask",
+              "NoneType",
+              "DeviceTaskRec"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:142:isWaitingWithPacket",
+          "ncalls": 657900,
+          "excl_ms": 142.295,
+          "excl_pct": 4.93,
+          "incl_ms": 142.295,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "packet_pending": 1,
+            "task_waiting": 1,
+            "task_holding": 1
+          },
+          "arg_types": [
+            [
+              "HandlerTask"
+            ],
+            [
+              "WorkTask"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:196:addPacket",
+          "ncalls": 232460,
+          "excl_ms": 93.226,
+          "excl_pct": 3.23,
+          "incl_ms": 108.821,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 2,
+            "POP_JUMP_IF_NOT_NONE": 1
+          },
+          "unsupported_attrs": {
+            "input": 2,
+            "priority": 2,
+            "append_to": 1
+          },
+          "arg_types": [
+            [
+              "DeviceTask",
+              "Packet",
+              "HandlerTask"
+            ],
+            [
+              "HandlerTask",
+              "Packet",
+              "WorkTask"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:313:fn",
+          "ncalls": 100000,
+          "excl_ms": 93.16,
+          "excl_pct": 3.23,
+          "incl_ms": 171.836,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 3,
+            "LOAD_ASSERTION_ERROR": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "control": 3,
+            "count": 2,
+            "release": 2,
+            "hold": 1
+          },
+          "arg_types": [
+            [
+              "IdleTask",
+              "NoneType",
+              "IdleTaskRec"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:243:findtcb",
+          "ncalls": 332450,
+          "excl_ms": 53.815,
+          "excl_pct": 1.86,
+          "incl_ms": 53.815,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "taskTab": 1
+          },
+          "arg_types": [
+            [
+              "HandlerTask",
+              "int"
+            ],
+            [
+              "WorkTask",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:338:fn",
+          "ncalls": 46540,
+          "excl_ms": 51.198,
+          "excl_pct": 1.77,
+          "incl_ms": 96.861,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 5,
+            "LOAD_ASSERTION_ERROR": 1,
+            "RAISE_VARARGS": 1,
+            "POP_JUMP_IF_NOT_NONE": 1
+          },
+          "unsupported_attrs": {
+            "count": 3,
+            "waitTask": 1,
+            "destination": 1,
+            "data": 1,
+            "qpkt": 1
+          },
+          "arg_types": [
+            [
+              "WorkTask",
+              "Packet",
+              "WorkerTaskRec"
+            ],
+            [
+              "WorkTask",
+              "NoneType",
+              "WorkerTaskRec"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:228:release",
+          "ncalls": 99990,
+          "excl_ms": 49.413,
+          "excl_pct": 1.71,
+          "incl_ms": 66.12,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 1
+          },
+          "unsupported_attrs": {
+            "priority": 2,
+            "findtcb": 1
+          },
+          "arg_types": [
+            [
+              "IdleTask",
+              "int"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 872.105,
+      "paired_epona_ms": 926.02,
+      "ratio": 1.062,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pyperf_deltablue",
+      "iters": 25,
+      "profiled_wall_ms": 636.529,
+      "python_time_pct": 95.0,
+      "c_ext_time_pct": 5.0,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 94.7,
+        "c_builtin_or_extension": 5.0,
+        "object_arg_types": 0.2,
+        "loop_free_helper": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "run_benchmark.py:347:execute",
+          "ncalls": 255000,
+          "excl_ms": 146.728,
+          "excl_pct": 23.05,
+          "incl_ms": 204.0,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 1
+          },
+          "unsupported_attrs": {
+            "input": 1,
+            "value": 1,
+            "output": 1
+          },
+          "arg_types": [
+            [
+              "EqualityConstraint"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:506:execute",
+          "ncalls": 3500,
+          "excl_ms": 66.653,
+          "excl_pct": 10.47,
+          "incl_ms": 277.81,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "v": 1,
+            "execute": 1
+          },
+          "arg_types": [
+            [
+              "Plan"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:439:add_propagate",
+          "ncalls": 12675,
+          "excl_ms": 47.17,
+          "excl_pct": 7.41,
+          "incl_ms": 123.078,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "output": 2,
+            "pop": 1,
+            "mark": 1,
+            "incremental_remove": 1,
+            "recalculate": 1
+          },
+          "arg_types": [
+            [
+              "Planner",
+              "EqualityConstraint",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:267:output",
+          "ncalls": 342925,
+          "excl_ms": 40.797,
+          "excl_pct": 6.41,
+          "incl_ms": 40.797,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "direction": 1,
+            "FORWARD": 1,
+            "v2": 1,
+            "v1": 1
+          },
+          "arg_types": [
+            [
+              "EqualityConstraint"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:261:input",
+          "ncalls": 292675,
+          "excl_ms": 33.871,
+          "excl_pct": 5.32,
+          "incl_ms": 33.871,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "direction": 1,
+            "FORWARD": 1,
+            "v1": 1,
+            "v2": 1
+          },
+          "arg_types": [
+            [
+              "EqualityConstraint"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:101:satisfy",
+          "ncalls": 12725,
+          "excl_ms": 27.789,
+          "excl_pct": 4.37,
+          "incl_ms": 187.032,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 2,
+            "POP_JUMP_IF_NONE": 1
+          },
+          "unsupported_attrs": {
+            "choose_method": 1,
+            "is_satisfied": 1,
+            "strength": 1,
+            "REQUIRED": 1,
+            "mark_inputs": 1
+          },
+          "arg_types": [
+            [
+              "EqualityConstraint",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:415:make_plan",
+          "ncalls": 125,
+          "excl_ms": 18.781,
+          "excl_pct": 2.95,
+          "incl_ms": 44.187,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 1
+          },
+          "unsupported_attrs": {
+            "output": 3,
+            "new_mark": 1,
+            "pop": 1,
+            "mark": 1,
+            "inputs_known": 1
+          },
+          "arg_types": [
+            [
+              "Planner",
+              "OrderedCollection"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:479:add_constraints_consuming_to",
+          "ncalls": 25375,
+          "excl_ms": 17.866,
+          "excl_pct": 2.81,
+          "incl_ms": 23.122,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "determined_by": 1,
+            "constraints": 1,
+            "is_satisfied": 1
+          },
+          "arg_types": [
+            [
+              "Planner",
+              "Variable",
+              "OrderedCollection"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:334:recalculate",
+          "ncalls": 12600,
+          "excl_ms": 17.558,
+          "excl_pct": 2.76,
+          "incl_ms": 31.784,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 2
+          },
+          "unsupported_attrs": {
+            "stay": 4,
+            "input": 1,
+            "output": 1,
+            "weakest_of": 1,
+            "strength": 1
+          },
+          "arg_types": [
+            [
+              "ScaleConstraint"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:226:choose_method",
+          "ncalls": 10025,
+          "excl_ms": 15.976,
+          "excl_pct": 2.51,
+          "incl_ms": 19.927,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 8
+          },
+          "unsupported_attrs": {
+            "walk_strength": 6,
+            "v1": 5,
+            "v2": 5,
+            "mark": 4,
+            "stronger": 4
+          },
+          "arg_types": [
+            [
+              "EqualityConstraint",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:327:execute",
+          "ncalls": 58050,
+          "excl_ms": 13.515,
+          "excl_pct": 2.12,
+          "incl_ms": 13.515,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 2
+          },
+          "unsupported_attrs": {
+            "value": 6,
+            "v1": 2,
+            "scale": 2,
+            "offset": 2,
+            "v2": 2
+          },
+          "arg_types": [
+            [
+              "ScaleConstraint"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:455:remove_propagate_from",
+          "ncalls": 100,
+          "excl_ms": 13.458,
+          "excl_pct": 2.11,
+          "incl_ms": 33.364,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 3
+          },
+          "unsupported_attrs": {
+            "constraints": 2,
+            "is_satisfied": 2,
+            "WEAKEST": 1,
+            "pop": 1,
+            "determined_by": 1
+          },
+          "arg_types": [
+            [
+              "Planner",
+              "Variable"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 159.248,
+      "paired_epona_ms": 158.758,
+      "ratio": 0.997,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pyperf_nbody",
+      "iters": 10,
+      "profiled_wall_ms": 1688.072,
+      "python_time_pct": 100.0,
+      "c_ext_time_pct": 0.0,
+      "blockers_pct": {
+        "passed_static_needs_kernel_or_jit": 100.0,
+        "object_attr_method_dispatch": 0.0,
+        "c_builtin_or_extension": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "run_benchmark.py:78:advance",
+          "ncalls": 10,
+          "excl_ms": 1687.624,
+          "excl_pct": 99.97,
+          "incl_ms": 1687.624,
+          "has_loop": true,
+          "blocker": "passed_static_needs_kernel_or_jit",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "float",
+              "int",
+              "list",
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:123:bench_nbody",
+          "ncalls": 10,
+          "excl_ms": 0.209,
+          "excl_pct": 0.01,
+          "incl_ms": 1688.011,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "perf_counter": 2
+          },
+          "arg_types": [
+            [
+              "int",
+              "str",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:100:report_energy",
+          "ncalls": 20,
+          "excl_ms": 0.118,
+          "excl_pct": 0.01,
+          "incl_ms": 0.118,
+          "has_loop": true,
+          "blocker": "passed_static_needs_kernel_or_jit",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "list",
+              "list",
+              "float"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:112:offset_momentum",
+          "ncalls": 10,
+          "excl_ms": 0.019,
+          "excl_pct": 0.0,
+          "incl_ms": 0.019,
+          "has_loop": true,
+          "blocker": "passed_static_needs_kernel_or_jit",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "tuple",
+              "list",
+              "float",
+              "float",
+              "float"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 1659.691,
+      "paired_epona_ms": 1697.277,
+      "ratio": 1.023,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pyperf_spectral_norm",
+      "iters": 15,
+      "profiled_wall_ms": 6297.557,
+      "python_time_pct": 100.0,
+      "c_ext_time_pct": 0.0,
+      "blockers_pct": {
+        "loop_free_helper": 55.6,
+        "passed_static_needs_kernel_or_jit": 43.9,
+        "try_except_control_flow": 0.5,
+        "object_attr_method_dispatch": 0.0,
+        "c_builtin_or_extension": 0.0
+      },
+      "top_python_functions": [
+        {
+          "func": "run_benchmark.py:21:eval_A",
+          "ncalls": 10140000,
+          "excl_ms": 3499.085,
+          "excl_pct": 55.56,
+          "incl_ms": 3499.085,
+          "has_loop": false,
+          "blocker": "loop_free_helper",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "int",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:33:part_A_times_u",
+          "ncalls": 39000,
+          "excl_ms": 1384.752,
+          "excl_pct": 21.99,
+          "incl_ms": 3121.731,
+          "has_loop": true,
+          "blocker": "passed_static_needs_kernel_or_jit",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "tuple"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:41:part_At_times_u",
+          "ncalls": 39000,
+          "excl_ms": 1377.281,
+          "excl_pct": 21.87,
+          "incl_ms": 3139.386,
+          "has_loop": true,
+          "blocker": "passed_static_needs_kernel_or_jit",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "tuple"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:25:eval_times_u",
+          "ncalls": 600,
+          "excl_ms": 33.834,
+          "excl_pct": 0.54,
+          "incl_ms": 6295.337,
+          "has_loop": true,
+          "blocker": "try_except_control_flow",
+          "unsupported_ops": {
+            "RERAISE": 1
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "function",
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "app_census.py:160:run_sn",
+          "ncalls": 15,
+          "excl_ms": 1.111,
+          "excl_pct": 0.02,
+          "incl_ms": 6297.413,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "eval_AtA_times_u": 2
+          },
+          "arg_types": [
+            []
+          ]
+        },
+        {
+          "func": "run_benchmark.py:29:eval_AtA_times_u",
+          "ncalls": 300,
+          "excl_ms": 0.904,
+          "excl_pct": 0.01,
+          "incl_ms": 6296.242,
+          "has_loop": false,
+          "blocker": "loop_free_helper",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "list"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 3355.145,
+      "paired_epona_ms": 3270.162,
+      "ratio": 0.975,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pyperf_fannkuch",
+      "iters": 15,
+      "profiled_wall_ms": 1828.229,
+      "python_time_pct": 80.7,
+      "c_ext_time_pct": 19.3,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 80.7,
+        "c_builtin_or_extension": 19.3
+      },
+      "top_python_functions": [
+        {
+          "func": "run_benchmark.py:14:fannkuch",
+          "ncalls": 15,
+          "excl_ms": 1474.986,
+          "excl_pct": 80.68,
+          "incl_ms": 1828.059,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BINARY_SLICE": 1,
+            "BUILD_SLICE": 1,
+            "STORE_SLICE": 1
+          },
+          "unsupported_attrs": {
+            "insert": 1,
+            "pop": 1
+          },
+          "arg_types": [
+            [
+              "int"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 1241.879,
+      "paired_epona_ms": 1233.639,
+      "ratio": 0.993,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pyperf_float",
+      "iters": 10,
+      "profiled_wall_ms": 151.05,
+      "python_time_pct": 80.1,
+      "c_ext_time_pct": 19.9,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 80.1,
+        "c_builtin_or_extension": 19.9
+      },
+      "top_python_functions": [
+        {
+          "func": "run_benchmark.py:46:benchmark",
+          "ncalls": 10,
+          "excl_ms": 38.668,
+          "excl_pct": 26.4,
+          "incl_ms": 146.438,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "normalize": 1
+          },
+          "arg_types": [
+            [
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:15:__init__",
+          "ncalls": 50000,
+          "excl_ms": 31.647,
+          "excl_pct": 21.6,
+          "incl_ms": 54.579,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 3
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "Point",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:23:normalize",
+          "ncalls": 50000,
+          "excl_ms": 22.352,
+          "excl_pct": 15.26,
+          "incl_ms": 28.575,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 3
+          },
+          "unsupported_attrs": {
+            "x": 2,
+            "y": 2,
+            "z": 2
+          },
+          "arg_types": [
+            [
+              "Point"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:39:maximize",
+          "ncalls": 10,
+          "excl_ms": 12.445,
+          "excl_pct": 8.5,
+          "incl_ms": 24.617,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BINARY_SLICE": 1
+          },
+          "unsupported_attrs": {
+            "maximize": 1
+          },
+          "arg_types": [
+            [
+              "list"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:32:maximize",
+          "ncalls": 49990,
+          "excl_ms": 12.172,
+          "excl_pct": 8.31,
+          "incl_ms": 12.172,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 4
+          },
+          "unsupported_attrs": {
+            "x": 4,
+            "y": 4,
+            "z": 4
+          },
+          "arg_types": [
+            [
+              "Point",
+              "Point"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 68.203,
+      "paired_epona_ms": 68.43,
+      "ratio": 1.003,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pyperf_raytrace",
+      "iters": 5,
+      "profiled_wall_ms": 3241.709,
+      "python_time_pct": 96.7,
+      "c_ext_time_pct": 3.3,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 90.5,
+        "object_arg_types": 5.1,
+        "c_builtin_or_extension": 3.3,
+        "unsupported_opcodes": 0.6,
+        "loop_free_helper": 0.5
+      },
+      "top_python_functions": [
+        {
+          "func": "run_benchmark.py:113:__sub__",
+          "ncalls": 504820,
+          "excl_ms": 563.795,
+          "excl_pct": 17.39,
+          "incl_ms": 699.498,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "x": 4,
+            "y": 4,
+            "z": 4,
+            "isPoint": 1
+          },
+          "arg_types": [
+            [
+              "Point",
+              "Point"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:51:dot",
+          "ncalls": 925665,
+          "excl_ms": 444.497,
+          "excl_pct": 13.71,
+          "incl_ms": 545.046,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "x": 2,
+            "y": 2,
+            "z": 2,
+            "mustBeVector": 1
+          },
+          "arg_types": [
+            [
+              "Vector",
+              "Vector"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:142:intersectionTime",
+          "ncalls": 325600,
+          "excl_ms": 372.454,
+          "excl_pct": 11.49,
+          "incl_ms": 1200.903,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "dot": 2,
+            "radius": 2,
+            "centre": 1,
+            "point": 1,
+            "vector": 1
+          },
+          "arg_types": [
+            [
+              "Sphere",
+              "Ray"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:283:_lightIsVisible",
+          "ncalls": 19430,
+          "excl_ms": 261.385,
+          "excl_pct": 8.06,
+          "incl_ms": 1497.11,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "POP_JUMP_IF_NOT_NONE": 1
+          },
+          "unsupported_attrs": {
+            "objects": 1,
+            "intersectionTime": 1
+          },
+          "arg_types": [
+            [
+              "Scene",
+              "Point",
+              "Point"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:48:scale",
+          "ncalls": 272095,
+          "excl_ms": 212.581,
+          "excl_pct": 6.56,
+          "incl_ms": 252.871,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "x": 1,
+            "y": 1,
+            "z": 1
+          },
+          "arg_types": [
+            [
+              "Vector",
+              "float"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:266:rayColour",
+          "ncalls": 27715,
+          "excl_ms": 167.651,
+          "excl_pct": 5.17,
+          "incl_ms": 2867.812,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 4,
+            "RERAISE": 3,
+            "POP_JUMP_IF_NOT_NONE": 1,
+            "PUSH_EXC_INFO": 1,
+            "POP_EXCEPT": 1
+          },
+          "unsupported_attrs": {
+            "recursionDepth": 5,
+            "objects": 1,
+            "intersectionTime": 1,
+            "pointAtTime": 1,
+            "colourAt": 1
+          },
+          "arg_types": [
+            [
+              "Scene",
+              "Ray"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:61:normalized",
+          "ncalls": 199890,
+          "excl_ms": 151.045,
+          "excl_pct": 4.66,
+          "incl_ms": 602.237,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "scale": 1,
+            "magnitude": 1
+          },
+          "arg_types": [
+            [
+              "Vector"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:24:__init__",
+          "ncalls": 822640,
+          "excl_ms": 123.548,
+          "excl_pct": 3.81,
+          "incl_ms": 123.548,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "STORE_ATTR": 3
+          },
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "Vector",
+              "float",
+              "float",
+              "float"
+            ],
+            [
+              "Vector",
+              "int",
+              "float",
+              "int"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:35:magnitude",
+          "ncalls": 199890,
+          "excl_ms": 121.441,
+          "excl_pct": 3.75,
+          "incl_ms": 269.736,
+          "has_loop": false,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "dot": 1
+          },
+          "arg_types": [
+            [
+              "Vector"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:76:mustBeVector",
+          "ncalls": 945105,
+          "excl_ms": 102.665,
+          "excl_pct": 3.17,
+          "incl_ms": 102.665,
+          "has_loop": false,
+          "blocker": "object_arg_types",
+          "unsupported_ops": {},
+          "unsupported_attrs": {},
+          "arg_types": [
+            [
+              "Vector"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:245:render",
+          "ncalls": 5,
+          "excl_ms": 99.967,
+          "excl_pct": 3.08,
+          "incl_ms": 3235.566,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "LIST_EXTEND": 1,
+            "CALL_INTRINSIC_1": 1,
+            "CALL_FUNCTION_EX": 1
+          },
+          "unsupported_attrs": {
+            "vector": 3,
+            "width": 2,
+            "height": 2,
+            "position": 2,
+            "cross": 2
+          },
+          "arg_types": [
+            [
+              "Scene",
+              "Canvas"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:315:colourAt",
+          "ncalls": 9715,
+          "excl_ms": 95.141,
+          "excl_pct": 2.93,
+          "incl_ms": 2207.571,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {},
+          "unsupported_attrs": {
+            "specularCoefficient": 2,
+            "lambertCoefficient": 2,
+            "ambientCoefficient": 2,
+            "baseColourAt": 1,
+            "vector": 1
+          },
+          "arg_types": [
+            [
+              "CheckerboardSurface",
+              "Scene",
+              "Ray",
+              "Point",
+              "Vector"
+            ],
+            [
+              "SimpleSurface",
+              "Scene",
+              "Ray",
+              "Point",
+              "Vector"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 1195.323,
+      "paired_epona_ms": 1196.287,
+      "ratio": 1.001,
+      "native_hits": 0,
+      "compile_triggers": 0
+    },
+    {
+      "workload": "pyperf_meteor_contest",
+      "iters": 1,
+      "profiled_wall_ms": 298.303,
+      "python_time_pct": 72.5,
+      "c_ext_time_pct": 27.5,
+      "blockers_pct": {
+        "object_attr_method_dispatch": 72.5,
+        "c_builtin_or_extension": 27.5
+      },
+      "top_python_functions": [
+        {
+          "func": "run_benchmark.py:159:solve",
+          "ncalls": 31446,
+          "excl_ms": 216.371,
+          "excl_pct": 72.53,
+          "incl_ms": 298.255,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "BINARY_SLICE": 2,
+            "BUILD_SLICE": 1
+          },
+          "unsupported_attrs": {
+            "insert": 2,
+            "remove": 1,
+            "join": 1
+          },
+          "arg_types": [
+            [
+              "int",
+              "int",
+              "frozenset",
+              "list",
+              "list",
+              "list",
+              "list",
+              "list",
+              "builtin_function_or_method"
+            ]
+          ]
+        },
+        {
+          "func": "run_benchmark.py:192:bench_meteor_contest",
+          "ncalls": 1,
+          "excl_ms": 0.027,
+          "excl_pct": 0.01,
+          "incl_ms": 298.286,
+          "has_loop": true,
+          "blocker": "object_attr_method_dispatch",
+          "unsupported_ops": {
+            "RAISE_VARARGS": 1
+          },
+          "unsupported_attrs": {
+            "perf_counter": 2
+          },
+          "arg_types": [
+            [
+              "int",
+              "list",
+              "list",
+              "int",
+              "list",
+              "list"
+            ]
+          ]
+        }
+      ],
+      "paired_stock_ms": 195.061,
+      "paired_epona_ms": 194.263,
+      "ratio": 0.996,
+      "native_hits": 0,
+      "compile_triggers": 0
+    }
+  ],
+  "avg_blockers_pct": {
+    "object_attr_method_dispatch": 58.36,
+    "c_builtin_or_extension": 21.81,
+    "passed_static_needs_kernel_or_jit": 6.54,
+    "generator_iterator": 5.55,
+    "loop_free_helper": 4.3,
+    "dict_set_containers": 1.4,
+    "object_arg_types": 0.95,
+    "unsupported_opcodes": 0.52,
+    "kwargs_varargs_calls": 0.24,
+    "string_slice_ops": 0.23,
+    "try_except_control_flow": 0.08,
+    "dynamic_def_import": 0.0
+  }
+}

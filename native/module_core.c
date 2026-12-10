@@ -38,6 +38,8 @@ typedef struct {
 
 typedef struct {
     PyObject *shift_64;
+    PyObject *mask_64;
+    PyObject *zero_int;
     PyObject *guard_fallback;
     PyObject *str_dict;
     PyObject *str_fields_set;
@@ -50,6 +52,10 @@ typedef struct {
     allocfunc bin_schema_alloc;
     PyTypeObject *lazy_record_type;
     allocfunc lazy_record_alloc;
+    PyTypeObject *modring_type;
+    allocfunc modring_alloc;
+    PyTypeObject *html_escaper_type;
+    allocfunc html_escaper_alloc;
 } ModuleState;
 
 typedef struct {
@@ -142,10 +148,20 @@ int za_is_bool(PyObject *o) { return PyBool_Check(o); }
 int za_is_float_exact(PyObject *o) { return PyFloat_CheckExact(o); }
 int za_is_unicode_exact(PyObject *o) { return PyUnicode_CheckExact(o); }
 int za_is_bytes_exact(PyObject *o) { return PyBytes_CheckExact(o); }
+int za_is_bytes_or_sub(PyObject *o) { return PyBytes_Check(o); }
+int za_is_bytearray_exact(PyObject *o) { return PyByteArray_CheckExact(o); }
 int za_is_list_exact(PyObject *o) { return PyList_CheckExact(o); }
 int za_is_tuple_exact(PyObject *o) { return PyTuple_CheckExact(o); }
 int za_is_dict_exact(PyObject *o) { return PyDict_CheckExact(o); }
 int za_is_unicode(PyObject *o) { return PyUnicode_Check(o); }
+
+PyObject *za_call_one(PyObject *callable, PyObject *arg) {
+    return PyObject_CallFunctionObjArgs(callable, arg, NULL);
+}
+
+int za_list_append(PyObject *list, PyObject *item) {
+    return PyList_Append(list, item);
+}
 
 int za_is_verified_str(PyObject *module, PyObject *o) {
     ModuleState *st = PyModule_GetState(module);
@@ -182,6 +198,113 @@ PyObject *za_long_from_limbs(PyObject *module, const uint64_t *limbs, size_t cou
         }
     }
     return value;
+}
+
+static inline void write_u64_be(uint8_t *dst, uint64_t v) {
+    dst[0] = (uint8_t)(v >> 56);
+    dst[1] = (uint8_t)(v >> 48);
+    dst[2] = (uint8_t)(v >> 40);
+    dst[3] = (uint8_t)(v >> 32);
+    dst[4] = (uint8_t)(v >> 24);
+    dst[5] = (uint8_t)(v >> 16);
+    dst[6] = (uint8_t)(v >> 8);
+    dst[7] = (uint8_t)(v);
+}
+
+static int extract_nonneg_u256_limbs(ModuleState *st, PyObject *nonneg, uint64_t limbs[4]) {
+    Py_INCREF(nonneg);
+    PyObject *cur = nonneg;
+    for (int i = 3; i >= 0; i--) {
+        PyObject *low = PyNumber_And(cur, st->mask_64);
+        if (!low) { Py_DECREF(cur); PyErr_Clear(); return -1; }
+        unsigned long long v = PyLong_AsUnsignedLongLong(low);
+        Py_DECREF(low);
+        if (v == (unsigned long long)-1 && PyErr_Occurred()) {
+            Py_DECREF(cur);
+            PyErr_Clear();
+            return -1;
+        }
+        limbs[i] = (uint64_t)v;
+        PyObject *next = PyNumber_Rshift(cur, st->shift_64);
+        Py_DECREF(cur);
+        if (!next) { PyErr_Clear(); return -1; }
+        cur = next;
+    }
+    int nonzero = PyObject_IsTrue(cur);
+    Py_DECREF(cur);
+    if (nonzero != 0) {
+        if (nonzero < 0) PyErr_Clear();
+        return -1;
+    }
+    return 0;
+}
+
+int za_long_to_be32(PyObject *module, PyObject *obj, int is_signed, uint16_t bits, uint8_t out[32]) {
+    if (bits < 8 || bits > 256 || (bits & 7u) != 0) return -1;
+    size_t pad = 32 - (size_t)(bits >> 3);
+    ModuleState *st = PyModule_GetState(module);
+
+    if (!is_signed) {
+        unsigned long long u = PyLong_AsUnsignedLongLong(obj);
+        if (!(u == (unsigned long long)-1 && PyErr_Occurred())) {
+            if (bits < 64 && u >= (1ULL << bits)) return -1;
+            memset(out, 0, 24);
+            write_u64_be(out + 24, (uint64_t)u);
+            return 0;
+        }
+        PyErr_Clear();
+        if (bits <= 64) return -1;
+        int is_neg = PyObject_RichCompareBool(obj, st->zero_int, Py_LT);
+        if (is_neg != 0) {
+            if (is_neg < 0) PyErr_Clear();
+            return -1;
+        }
+        uint64_t limbs[4];
+        if (extract_nonneg_u256_limbs(st, obj, limbs) < 0) return -1;
+        for (int i = 0; i < 4; i++) write_u64_be(out + i * 8, limbs[i]);
+        uint8_t acc = 0;
+        for (size_t i = 0; i < pad; i++) acc |= out[i];
+        return acc == 0 ? 0 : -1;
+    }
+
+    int ov = 0;
+    long long s = PyLong_AsLongLongAndOverflow(obj, &ov);
+    if (ov == 0 && !(s == -1 && PyErr_Occurred())) {
+        if (bits < 64) {
+            int64_t hi = (1LL << (bits - 1)) - 1;
+            int64_t lo = -(1LL << (bits - 1));
+            if (s < lo || s > hi) return -1;
+        }
+        memset(out, s < 0 ? 0xff : 0x00, 24);
+        write_u64_be(out + 24, (uint64_t)s);
+        return 0;
+    }
+    if (PyErr_Occurred()) PyErr_Clear();
+    if (bits <= 64) return -1;
+
+    int is_neg = PyObject_RichCompareBool(obj, st->zero_int, Py_LT);
+    if (is_neg < 0) { PyErr_Clear(); return -1; }
+    if (!is_neg) {
+        uint64_t limbs[4];
+        if (extract_nonneg_u256_limbs(st, obj, limbs) < 0) return -1;
+        for (int i = 0; i < 4; i++) write_u64_be(out + i * 8, limbs[i]);
+        uint8_t acc = 0;
+        for (size_t i = 0; i < pad; i++) acc |= out[i];
+        if (acc != 0 || (out[pad] & 0x80) != 0) return -1;
+        return 0;
+    } else {
+        PyObject *inv = PyNumber_Invert(obj);
+        if (!inv) { PyErr_Clear(); return -1; }
+        uint64_t limbs[4];
+        int rc = extract_nonneg_u256_limbs(st, inv, limbs);
+        Py_DECREF(inv);
+        if (rc < 0) return -1;
+        for (int i = 0; i < 4; i++) write_u64_be(out + i * 8, ~limbs[i]);
+        uint8_t all_ff = 0xff;
+        for (size_t i = 0; i < pad; i++) all_ff &= out[i];
+        if (all_ff != 0xff || (out[pad] & 0x80) == 0) return -1;
+        return 0;
+    }
 }
 
 int za_get_readonly_buffer(PyObject *obj, const uint8_t **out_ptr, size_t *out_len, Py_buffer *out_view) {
@@ -250,6 +373,16 @@ extern PyObject *za_try_buffer_dot_f64(PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_parallel_unhex_batch(PyObject *, PyObject *, int);
 extern PyObject *za_validate_ascii_str(PyObject *, PyObject *, int);
 extern PyObject *za_try_sum_i64_seq(PyObject *, PyObject *, int64_t);
+typedef struct {
+    int64_t lit[7];
+    int8_t arg_idx[7];
+    uint8_t has_divisor;
+} ZaAffinePlan;
+
+extern PyObject *za_try_range_sum_0(PyObject *, PyObject *);
+extern PyObject *za_try_affine_plan(PyObject *, const ZaAffinePlan *, PyObject *const *, Py_ssize_t);
+extern PyObject *za_try_affine_range_sum(PyObject *, PyObject *, PyObject *, PyObject *,
+                                        PyObject *, PyObject *, PyObject *, PyObject *);
 extern PyObject *za_try_sum_f64_loop(PyObject *, PyObject *, double);
 extern PyObject *za_try_dot_i64_loop(PyObject *, PyObject *, PyObject *, int64_t);
 extern PyObject *za_try_dot_f64_loop(PyObject *, PyObject *, PyObject *, double);
@@ -289,6 +422,149 @@ extern PyObject *za_bin_decode_field_at(
 extern PyObject *za_bin_batch_sum_field(
     PyObject *, const BinFieldDesc *, size_t, int, size_t, PyObject *
 );
+
+extern PyObject *za_try_keccak256_bytes(PyObject *, PyObject *);
+extern PyObject *za_try_keccak256_text(PyObject *, PyObject *);
+extern PyObject *za_try_keccak256_hexstr(PyObject *, PyObject *);
+extern PyObject *za_try_to_checksum_address(PyObject *, PyObject *);
+extern PyObject *za_try_is_checksum_address(PyObject *, PyObject *);
+extern PyObject *za_try_rlp_encode(PyObject *, PyObject *);
+extern PyObject *za_try_rlp_decode(PyObject *, PyObject *, int);
+extern PyObject *za_try_abi_encode(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_abi_decode(
+    PyObject *, PyObject *, PyObject *, int, int, PyObject *, PyObject *, PyObject *
+);
+
+typedef struct {
+    uint8_t op;
+    uint8_t dst;
+    uint8_t a;
+    uint8_t b;
+    int32_t imm;
+} ZaVmInst;
+
+typedef struct {
+    const ZaVmInst *code;
+    uint32_t code_len;
+    const uint64_t *consts;
+    uint32_t consts_len;
+    uint8_t param_kinds[8];
+    uint8_t param_slots[8];
+    uint8_t nparams;
+    uint8_t nslots;
+    uint8_t nregs;
+    uint8_t nfresh;
+    uint8_t fresh_kinds[16];
+    uint8_t ret_kind;
+    uint8_t ret_tuple_len;
+    uint8_t ret_tuple_kinds[8];
+    uint8_t stream_inputs;
+    uint8_t is_recursive;
+    uint8_t can_release_gil;
+    uint32_t entry_pc;
+} ZaVmProgram;
+
+typedef struct {
+    int64_t lit[8];
+    int8_t arg_idx[8];
+} ZaPolyPlan;
+
+typedef struct {
+    int64_t lit[8];
+    int8_t arg_idx[8];
+    uint8_t has_mod;
+    uint8_t return_b;
+} ZaRecurrencePlan;
+
+typedef struct {
+    uint64_t m[4];
+    uint64_t r2[4];
+    uint64_t one_mont[4];
+    uint64_t m0inv;
+    uint64_t m_u256_lo;
+    uint64_t m_u256_1;
+    uint64_t m_u256_2;
+    uint64_t m_u256_hi;
+} ZaModRingCtx;
+
+typedef struct {
+    PyObject_HEAD
+    PyObject *module_ref;
+    ZaModRingCtx ctx;
+} WideModRingObject;
+
+extern PyObject *za_vm_exec(const void *, PyObject *const *, Py_ssize_t, PyObject *, int *);
+extern PyObject *za_try_poly_range_sum(
+    PyObject *, PyObject *, PyObject *, PyObject *, PyObject *,
+    PyObject *, PyObject *, PyObject *, PyObject *
+);
+extern PyObject *za_try_poly_plan(PyObject *, const ZaPolyPlan *, PyObject *const *, Py_ssize_t);
+extern PyObject *za_try_linear_recurrence2(
+    PyObject *, PyObject *, PyObject *, PyObject *, PyObject *,
+    PyObject *, PyObject *, PyObject *, PyObject *, int
+);
+extern PyObject *za_try_recurrence2_plan(PyObject *, const ZaRecurrencePlan *, PyObject *const *, Py_ssize_t);
+extern int za_modring_init(PyObject *, PyObject *, ZaModRingCtx *);
+extern PyObject *za_try_wide_modpow(PyObject *, PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_wide_modinv(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_wide_gcd(PyObject *, PyObject *, PyObject *);
+extern PyObject *za_try_wide_isqrt(PyObject *, PyObject *);
+extern PyObject *za_modring_chain_pow(PyObject *, const ZaModRingCtx *, PyObject *, PyObject *, int64_t);
+extern PyObject *za_modring_modpow_sum(PyObject *, const ZaModRingCtx *, PyObject *, PyObject *);
+extern PyObject *za_modring_modinv_batch(PyObject *, const ZaModRingCtx *, PyObject *);
+
+/* =========================================================================
+ * WideModRing Type (Native-Resident u256 Montgomery Modular Arithmetic)
+ * ========================================================================= */
+
+static void WideModRing_dealloc(PyObject *self_obj) {
+    WideModRingObject *self = (WideModRingObject *)self_obj;
+    Py_XDECREF(self->module_ref);
+    PyTypeObject *tp = Py_TYPE(self_obj);
+    freefunc free_fn = (freefunc)PyType_GetSlot(tp, Py_tp_free);
+    free_fn(self_obj);
+    Py_DECREF(tp);
+}
+
+static PyObject *WideModRing_chain_pow(PyObject *self_obj, PyObject *args) {
+    WideModRingObject *self = (WideModRingObject *)self_obj;
+    PyObject *seed = NULL, *exp = NULL;
+    long long steps = 0;
+    if (!PyArg_ParseTuple(args, "OOL", &seed, &exp, &steps)) return NULL;
+    return za_modring_chain_pow(self->module_ref, &self->ctx, seed, exp, (int64_t)steps);
+}
+
+static PyObject *WideModRing_modpow_sum(PyObject *self_obj, PyObject *args) {
+    WideModRingObject *self = (WideModRingObject *)self_obj;
+    PyObject *bases = NULL, *exp = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &bases, &exp)) return NULL;
+    return za_modring_modpow_sum(self->module_ref, &self->ctx, bases, exp);
+}
+
+static PyObject *WideModRing_modinv_batch(PyObject *self_obj, PyObject *arg) {
+    WideModRingObject *self = (WideModRingObject *)self_obj;
+    return za_modring_modinv_batch(self->module_ref, &self->ctx, arg);
+}
+
+static PyMethodDef WideModRing_methods[] = {
+    {"chain_pow", WideModRing_chain_pow, METH_VARARGS, "Native-resident repeated modular exponentiation chain."},
+    {"modpow_sum", WideModRing_modpow_sum, METH_VARARGS, "Native-resident sum of modular powers mod m."},
+    {"modinv_batch", WideModRing_modinv_batch, METH_O, "Native-resident Montgomery's trick batch modular inversion."},
+    {NULL, NULL, 0, NULL}
+};
+
+static PyType_Slot WideModRing_slots[] = {
+    {Py_tp_dealloc, WideModRing_dealloc},
+    {Py_tp_methods, WideModRing_methods},
+    {0, NULL}
+};
+
+static PyType_Spec WideModRing_spec = {
+    .name = "_epona_core.WideModRing",
+    .basicsize = sizeof(WideModRingObject),
+    .flags = Py_TPFLAGS_DEFAULT,
+    .slots = WideModRing_slots,
+};
 
 /* =========================================================================
  * VerifiedStr Type (str subtype carrying validation provenance)
@@ -1133,6 +1409,35 @@ static PyObject *py_try_sum_i64_seq(PyObject *m, PyObject *args) {
     return za_try_sum_i64_seq(m, seq, (int64_t)init_v);
 }
 
+static PyObject *py_try_affine_range_sum(PyObject *m, PyObject *args) {
+    PyObject *plan = PyTuple_GetItem(args, 0);
+    if (plan == NULL) return NULL;
+    Py_ssize_t operand_count = PyTuple_CheckExact(plan) ? PyTuple_Size(plan) : 0;
+    if (operand_count != 6 && operand_count != 7) {
+        PyErr_SetString(PyExc_TypeError, "expected six affine range operands and an optional divisor");
+        return NULL;
+    }
+    PyObject *operands[7] = {NULL};
+    for (Py_ssize_t i = 0; i < operand_count; ++i) {
+        PyObject *operand = PyTuple_GetItem(plan, i);
+        if (PyTuple_CheckExact(operand)) {
+            PyObject *index = PyTuple_GetItem(operand, 0);
+            if (index == NULL) return NULL;
+            Py_ssize_t arg_count = PyTuple_Size(args) - 1;
+            Py_ssize_t offset = PyLong_AsSsize_t(index);
+            if (offset == -1 && PyErr_Occurred()) return NULL;
+            if (offset < 0 || offset >= arg_count) {
+                PyErr_SetString(PyExc_IndexError, "affine range argument index out of range");
+                return NULL;
+            }
+            operand = PyTuple_GetItem(args, offset + 1);
+        }
+        operands[i] = operand;
+    }
+    return za_try_affine_range_sum(m, operands[0], operands[1], operands[2],
+                                   operands[3], operands[4], operands[5], operands[6]);
+}
+
 static PyObject *py_try_sum_f64_loop(PyObject *m, PyObject *args) {
     PyObject *seq = NULL; double init_v = 0.0;
     if (!PyArg_ParseTuple(args, "O|d", &seq, &init_v)) return NULL;
@@ -1210,6 +1515,12 @@ static PyObject *abi_sum_i64_seq_0(PyObject *const *args, Py_ssize_t nargs, PyOb
     return abi_finish(za_try_sum_i64_seq(g_core_module_ref, args[0], 0), guard_failed);
 }
 
+static PyObject *abi_range_sum_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_range_sum_0(g_core_module_ref, args[0]), guard_failed);
+}
+
 static PyObject *abi_sum_f64_loop_0(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
     (void)globals;
     if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
@@ -1264,9 +1575,663 @@ static PyObject *abi_byte_freq(PyObject *const *args, Py_ssize_t nargs, PyObject
     return abi_finish(za_try_byte_freq(g_core_module_ref, args[0]), guard_failed);
 }
 
+typedef PyObject *(*ZaCtxNativeFn)(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+);
+
+typedef struct {
+    ZaCtxNativeFn fn;
+    const void *ctx;
+} ZaCtxKernel;
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaAffinePlan plan;
+} ZaAffineCapsule;
+
+static PyObject *abi_eval_affine_plan(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (!g_core_module_ref || ctx == NULL) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    return abi_finish(
+        za_try_affine_plan(g_core_module_ref, (const ZaAffinePlan *)ctx, args, nargs),
+        guard_failed
+    );
+}
+
+static void release_ctx_kernel_capsule(PyObject *cap) {
+    void *ptr = PyCapsule_GetPointer(cap, "epona.ctx_native_fn");
+    free(ptr);
+    PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
+    Py_XDECREF(ctx);
+}
+
+static PyObject *py_make_affine_kernel(PyObject *m, PyObject *plan_obj) {
+    if (!PyTuple_CheckExact(plan_obj)) {
+        PyErr_SetString(PyExc_TypeError, "plan must be a tuple");
+        return NULL;
+    }
+    Py_ssize_t count = PyTuple_Size(plan_obj);
+    if (count != 6 && count != 7) {
+        PyErr_SetString(PyExc_ValueError, "plan must have 6 or 7 elements");
+        return NULL;
+    }
+    ZaAffinePlan plan;
+    memset(&plan, 0, sizeof(plan));
+    for (int i = 0; i < 7; i++) {
+        plan.arg_idx[i] = -1;
+    }
+    plan.has_divisor = (count == 7) ? 1 : 0;
+    for (Py_ssize_t i = 0; i < count; i++) {
+        PyObject *item = PyTuple_GetItem(plan_obj, i);
+        if (PyTuple_CheckExact(item)) {
+            if (PyTuple_Size(item) != 1) {
+                Py_RETURN_NONE;
+            }
+            PyObject *idx_obj = PyTuple_GetItem(item, 0);
+            if (!PyLong_CheckExact(idx_obj)) {
+                Py_RETURN_NONE;
+            }
+            long idx = PyLong_AsLong(idx_obj);
+            if ((idx == -1 && PyErr_Occurred()) || idx < 0 || idx > 7) {
+                PyErr_Clear();
+                Py_RETURN_NONE;
+            }
+            plan.arg_idx[i] = (int8_t)idx;
+        } else if (PyLong_CheckExact(item)) {
+            int ov = 0;
+            long long v = PyLong_AsLongLongAndOverflow(item, &ov);
+            if (ov != 0 || (v == -1 && PyErr_Occurred())) {
+                if (PyErr_Occurred()) PyErr_Clear();
+                Py_RETURN_NONE;
+            }
+            plan.lit[i] = (int64_t)v;
+        } else {
+            Py_RETURN_NONE;
+        }
+    }
+
+    ZaAffineCapsule *obj = (ZaAffineCapsule *)malloc(sizeof(ZaAffineCapsule));
+    if (!obj) {
+        return PyErr_NoMemory();
+    }
+    obj->plan = plan;
+    obj->header.fn = abi_eval_affine_plan;
+    obj->header.ctx = &obj->plan;
+
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) {
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaPolyPlan plan;
+} ZaPolyCapsule;
+
+static PyObject *abi_eval_poly_plan(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (!g_core_module_ref || ctx == NULL) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_poly_plan(g_core_module_ref, (const ZaPolyPlan *)ctx, args, nargs), guard_failed);
+}
+
+static int parse_plan_operand(PyObject *item, int8_t *out_idx, int64_t *out_lit) {
+    if (PyTuple_CheckExact(item)) {
+        if (PyTuple_Size(item) != 1) return 0;
+        PyObject *idx_obj = PyTuple_GetItem(item, 0);
+        if (!PyLong_CheckExact(idx_obj)) return 0;
+        long idx = PyLong_AsLong(idx_obj);
+        if ((idx == -1 && PyErr_Occurred()) || idx < 0 || idx > 7) {
+            if (PyErr_Occurred()) PyErr_Clear();
+            return 0;
+        }
+        *out_idx = (int8_t)idx;
+        *out_lit = 0;
+        return 1;
+    }
+    if (PyLong_CheckExact(item)) {
+        int ov = 0;
+        long long v = PyLong_AsLongLongAndOverflow(item, &ov);
+        if (ov != 0 || (v == -1 && PyErr_Occurred())) {
+            if (PyErr_Occurred()) PyErr_Clear();
+            return 0;
+        }
+        *out_idx = -1;
+        *out_lit = (int64_t)v;
+        return 1;
+    }
+    return 0;
+}
+
+static PyObject *py_make_poly_kernel(PyObject *m, PyObject *plan_obj) {
+    if (!PyTuple_CheckExact(plan_obj) || PyTuple_Size(plan_obj) != 8) {
+        PyErr_SetString(PyExc_ValueError, "poly plan must be an 8-tuple");
+        return NULL;
+    }
+    ZaPolyPlan plan;
+    memset(&plan, 0, sizeof(plan));
+    for (Py_ssize_t i = 0; i < 8; i++) {
+        if (!parse_plan_operand(PyTuple_GetItem(plan_obj, i), &plan.arg_idx[i], &plan.lit[i])) {
+            Py_RETURN_NONE;
+        }
+    }
+    ZaPolyCapsule *obj = (ZaPolyCapsule *)malloc(sizeof(ZaPolyCapsule));
+    if (!obj) return PyErr_NoMemory();
+    obj->plan = plan;
+    obj->header.fn = abi_eval_poly_plan;
+    obj->header.ctx = &obj->plan;
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) { free(obj); return NULL; }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) { Py_DECREF(m); Py_DECREF(cap); return NULL; }
+    return cap;
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaRecurrencePlan plan;
+} ZaRecurrenceCapsule;
+
+static PyObject *abi_eval_recurrence_plan(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (!g_core_module_ref || ctx == NULL) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_recurrence2_plan(g_core_module_ref, (const ZaRecurrencePlan *)ctx, args, nargs), guard_failed);
+}
+
+static PyObject *py_make_recurrence_kernel(PyObject *m, PyObject *args) {
+    PyObject *plan_obj = NULL;
+    int return_b = 0;
+    if (!PyArg_ParseTuple(args, "O|p", &plan_obj, &return_b)) return NULL;
+    if (!PyTuple_CheckExact(plan_obj)) {
+        PyErr_SetString(PyExc_TypeError, "recurrence plan must be a tuple");
+        return NULL;
+    }
+    Py_ssize_t cnt = PyTuple_Size(plan_obj);
+    if (cnt != 7 && cnt != 8) {
+        PyErr_SetString(PyExc_ValueError, "recurrence plan must have 7 or 8 elements");
+        return NULL;
+    }
+    ZaRecurrencePlan plan;
+    memset(&plan, 0, sizeof(plan));
+    for (int i = 0; i < 8; i++) plan.arg_idx[i] = -1;
+    plan.has_mod = (cnt == 8) ? 1 : 0;
+    plan.return_b = return_b ? 1 : 0;
+    for (Py_ssize_t i = 0; i < cnt; i++) {
+        if (!parse_plan_operand(PyTuple_GetItem(plan_obj, i), &plan.arg_idx[i], &plan.lit[i])) {
+            Py_RETURN_NONE;
+        }
+    }
+    ZaRecurrenceCapsule *obj = (ZaRecurrenceCapsule *)malloc(sizeof(ZaRecurrenceCapsule));
+    if (!obj) return PyErr_NoMemory();
+    obj->plan = plan;
+    obj->header.fn = abi_eval_recurrence_plan;
+    obj->header.ctx = &obj->plan;
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) { free(obj); return NULL; }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) { Py_DECREF(m); Py_DECREF(cap); return NULL; }
+    return cap;
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaVmProgram prog;
+    ZaVmInst *owned_code;
+    uint64_t *owned_consts;
+} ZaVmCapsule;
+
+static void release_vm_kernel_capsule(PyObject *cap) {
+    ZaVmCapsule *obj = (ZaVmCapsule *)PyCapsule_GetPointer(cap, "epona.ctx_native_fn");
+    if (obj) {
+        free(obj->owned_code);
+        free(obj->owned_consts);
+        free(obj);
+    }
+    PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
+    Py_XDECREF(ctx);
+}
+
+static const char *validate_vm_program(
+    const ZaVmInst *code,
+    uint32_t inst_count,
+    uint32_t const_count,
+    const uint8_t *param_kinds,
+    const uint8_t *param_slots,
+    uint8_t nparams,
+    uint8_t nslots,
+    uint8_t nregs,
+    uint8_t nfresh,
+    uint8_t ret_kind,
+    uint8_t ret_tuple_len,
+    uint32_t entry_pc
+) {
+    if (inst_count == 0 || entry_pc >= inst_count) {
+        return "VM entry_pc out of bounds";
+    }
+    /* Threaded dispatch fetches code[pc] after every non-terminating op,
+     * so require a trailing OP_DEOPT (57) sentinel at code[inst_count - 1]. */
+    if (code[inst_count - 1].op != 57) {
+        return "VM bytecode must end with OP_DEOPT sentinel";
+    }
+    if (ret_kind > 11) {
+        return "invalid VM return kind";
+    }
+    if ((ret_kind == 7 || ret_kind == 8) && nfresh == 0) {
+        return "list return requires nfresh > 0";
+    }
+    for (uint8_t pi = 0; pi < nparams; pi++) {
+        if (param_kinds[pi] > 14) {
+            return "invalid VM parameter kind";
+        }
+        if (param_slots[pi] >= nslots) {
+            return "VM param_slot out of bounds";
+        }
+    }
+    for (uint32_t i = 0; i < inst_count; i++) {
+        const ZaVmInst ins = code[i];
+        switch (ins.op) {
+            case 1: /* OP_CONST */
+                if (ins.dst >= nregs || ins.imm < 0 || (uint32_t)ins.imm >= const_count)
+                    return "OP_CONST operand out of bounds";
+                break;
+            case 2: /* OP_LOAD_SLOT */
+                if (ins.dst >= nregs || ins.a >= nslots)
+                    return "OP_LOAD_SLOT operand out of bounds";
+                break;
+            case 3: /* OP_STORE_SLOT */
+                if (ins.dst >= nslots || ins.a >= nregs)
+                    return "OP_STORE_SLOT operand out of bounds";
+                break;
+            case 4: case 5: case 6: case 7: case 8: case 9:
+            case 21: case 22: case 23: case 37: case 38: case 50:
+                if (ins.dst >= nregs || ins.a >= nregs)
+                    return "unary VM op register out of bounds";
+                break;
+            case 10: case 11: case 12: case 13: case 14: case 15:
+            case 16: case 17: case 18: case 19: case 20:
+            case 24: case 25:
+            case 30: case 31: case 32: case 33: case 34: case 35: case 36:
+            case 39: case 40:
+            case 45: case 46: case 47: case 48: case 49: case 51:
+                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nregs)
+                    return "binary VM op register out of bounds";
+                break;
+            case 55: /* OP_JMP */
+                if (ins.imm < 0 || (uint32_t)ins.imm >= inst_count)
+                    return "OP_JMP target out of bounds";
+                break;
+            case 56: /* OP_BR */
+                if (ins.a >= nregs || ins.imm < 0 || (uint32_t)ins.imm >= inst_count)
+                    return "OP_BR operand out of bounds";
+                break;
+            case 57: /* OP_DEOPT */
+            case 60: /* OP_RET_TUP */
+                break;
+            case 58: /* OP_RET */
+                if (ins.a >= nregs)
+                    return "OP_RET register out of bounds";
+                break;
+            case 59: /* OP_SET_RET_TUP */
+                if (ins.dst >= ret_tuple_len || ins.dst >= 8 || ins.a >= nregs)
+                    return "OP_SET_RET_TUP operand out of bounds";
+                break;
+            case 65: { /* OP_RANGE_INIT */
+                uint32_t stop_s = (uint32_t)(ins.imm & 0xFF);
+                uint32_t step_s = (uint32_t)((ins.imm >> 8) & 0xFF);
+                uint32_t step_r = (uint32_t)((ins.imm >> 16) & 0xFF);
+                if (ins.dst >= nslots || ins.a >= nregs || ins.b >= nregs ||
+                    stop_s >= nslots || step_s >= nslots || step_r >= nregs)
+                    return "OP_RANGE_INIT operand out of bounds";
+                break;
+            }
+            case 66: /* OP_RANGE_HAS_NEXT */
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nslots ||
+                    ins.imm < 0 || (uint32_t)ins.imm >= nslots)
+                    return "OP_RANGE_HAS_NEXT operand out of bounds";
+                break;
+            case 67: /* OP_RANGE_NEXT */
+            case 68: /* OP_SEQ_HAS_NEXT */
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nslots)
+                    return "range/seq next operand out of bounds";
+                break;
+            case 69: /* OP_SEQ_LEN */
+            case 72: /* OP_SEQ_SUM_I64 */
+            case 73: /* OP_SEQ_SUM_F64 */
+                if (ins.dst >= nregs || ins.a >= nregs)
+                    return "seq unary operand out of bounds";
+                break;
+            case 70: /* OP_SEQ_GET */
+                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_SEQ_GET operand out of bounds";
+                break;
+            case 71: { /* OP_SEQ_NEXT */
+                uint32_t cond_r = (uint32_t)(ins.imm & 0xFF);
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nregs || cond_r >= nregs)
+                    return "OP_SEQ_NEXT operand out of bounds";
+                break;
+            }
+            case 74: /* OP_ENUM_NEXT_CNT */
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nregs)
+                    return "OP_ENUM_NEXT_CNT operand out of bounds";
+                break;
+            case 80: /* OP_FLIST_NEW */
+                if (ins.dst >= nfresh)
+                    return "OP_FLIST_NEW fresh id out of bounds";
+                break;
+            case 81: /* OP_FLIST_REPEAT */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_FLIST_REPEAT operand out of bounds";
+                break;
+            case 82: /* OP_FLIST_APPEND */
+                if (ins.dst >= nfresh || ins.a >= nregs)
+                    return "OP_FLIST_APPEND operand out of bounds";
+                break;
+            case 83: /* OP_FLIST_ALIAS */
+                if (ins.dst >= nfresh || ins.a >= nfresh)
+                    return "OP_FLIST_ALIAS fresh id out of bounds";
+                break;
+            case 84: /* OP_FLIST_LEN */
+            case 88: /* OP_FLIST_MAT */
+            case 89: /* OP_FLIST_SUM_I64 */
+            case 90: /* OP_FLIST_SUM_F64 */
+                if (ins.dst >= nregs || ins.a >= nfresh)
+                    return "flist query operand out of bounds";
+                break;
+            case 85: /* OP_FLIST_GET */
+                if (ins.dst >= nregs || ins.a >= nfresh || ins.b >= nregs)
+                    return "OP_FLIST_GET operand out of bounds";
+                break;
+            case 86: /* OP_FLIST_SET */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_FLIST_SET operand out of bounds";
+                break;
+            case 87: /* OP_FLIST_NEXT */
+                if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nfresh ||
+                    ins.imm < 0 || (uint32_t)ins.imm >= nregs)
+                    return "OP_FLIST_NEXT operand out of bounds";
+                break;
+            case 91: /* OP_FLIST_RANGE */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs ||
+                    ins.imm < 0 || (uint32_t)ins.imm >= nregs)
+                    return "OP_FLIST_RANGE operand out of bounds";
+                break;
+            case 92: /* OP_FLIST_COPY */
+                if (ins.dst >= nfresh || ins.a >= nfresh)
+                    return "OP_FLIST_COPY fresh id out of bounds";
+                break;
+            case 93: /* OP_FLIST_REV_PREFIX */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_FLIST_REV_PREFIX operand out of bounds";
+                break;
+            case 94: /* OP_FLIST_POP */
+                if (ins.dst >= nregs || ins.a >= nfresh || ins.b >= nregs)
+                    return "OP_FLIST_POP operand out of bounds";
+                break;
+            case 95: /* OP_SET_CALL_ARG */
+                if (ins.dst >= 8 || ins.a >= nregs)
+                    return "OP_SET_CALL_ARG operand out of bounds";
+                break;
+            case 96: /* OP_SELF_CALL */
+                if (ins.dst >= nregs || ins.a > 8 || ins.a != nparams || nfresh > 0)
+                    return "OP_SELF_CALL operand out of bounds";
+                break;
+            case 97: /* OP_FLIST_INSERT */
+                if (ins.dst >= nfresh || ins.a >= nregs || ins.b >= nregs)
+                    return "OP_FLIST_INSERT operand out of bounds";
+                break;
+            case 98: /* OP_UNPACK_TUP2 */
+                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nparams)
+                    return "OP_UNPACK_TUP2 operand out of bounds";
+                break;
+            default:
+                return "unknown VM opcode";
+        }
+    }
+    return NULL;
+}
+
+static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
+    PyObject *code_bytes = NULL;
+    PyObject *consts_bytes = NULL;
+    PyObject *param_kinds_b = NULL;
+    PyObject *param_slots_b = NULL;
+    PyObject *fresh_kinds_b = NULL;
+    PyObject *ret_tuple_kinds_b = NULL;
+    unsigned int nslots = 0, nregs = 0, ret_kind = 0, entry_pc = 0;
+    int stream_inputs = 0, is_recursive = 0, can_release_gil = 0;
+    if (!PyArg_ParseTuple(
+            args, "OOOOOOIIIIppp",
+            &code_bytes, &consts_bytes, &param_kinds_b, &param_slots_b,
+            &fresh_kinds_b, &ret_tuple_kinds_b,
+            &nslots, &nregs, &ret_kind, &entry_pc,
+            &stream_inputs, &is_recursive, &can_release_gil)) {
+        return NULL;
+    }
+    if (!PyBytes_CheckExact(code_bytes) || !PyBytes_CheckExact(consts_bytes) ||
+        !PyBytes_CheckExact(param_kinds_b) || !PyBytes_CheckExact(param_slots_b) ||
+        !PyBytes_CheckExact(fresh_kinds_b) || !PyBytes_CheckExact(ret_tuple_kinds_b)) {
+        PyErr_SetString(PyExc_TypeError, "VM program blobs must be exact bytes");
+        return NULL;
+    }
+    char *cptr = NULL, *kptr = NULL, *pkptr = NULL, *psptr = NULL, *fkptr = NULL, *rtptr = NULL;
+    Py_ssize_t clen = 0, klen = 0, pklen = 0, pslen = 0, fklen = 0, rtlen = 0;
+    if (PyBytes_AsStringAndSize(code_bytes, &cptr, &clen) < 0 ||
+        PyBytes_AsStringAndSize(consts_bytes, &kptr, &klen) < 0 ||
+        PyBytes_AsStringAndSize(param_kinds_b, &pkptr, &pklen) < 0 ||
+        PyBytes_AsStringAndSize(param_slots_b, &psptr, &pslen) < 0 ||
+        PyBytes_AsStringAndSize(fresh_kinds_b, &fkptr, &fklen) < 0 ||
+        PyBytes_AsStringAndSize(ret_tuple_kinds_b, &rtptr, &rtlen) < 0) {
+        return NULL;
+    }
+    if (clen <= 0 || (clen % (Py_ssize_t)sizeof(ZaVmInst)) != 0 ||
+        (klen % (Py_ssize_t)sizeof(uint64_t)) != 0 ||
+        pklen != pslen || pklen < 0 || pklen > 8 ||
+        fklen < 0 || fklen > 16 || rtlen < 0 || rtlen > 8 ||
+        nslots > 64 || nregs > 255) {
+        PyErr_SetString(PyExc_ValueError, "invalid VM program dimensions");
+        return NULL;
+    }
+    uint32_t inst_count = (uint32_t)(clen / (Py_ssize_t)sizeof(ZaVmInst));
+    uint32_t const_count = (uint32_t)(klen / (Py_ssize_t)sizeof(uint64_t));
+
+    const char *verr = validate_vm_program(
+        (const ZaVmInst *)cptr,
+        inst_count,
+        const_count,
+        (const uint8_t *)pkptr,
+        (const uint8_t *)psptr,
+        (uint8_t)pklen,
+        (uint8_t)nslots,
+        (uint8_t)nregs,
+        (uint8_t)fklen,
+        (uint8_t)ret_kind,
+        (uint8_t)rtlen,
+        entry_pc
+    );
+    if (verr != NULL) {
+        PyErr_SetString(PyExc_ValueError, verr);
+        return NULL;
+    }
+
+    ZaVmCapsule *obj = (ZaVmCapsule *)calloc(1, sizeof(ZaVmCapsule));
+    if (!obj) return PyErr_NoMemory();
+    obj->owned_code = (ZaVmInst *)malloc((size_t)clen);
+    obj->owned_consts = klen > 0 ? (uint64_t *)malloc((size_t)klen) : NULL;
+    if (!obj->owned_code || (klen > 0 && !obj->owned_consts)) {
+        free(obj->owned_code);
+        free(obj->owned_consts);
+        free(obj);
+        return PyErr_NoMemory();
+    }
+    memcpy(obj->owned_code, cptr, (size_t)clen);
+    if (klen > 0) memcpy(obj->owned_consts, kptr, (size_t)klen);
+
+    obj->prog.code = obj->owned_code;
+    obj->prog.code_len = inst_count;
+    obj->prog.consts = obj->owned_consts;
+    obj->prog.consts_len = const_count;
+    if (pklen > 0) {
+        memcpy(obj->prog.param_kinds, pkptr, (size_t)pklen);
+        memcpy(obj->prog.param_slots, psptr, (size_t)pslen);
+    }
+    obj->prog.nparams = (uint8_t)pklen;
+    obj->prog.nslots = (uint8_t)nslots;
+    obj->prog.nregs = (uint8_t)nregs;
+    obj->prog.nfresh = (uint8_t)fklen;
+    if (fklen > 0) memcpy(obj->prog.fresh_kinds, fkptr, (size_t)fklen);
+    obj->prog.ret_kind = (uint8_t)ret_kind;
+    obj->prog.ret_tuple_len = (uint8_t)rtlen;
+    if (rtlen > 0) memcpy(obj->prog.ret_tuple_kinds, rtptr, (size_t)rtlen);
+    obj->prog.stream_inputs = stream_inputs ? 1 : 0;
+    obj->prog.is_recursive = is_recursive ? 1 : 0;
+    obj->prog.can_release_gil = can_release_gil ? 1 : 0;
+    obj->prog.entry_pc = entry_pc;
+
+    obj->header.fn = za_vm_exec;
+    obj->header.ctx = &obj->prog;
+
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_vm_kernel_capsule);
+    if (!cap) {
+        free(obj->owned_code);
+        free(obj->owned_consts);
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
+static PyObject *py_try_poly_range_sum(PyObject *m, PyObject *args) {
+    PyObject *a0, *a1, *a2, *a3, *a4, *a5, *a6, *a7;
+    if (!PyArg_ParseTuple(args, "OOOOOOOO", &a0, &a1, &a2, &a3, &a4, &a5, &a6, &a7)) return NULL;
+    return za_try_poly_range_sum(m, a0, a1, a2, a3, a4, a5, a6, a7);
+}
+
+static PyObject *py_try_linear_recurrence2(PyObject *m, PyObject *args) {
+    PyObject *a0, *a1, *a2, *a3, *a4, *a5, *a6, *mod_o = Py_None;
+    int return_b = 0;
+    if (!PyArg_ParseTuple(args, "OOOOOOO|Op", &a0, &a1, &a2, &a3, &a4, &a5, &a6, &mod_o, &return_b)) return NULL;
+    return za_try_linear_recurrence2(m, a0, a1, a2, a3, a4, a5, a6, mod_o, return_b);
+}
+
+static PyObject *py_make_mod_ring(PyObject *m, PyObject *mod_obj) {
+    ZaModRingCtx ctx;
+    if (!za_modring_init(m, mod_obj, &ctx)) {
+        PyErr_SetString(PyExc_ValueError, "WideModRing requires an odd integer modulus in [3, 2^256 - 1]");
+        return NULL;
+    }
+    ModuleState *st = PyModule_GetState(m);
+    WideModRingObject *obj = (WideModRingObject *)st->modring_alloc(st->modring_type, 0);
+    if (!obj) return NULL;
+    Py_INCREF(m);
+    obj->module_ref = m;
+    obj->ctx = ctx;
+    return (PyObject *)obj;
+}
+
+static PyObject *py_wide_modpow(PyObject *m, PyObject *args) {
+    PyObject *b = NULL, *e = NULL, *mod = NULL;
+    if (!PyArg_ParseTuple(args, "OOO", &b, &e, &mod)) return NULL;
+    return za_try_wide_modpow(m, b, e, mod);
+}
+
+static PyObject *py_wide_modinv(PyObject *m, PyObject *args) {
+    PyObject *a = NULL, *mod = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &mod)) return NULL;
+    return za_try_wide_modinv(m, a, mod);
+}
+
+static PyObject *py_wide_gcd(PyObject *m, PyObject *args) {
+    PyObject *a = NULL, *b = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
+    return za_try_wide_gcd(m, a, b);
+}
+
+static PyObject *py_wide_isqrt(PyObject *m, PyObject *n) {
+    return za_try_wide_isqrt(m, n);
+}
+
 static void release_direct_kernel_capsule(PyObject *cap) {
     PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
     Py_XDECREF(ctx);
+}
+
+static PyObject *py_try_rlp_decode(PyObject *m, PyObject *args) {
+    PyObject *data = NULL; int strict = 1;
+    if (!PyArg_ParseTuple(args, "O|p", &data, &strict)) return NULL;
+    return za_try_rlp_decode(m, data, strict);
+}
+
+static PyObject *py_try_abi_encode(PyObject *m, PyObject *args) {
+    PyObject *types = NULL, *vals = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &types, &vals)) return NULL;
+    return za_try_abi_encode(m, types, vals);
+}
+
+static PyObject *py_try_abi_decode(PyObject *m, PyObject *args) {
+    PyObject *types = NULL, *data = NULL;
+    int strict = 1, checksum_addr = 0;
+    PyObject *currency_cls = Py_None, *hexbytes_cls = Py_None, *names = Py_None;
+    if (!PyArg_ParseTuple(args, "OO|ppOOO", &types, &data, &strict, &checksum_addr,
+                          &currency_cls, &hexbytes_cls, &names)) {
+        return NULL;
+    }
+    return za_try_abi_decode(
+        m, types, data, strict, checksum_addr,
+        currency_cls == Py_None ? NULL : currency_cls,
+        hexbytes_cls == Py_None ? NULL : hexbytes_cls,
+        names == Py_None ? NULL : names
+    );
+}
+
+static PyObject *abi_to_checksum_address(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_to_checksum_address(g_core_module_ref, args[0]), guard_failed);
+}
+
+static PyObject *abi_is_checksum_address(PyObject *const *args, Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref) { *guard_failed = 1; return NULL; }
+    return abi_finish(za_try_is_checksum_address(g_core_module_ref, args[0]), guard_failed);
 }
 
 static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
@@ -1279,7 +2244,9 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     if (!name) return NULL;
     (void)nlen;
     void *fn = NULL;
+    const char *cap_name = "epona.native_fn";
     if (strcmp(name, "sum_i64_seq_0") == 0) fn = (void *)abi_sum_i64_seq_0;
+    else if (strcmp(name, "range_sum_0") == 0) fn = (void *)abi_range_sum_0;
     else if (strcmp(name, "sum_f64_loop_0") == 0) fn = (void *)abi_sum_f64_loop_0;
     else if (strcmp(name, "dot_i64_loop_0") == 0) fn = (void *)abi_dot_i64_loop_0;
     else if (strcmp(name, "dot_f64_loop_0") == 0) fn = (void *)abi_dot_f64_loop_0;
@@ -1289,9 +2256,15 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
     else if (strcmp(name, "max_f64_seq") == 0) fn = (void *)abi_max_f64_seq;
     else if (strcmp(name, "count_byte_0") == 0) fn = (void *)abi_count_byte_0;
     else if (strcmp(name, "byte_freq") == 0) fn = (void *)abi_byte_freq;
+    else if (strcmp(name, "to_checksum_address") == 0) fn = (void *)abi_to_checksum_address;
+    else if (strcmp(name, "is_checksum_address") == 0) fn = (void *)abi_is_checksum_address;
+    else if (strcmp(name, "affine_plan_fn") == 0) {
+        fn = (void *)abi_eval_affine_plan;
+        cap_name = "epona.ctx_fn_ptr";
+    }
     else Py_RETURN_NONE;
 
-    PyObject *cap = PyCapsule_New(fn, "epona.native_fn", release_direct_kernel_capsule);
+    PyObject *cap = PyCapsule_New(fn, cap_name, release_direct_kernel_capsule);
     if (!cap) return NULL;
     Py_INCREF(m);
     if (PyCapsule_SetContext(cap, m) < 0) {
@@ -1300,6 +2273,753 @@ static PyObject *py_get_direct_kernel(PyObject *m, PyObject *arg) {
         return NULL;
     }
     return cap;
+}
+
+/* =========================================================================
+ * SIMD HTML Escape (MarkupSafe / Jinja2 / Django) + NetworkX CSR Kernels
+ * ========================================================================= */
+
+extern Py_ssize_t za_html_escape_measure(const uint8_t *src, size_t len, uint8_t mode);
+extern size_t za_html_escape_write(const uint8_t *src, size_t len, uint8_t mode, uint8_t *dst);
+
+extern int za_graph_betweenness_unweighted(
+    uint32_t n,
+    const uint32_t *offsets,
+    const uint32_t *neighbors,
+    const uint32_t *sources,
+    uint32_t nsources,
+    uint8_t is_sampled,
+    uint8_t directed,
+    uint8_t normalized,
+    uint8_t endpoints,
+    double *out_bc
+);
+
+extern int za_graph_triangles(
+    uint32_t n,
+    const uint32_t *offsets,
+    const uint32_t *neighbors,
+    uint64_t *out_tri
+);
+
+extern int za_graph_dijkstra_length(
+    uint32_t n,
+    const uint32_t *offsets,
+    const uint32_t *neighbors,
+    const double *weights,
+    uint32_t source,
+    uint8_t has_cutoff,
+    double cutoff,
+    uint8_t check_exact_int,
+    double *out_dist,
+    uint8_t *out_reached
+);
+
+typedef struct {
+    PyTypeObject *target_cls; /* Owned ref, or NULL for plain str */
+    newfunc str_tp_new;
+    uint8_t mode;             /* 0=markupsafe, 1=django/stdlib */
+    uint8_t passthrough_self; /* 1=return exact target_cls instances untouched */
+} ZaHtmlEscapeCtx;
+
+static inline PyObject *html_escape_fast_core(
+    const ZaHtmlEscapeCtx *ctx,
+    PyObject *arg,
+    int *is_hit
+) {
+    if (PyUnicode_CheckExact(arg)) {
+        Py_ssize_t slen = 0;
+        const char *utf8 = PyUnicode_AsUTF8AndSize(arg, &slen);
+        if (!utf8) {
+            *is_hit = 1;
+            return NULL;
+        }
+        Py_ssize_t out_len = za_html_escape_measure((const uint8_t *)utf8, (size_t)slen, ctx->mode);
+        PyObject *escaped = NULL;
+        if (out_len < 0) {
+            Py_INCREF(arg);
+            escaped = arg;
+        } else {
+            char stk[2048];
+            char *buf = stk;
+            if ((size_t)out_len > sizeof(stk)) {
+                buf = (char *)malloc((size_t)out_len);
+                if (!buf) {
+                    *is_hit = 1;
+                    return PyErr_NoMemory();
+                }
+            }
+            za_html_escape_write((const uint8_t *)utf8, (size_t)slen, ctx->mode, (uint8_t *)buf);
+            escaped = PyUnicode_FromStringAndSize(buf, out_len);
+            if (buf != stk) free(buf);
+            if (!escaped) {
+                *is_hit = 1;
+                return NULL;
+            }
+        }
+        *is_hit = 1;
+        if (ctx->target_cls == NULL) {
+            return escaped;
+        }
+        PyObject *tup = PyTuple_New(1);
+        if (!tup) {
+            Py_DECREF(escaped);
+            return NULL;
+        }
+        PyTuple_SetItem(tup, 0, escaped); /* steals escaped */
+        PyObject *res = ctx->str_tp_new(ctx->target_cls, tup, NULL);
+        Py_DECREF(tup);
+        return res;
+    }
+    if (ctx->passthrough_self && ctx->target_cls != NULL && Py_IS_TYPE(arg, ctx->target_cls)) {
+        *is_hit = 1;
+        Py_INCREF(arg);
+        return arg;
+    }
+    *is_hit = 0;
+    return NULL;
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaHtmlEscapeCtx ctx;
+} ZaHtmlEscapeCapsule;
+
+static void release_html_escape_capsule(PyObject *cap) {
+    ZaHtmlEscapeCapsule *obj = (ZaHtmlEscapeCapsule *)PyCapsule_GetPointer(cap, "epona.ctx_native_fn");
+    if (obj) {
+        Py_XDECREF((PyObject *)obj->ctx.target_cls);
+        free(obj);
+    }
+    PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
+    Py_XDECREF(ctx);
+}
+
+static PyObject *abi_html_escape(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (nargs != 1 || ctx == NULL) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    int is_hit = 0;
+    PyObject *res = html_escape_fast_core((const ZaHtmlEscapeCtx *)ctx, args[0], &is_hit);
+    if (!is_hit) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    *guard_failed = 0;
+    return res;
+}
+
+static PyObject *py_make_html_escape_capsule(PyObject *m, PyObject *args) {
+    PyObject *cls_obj = Py_None;
+    unsigned int mode = 0;
+    int passthrough_self = 1;
+    if (!PyArg_ParseTuple(args, "OIp", &cls_obj, &mode, &passthrough_self)) return NULL;
+    if (cls_obj != Py_None && !PyType_Check(cls_obj)) {
+        PyErr_SetString(PyExc_TypeError, "target_cls must be a type or None");
+        return NULL;
+    }
+    if (mode > 1) {
+        PyErr_SetString(PyExc_ValueError, "mode must be 0 (markupsafe) or 1 (django)");
+        return NULL;
+    }
+    newfunc str_new = (newfunc)PyType_GetSlot(&PyUnicode_Type, Py_tp_new);
+    if (!str_new) return NULL;
+
+    ZaHtmlEscapeCapsule *obj = (ZaHtmlEscapeCapsule *)calloc(1, sizeof(ZaHtmlEscapeCapsule));
+    if (!obj) return PyErr_NoMemory();
+    if (cls_obj != Py_None) {
+        Py_INCREF(cls_obj);
+        obj->ctx.target_cls = (PyTypeObject *)cls_obj;
+    }
+    obj->ctx.str_tp_new = str_new;
+    obj->ctx.mode = (uint8_t)mode;
+    obj->ctx.passthrough_self = passthrough_self ? 1 : 0;
+    obj->header.fn = abi_html_escape;
+    obj->header.ctx = &obj->ctx;
+
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_html_escape_capsule);
+    if (!cap) {
+        Py_XDECREF((PyObject *)obj->ctx.target_cls);
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
+typedef struct {
+    PyObject_HEAD
+    ZaHtmlEscapeCtx ctx;
+    PyObject *fallback;
+    uint64_t hits;
+    uint64_t fallbacks;
+} HtmlEscaperObject;
+
+static void HtmlEscaper_dealloc(HtmlEscaperObject *self) {
+    Py_CLEAR(self->ctx.target_cls);
+    Py_CLEAR(self->fallback);
+    PyTypeObject *tp = Py_TYPE((PyObject *)self);
+    ((freefunc)PyType_GetSlot(tp, Py_tp_free))((PyObject *)self);
+    Py_DECREF((PyObject *)tp);
+}
+
+static PyObject *HtmlEscaper_call(HtmlEscaperObject *self, PyObject *args, PyObject *kwargs) {
+    if (kwargs == NULL && PyTuple_Size(args) == 1) {
+        PyObject *arg = PyTuple_GetItem(args, 0);
+        int is_hit = 0;
+        PyObject *res = html_escape_fast_core(&self->ctx, arg, &is_hit);
+        if (is_hit) {
+            if (res != NULL) self->hits++;
+            return res;
+        }
+    }
+    self->fallbacks++;
+    if (self->fallback != NULL) {
+        return PyObject_Call(self->fallback, args, kwargs);
+    }
+    PyErr_SetString(PyExc_TypeError, "HtmlEscaper fallback not configured");
+    return NULL;
+}
+
+static PyObject *HtmlEscaper_stats(HtmlEscaperObject *self, PyObject *Py_UNUSED(ignored)) {
+    return Py_BuildValue("(KK)", (unsigned long long)self->hits, (unsigned long long)self->fallbacks);
+}
+
+static PyMethodDef HtmlEscaper_methods[] = {
+    {"stats", (PyCFunction)HtmlEscaper_stats, METH_NOARGS, "Return (hits, fallbacks)."},
+    {NULL, NULL, 0, NULL}
+};
+
+static PyType_Slot HtmlEscaper_slots[] = {
+    {Py_tp_dealloc, HtmlEscaper_dealloc},
+    {Py_tp_call, HtmlEscaper_call},
+    {Py_tp_methods, HtmlEscaper_methods},
+    {0, NULL}
+};
+
+static PyType_Spec HtmlEscaper_spec = {
+    .name = "_epona_core.HtmlEscaper",
+    .basicsize = sizeof(HtmlEscaperObject),
+    .flags = Py_TPFLAGS_DEFAULT,
+    .slots = HtmlEscaper_slots,
+};
+
+static PyObject *py_make_html_escaper(PyObject *m, PyObject *args) {
+    PyObject *cls_obj = Py_None;
+    unsigned int mode = 0;
+    int passthrough_self = 1;
+    PyObject *fallback = NULL;
+    if (!PyArg_ParseTuple(args, "OIpO", &cls_obj, &mode, &passthrough_self, &fallback)) return NULL;
+    if (cls_obj != Py_None && !PyType_Check(cls_obj)) {
+        PyErr_SetString(PyExc_TypeError, "target_cls must be a type or None");
+        return NULL;
+    }
+    if (mode > 1) {
+        PyErr_SetString(PyExc_ValueError, "mode must be 0 (markupsafe) or 1 (django)");
+        return NULL;
+    }
+    newfunc str_new = (newfunc)PyType_GetSlot(&PyUnicode_Type, Py_tp_new);
+    if (!str_new) return NULL;
+    ModuleState *st = PyModule_GetState(m);
+    HtmlEscaperObject *obj = (HtmlEscaperObject *)st->html_escaper_alloc(st->html_escaper_type, 0);
+    if (!obj) return NULL;
+    if (cls_obj != Py_None) {
+        Py_INCREF(cls_obj);
+        obj->ctx.target_cls = (PyTypeObject *)cls_obj;
+    } else {
+        obj->ctx.target_cls = NULL;
+    }
+    obj->ctx.str_tp_new = str_new;
+    obj->ctx.mode = (uint8_t)mode;
+    obj->ctx.passthrough_self = passthrough_self ? 1 : 0;
+    Py_INCREF(fallback);
+    obj->fallback = fallback;
+    obj->hits = 0;
+    obj->fallbacks = 0;
+    return (PyObject *)obj;
+}
+
+/* ---- NetworkX CSR Builder & Graph Kernels ---- */
+
+typedef struct {
+    uint32_t n;
+    uint32_t m;
+    PyObject *node_to_idx;   /* owned dict: node -> PyLong(idx) */
+    PyObject **idx_to_node;  /* borrowed refs from adj keys */
+    uint32_t *offsets;       /* len n + 1 */
+    uint32_t *neighbors;     /* len m */
+    double *weights;         /* NULL unless need_weights */
+    int all_int_weights;
+} CsrGraph;
+
+static void csr_free(CsrGraph *g) {
+    Py_XDECREF(g->node_to_idx);
+    free(g->idx_to_node);
+    free(g->offsets);
+    free(g->neighbors);
+    free(g->weights);
+    memset(g, 0, sizeof(*g));
+}
+
+/* Returns: 1 = ok, 0 = guard fallback (no exception), -1 = Python error */
+static int build_csr_from_adj(
+    PyObject *adj,
+    int need_weights,
+    PyObject *weight_key,
+    CsrGraph *out
+) {
+    memset(out, 0, sizeof(*out));
+    if (!PyDict_CheckExact(adj)) return 0;
+    Py_ssize_t n_ss = PyDict_Size(adj);
+    if (n_ss < 0) return -1;
+    if ((uint64_t)n_ss > 0x7FFFFFFFu) return 0;
+    uint32_t n = (uint32_t)n_ss;
+    out->n = n;
+    out->all_int_weights = 1;
+
+    out->node_to_idx = PyDict_New();
+    out->idx_to_node = (PyObject **)malloc((size_t)(n > 0 ? n : 1) * sizeof(PyObject *));
+    out->offsets = (uint32_t *)malloc((size_t)(n + 1) * sizeof(uint32_t));
+    if (!out->node_to_idx || !out->idx_to_node || !out->offsets) {
+        csr_free(out);
+        PyErr_NoMemory();
+        return -1;
+    }
+
+    Py_ssize_t pos = 0;
+    PyObject *key = NULL, *val = NULL;
+    uint32_t idx = 0;
+    uint64_t total_edges = 0;
+    while (PyDict_Next(adj, &pos, &key, &val)) {
+        if (!PyDict_CheckExact(val)) {
+            csr_free(out);
+            return 0;
+        }
+        out->idx_to_node[idx] = key;
+        PyObject *py_idx = PyLong_FromUnsignedLong((unsigned long)idx);
+        if (!py_idx) {
+            csr_free(out);
+            return -1;
+        }
+        if (PyDict_SetItem(out->node_to_idx, key, py_idx) < 0) {
+            Py_DECREF(py_idx);
+            csr_free(out);
+            return -1;
+        }
+        Py_DECREF(py_idx);
+        Py_ssize_t deg = PyDict_Size(val);
+        if (deg < 0) {
+            csr_free(out);
+            return -1;
+        }
+        total_edges += (uint64_t)deg;
+        idx++;
+    }
+    if (total_edges > 0x7FFFFFFFu) {
+        csr_free(out);
+        return 0;
+    }
+
+    out->neighbors = (uint32_t *)malloc((size_t)(total_edges > 0 ? total_edges : 1) * sizeof(uint32_t));
+    if (!out->neighbors) {
+        csr_free(out);
+        PyErr_NoMemory();
+        return -1;
+    }
+    if (need_weights) {
+        out->weights = (double *)malloc((size_t)(total_edges > 0 ? total_edges : 1) * sizeof(double));
+        if (!out->weights) {
+            csr_free(out);
+            PyErr_NoMemory();
+            return -1;
+        }
+    }
+
+    uint32_t epos = 0;
+    pos = 0;
+    idx = 0;
+    while (PyDict_Next(adj, &pos, &key, &val)) {
+        out->offsets[idx] = epos;
+        Py_ssize_t npos = 0;
+        PyObject *nbr = NULL, *ed = NULL;
+        while (PyDict_Next(val, &npos, &nbr, &ed)) {
+            PyObject *nbr_idx_obj = PyDict_GetItemWithError(out->node_to_idx, nbr);
+            if (!nbr_idx_obj) {
+                if (PyErr_Occurred()) {
+                    csr_free(out);
+                    return -1;
+                }
+                csr_free(out);
+                return 0;
+            }
+            unsigned long nidx = PyLong_AsUnsignedLong(nbr_idx_obj);
+            if (nidx == (unsigned long)-1 && PyErr_Occurred()) {
+                csr_free(out);
+                return -1;
+            }
+            if (need_weights) {
+                if (!PyDict_CheckExact(ed)) {
+                    csr_free(out);
+                    return 0;
+                }
+                PyObject *wobj = PyDict_GetItemWithError(ed, weight_key);
+                double wv = 1.0;
+                if (wobj == NULL) {
+                    if (PyErr_Occurred()) {
+                        csr_free(out);
+                        return -1;
+                    }
+                    wv = 1.0;
+                } else if (wobj == Py_None) {
+                    /* Hidden edge in NetworkX */
+                    continue;
+                } else if (PyLong_CheckExact(wobj)) {
+                    int ov = 0;
+                    long long iv = PyLong_AsLongLongAndOverflow(wobj, &ov);
+                    if (ov != 0 || (iv == -1 && PyErr_Occurred()) || iv < 0 || iv > (1LL << 50)) {
+                        if (PyErr_Occurred()) PyErr_Clear();
+                        csr_free(out);
+                        return 0;
+                    }
+                    wv = (double)iv;
+                } else if (PyFloat_CheckExact(wobj)) {
+                    wv = PyFloat_AsDouble(wobj);
+                    if (wv != wv || wv < 0.0) { /* NaN or negative -> let NetworkX handle/raise */
+                        csr_free(out);
+                        return 0;
+                    }
+                    out->all_int_weights = 0;
+                } else {
+                    csr_free(out);
+                    return 0;
+                }
+                out->weights[epos] = wv;
+            }
+            out->neighbors[epos] = (uint32_t)nidx;
+            epos++;
+        }
+        idx++;
+    }
+    out->offsets[n] = epos;
+    out->m = epos;
+    return 1;
+}
+
+static PyObject *py_try_nx_betweenness_unweighted(PyObject *m, PyObject *args) {
+    PyObject *adj = NULL;
+    PyObject *sources_obj = Py_None;
+    int directed = 0, normalized = 1, endpoints = 0;
+    if (!PyArg_ParseTuple(args, "OOppp", &adj, &sources_obj, &directed, &normalized, &endpoints)) {
+        return NULL;
+    }
+    ModuleState *st = PyModule_GetState(m);
+    CsrGraph g;
+    int rc = build_csr_from_adj(adj, 0, NULL, &g);
+    if (rc < 0) return NULL;
+    if (rc == 0) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    uint32_t *sources = NULL;
+    uint32_t nsources = 0;
+    uint8_t is_sampled = 0;
+    if (sources_obj == Py_None) {
+        nsources = g.n;
+        sources = (uint32_t *)malloc((size_t)(nsources > 0 ? nsources : 1) * sizeof(uint32_t));
+        if (!sources) {
+            csr_free(&g);
+            return PyErr_NoMemory();
+        }
+        for (uint32_t i = 0; i < nsources; i++) sources[i] = i;
+    } else if (PyList_CheckExact(sources_obj) || PyTuple_CheckExact(sources_obj)) {
+        is_sampled = 1;
+        Py_ssize_t slen = PyList_CheckExact(sources_obj) ? PyList_Size(sources_obj) : PyTuple_Size(sources_obj);
+        if (slen < 0 || (uint64_t)slen > 0x7FFFFFFFu) {
+            csr_free(&g);
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+        nsources = (uint32_t)slen;
+        sources = (uint32_t *)malloc((size_t)(nsources > 0 ? nsources : 1) * sizeof(uint32_t));
+        if (!sources) {
+            csr_free(&g);
+            return PyErr_NoMemory();
+        }
+        int is_list = PyList_CheckExact(sources_obj);
+        for (uint32_t i = 0; i < nsources; i++) {
+            PyObject *sobj = is_list ? PyList_GetItem(sources_obj, (Py_ssize_t)i) : PyTuple_GetItem(sources_obj, (Py_ssize_t)i);
+            PyObject *sidx_obj = PyDict_GetItemWithError(g.node_to_idx, sobj);
+            if (!sidx_obj) {
+                free(sources);
+                csr_free(&g);
+                if (PyErr_Occurred()) return NULL;
+                Py_INCREF(st->guard_fallback);
+                return st->guard_fallback;
+            }
+            sources[i] = (uint32_t)PyLong_AsUnsignedLong(sidx_obj);
+        }
+    } else {
+        csr_free(&g);
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    double *out_bc = (double *)malloc((size_t)(g.n > 0 ? g.n : 1) * sizeof(double));
+    if (!out_bc) {
+        free(sources);
+        csr_free(&g);
+        return PyErr_NoMemory();
+    }
+
+    int zrc = za_graph_betweenness_unweighted(
+        g.n, g.offsets, g.neighbors, sources, nsources,
+        is_sampled, (uint8_t)(directed ? 1 : 0),
+        (uint8_t)(normalized ? 1 : 0), (uint8_t)(endpoints ? 1 : 0),
+        out_bc
+    );
+    free(sources);
+    if (zrc != 0) {
+        free(out_bc);
+        csr_free(&g);
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *res = PyDict_New();
+    if (!res) {
+        free(out_bc);
+        csr_free(&g);
+        return NULL;
+    }
+    for (uint32_t i = 0; i < g.n; i++) {
+        PyObject *fv = PyFloat_FromDouble(out_bc[i]);
+        if (!fv || PyDict_SetItem(res, g.idx_to_node[i], fv) < 0) {
+            Py_XDECREF(fv);
+            Py_DECREF(res);
+            free(out_bc);
+            csr_free(&g);
+            return NULL;
+        }
+        Py_DECREF(fv);
+    }
+    free(out_bc);
+    csr_free(&g);
+    return res;
+}
+
+static PyObject *py_try_nx_triangles(PyObject *m, PyObject *args) {
+    PyObject *adj = NULL;
+    PyObject *nodes_obj = Py_None;
+    if (!PyArg_ParseTuple(args, "O|O", &adj, &nodes_obj)) return NULL;
+    ModuleState *st = PyModule_GetState(m);
+
+    CsrGraph g;
+    int rc = build_csr_from_adj(adj, 0, NULL, &g);
+    if (rc < 0) return NULL;
+    if (rc == 0) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    uint64_t *out_tri = (uint64_t *)malloc((size_t)(g.n > 0 ? g.n : 1) * sizeof(uint64_t));
+    if (!out_tri) {
+        csr_free(&g);
+        return PyErr_NoMemory();
+    }
+    int zrc = za_graph_triangles(g.n, g.offsets, g.neighbors, out_tri);
+    if (zrc != 0) {
+        free(out_tri);
+        csr_free(&g);
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *res = NULL;
+    if (nodes_obj == Py_None) {
+        res = PyDict_New();
+        if (res) {
+            for (uint32_t i = 0; i < g.n; i++) {
+                PyObject *iv = PyLong_FromUnsignedLongLong((unsigned long long)out_tri[i]);
+                if (!iv || PyDict_SetItem(res, g.idx_to_node[i], iv) < 0) {
+                    Py_XDECREF(iv);
+                    Py_CLEAR(res);
+                    break;
+                }
+                Py_DECREF(iv);
+            }
+        }
+    } else {
+        /* Check if nodes_obj is a single node in G */
+        PyObject *single_idx = PyDict_GetItemWithError(g.node_to_idx, nodes_obj);
+        if (single_idx != NULL) {
+            uint32_t idx = (uint32_t)PyLong_AsUnsignedLong(single_idx);
+            res = PyLong_FromUnsignedLongLong((unsigned long long)out_tri[idx]);
+        } else {
+            if (PyErr_Occurred()) PyErr_Clear();
+            /* Iterable of nodes */
+            PyObject *it = PyObject_GetIter(nodes_obj);
+            if (!it) {
+                PyErr_Clear();
+                free(out_tri);
+                csr_free(&g);
+                Py_INCREF(st->guard_fallback);
+                return st->guard_fallback;
+            }
+            res = PyDict_New();
+            if (res) {
+                PyObject *item = NULL;
+                while ((item = PyIter_Next(it)) != NULL) {
+                    PyObject *idx_o = PyDict_GetItemWithError(g.node_to_idx, item);
+                    if (!idx_o) {
+                        Py_DECREF(item);
+                        Py_DECREF(it);
+                        Py_DECREF(res);
+                        if (PyErr_Occurred()) PyErr_Clear();
+                        free(out_tri);
+                        csr_free(&g);
+                        Py_INCREF(st->guard_fallback);
+                        return st->guard_fallback;
+                    }
+                    uint32_t idx = (uint32_t)PyLong_AsUnsignedLong(idx_o);
+                    PyObject *iv = PyLong_FromUnsignedLongLong((unsigned long long)out_tri[idx]);
+                    if (!iv || PyDict_SetItem(res, item, iv) < 0) {
+                        Py_XDECREF(iv);
+                        Py_DECREF(item);
+                        Py_CLEAR(res);
+                        break;
+                    }
+                    Py_DECREF(iv);
+                    Py_DECREF(item);
+                }
+                if (PyErr_Occurred()) {
+                    Py_CLEAR(res);
+                }
+            }
+            Py_DECREF(it);
+        }
+    }
+    free(out_tri);
+    csr_free(&g);
+    return res;
+}
+
+static PyObject *py_try_nx_dijkstra_length(PyObject *m, PyObject *args) {
+    PyObject *adj = NULL;
+    PyObject *source_obj = NULL;
+    PyObject *cutoff_obj = Py_None;
+    PyObject *weight_key = NULL;
+    if (!PyArg_ParseTuple(args, "OOOO", &adj, &source_obj, &cutoff_obj, &weight_key)) return NULL;
+    ModuleState *st = PyModule_GetState(m);
+
+    if (!PyUnicode_CheckExact(weight_key)) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+    uint8_t has_cutoff = 0;
+    double cutoff = 0.0;
+    if (cutoff_obj != Py_None) {
+        if (PyLong_CheckExact(cutoff_obj)) {
+            int ov = 0;
+            long long cv = PyLong_AsLongLongAndOverflow(cutoff_obj, &ov);
+            if (ov != 0 || (cv == -1 && PyErr_Occurred()) || cv < 0 || cv > (1LL << 50)) {
+                if (PyErr_Occurred()) PyErr_Clear();
+                Py_INCREF(st->guard_fallback);
+                return st->guard_fallback;
+            }
+            cutoff = (double)cv;
+            has_cutoff = 1;
+        } else if (PyFloat_CheckExact(cutoff_obj)) {
+            cutoff = PyFloat_AsDouble(cutoff_obj);
+            if (cutoff != cutoff || cutoff < 0.0) {
+                Py_INCREF(st->guard_fallback);
+                return st->guard_fallback;
+            }
+            has_cutoff = 1;
+        } else {
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+    }
+
+    CsrGraph g;
+    int rc = build_csr_from_adj(adj, 1, weight_key, &g);
+    if (rc < 0) return NULL;
+    if (rc == 0) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *src_idx_obj = PyDict_GetItemWithError(g.node_to_idx, source_obj);
+    if (!src_idx_obj) {
+        csr_free(&g);
+        if (PyErr_Occurred()) return NULL;
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+    uint32_t src_idx = (uint32_t)PyLong_AsUnsignedLong(src_idx_obj);
+
+    double *out_dist = (double *)malloc((size_t)(g.n > 0 ? g.n : 1) * sizeof(double));
+    uint8_t *out_reached = (uint8_t *)malloc((size_t)(g.n > 0 ? g.n : 1) * sizeof(uint8_t));
+    if (!out_dist || !out_reached) {
+        free(out_dist);
+        free(out_reached);
+        csr_free(&g);
+        return PyErr_NoMemory();
+    }
+
+    int zrc = za_graph_dijkstra_length(
+        g.n, g.offsets, g.neighbors, g.weights, src_idx,
+        has_cutoff, cutoff, (uint8_t)(g.all_int_weights ? 1 : 0),
+        out_dist, out_reached
+    );
+    if (zrc != 0) {
+        free(out_dist);
+        free(out_reached);
+        csr_free(&g);
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *res = PyDict_New();
+    if (!res) {
+        free(out_dist);
+        free(out_reached);
+        csr_free(&g);
+        return NULL;
+    }
+    for (uint32_t i = 0; i < g.n; i++) {
+        if (!out_reached[i]) continue;
+        PyObject *dv = (i == src_idx || g.all_int_weights)
+            ? PyLong_FromLongLong((long long)out_dist[i])
+            : PyFloat_FromDouble(out_dist[i]);
+        if (!dv || PyDict_SetItem(res, g.idx_to_node[i], dv) < 0) {
+            Py_XDECREF(dv);
+            Py_DECREF(res);
+            free(out_dist);
+            free(out_reached);
+            csr_free(&g);
+            return NULL;
+        }
+        Py_DECREF(dv);
+    }
+    free(out_dist);
+    free(out_reached);
+    csr_free(&g);
+    return res;
 }
 
 static PyMethodDef module_methods[] = {
@@ -1311,8 +3031,34 @@ static PyMethodDef module_methods[] = {
     {"try_count_byte", py_try_count_byte, METH_VARARGS, "SIMD byte counter."},
     {"try_xor_bytes", py_try_xor_bytes, METH_VARARGS, "SIMD repeating-key XOR (GIL-released for large buffers)."},
     {"try_byte_freq", za_try_byte_freq, METH_O, "256-bucket byte frequency histogram."},
+    {"try_keccak256_bytes", za_try_keccak256_bytes, METH_O, "Zig Keccak-256 hash over bytes/bytearray."},
+    {"try_keccak256_text", za_try_keccak256_text, METH_O, "Zig Keccak-256 hash over UTF-8 text."},
+    {"try_keccak256_hexstr", za_try_keccak256_hexstr, METH_O, "Zig SIMD unhex + Keccak-256 over hex string."},
+    {"try_to_checksum_address", za_try_to_checksum_address, METH_O, "Zig SIMD+Keccak EIP-55 checksum address formatter."},
+    {"try_is_checksum_address", za_try_is_checksum_address, METH_O, "Zig SIMD+Keccak EIP-55 checksum validator."},
+    {"try_rlp_encode", za_try_rlp_encode, METH_O, "Spec-exact Zig RLP encoder for bytes/list/tuple trees."},
+    {"try_rlp_decode", py_try_rlp_decode, METH_VARARGS, "Spec-exact Zig RLP decoder."},
+    {"try_abi_encode", py_try_abi_encode, METH_VARARGS, "Generalized Zig EVM ABI static+dynamic encoder."},
+    {"try_abi_decode", py_try_abi_decode, METH_VARARGS, "Generalized Zig EVM ABI static+dynamic decoder."},
     {"try_sum_list", za_try_sum_list, METH_O, "Guarded homogeneous list sum (i64 overflow-checked / exact f64)."},
     {"try_sum_i64_seq", py_try_sum_i64_seq, METH_VARARGS, "Guarded list/tuple i64 sum loop."},
+    {"_try_affine_range_sum", py_try_affine_range_sum, METH_VARARGS, NULL},
+    {"make_affine_kernel", py_make_affine_kernel, METH_O, "Create direct C-ABI context-bound affine/floor-sum kernel capsule."},
+    {"make_poly_kernel", py_make_poly_kernel, METH_O, "Create direct C-ABI context-bound Faulhaber degree-2/3 polynomial range-sum kernel capsule."},
+    {"make_recurrence_kernel", py_make_recurrence_kernel, METH_VARARGS, "Create direct C-ABI context-bound O(log n) 2-state linear recurrence kernel capsule."},
+    {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
+    {"make_html_escape_capsule", py_make_html_escape_capsule, METH_VARARGS, "Create direct C-ABI SIMD HTML escape kernel capsule."},
+    {"make_html_escaper", py_make_html_escaper, METH_VARARGS, "Create zero-Python-frame C HtmlEscaper callable."},
+    {"try_nx_betweenness_unweighted", py_try_nx_betweenness_unweighted, METH_VARARGS, "Guarded Zig Brandes unweighted betweenness centrality over CSR."},
+    {"try_nx_triangles", py_try_nx_triangles, METH_VARARGS, "Guarded Zig oriented-DAG triangle counting over CSR."},
+    {"try_nx_dijkstra_length", py_try_nx_dijkstra_length, METH_VARARGS, "Guarded Zig binary-heap weighted Dijkstra shortest path lengths."},
+    {"try_poly_range_sum", py_try_poly_range_sum, METH_VARARGS, "Exact Faulhaber degree<=3 polynomial range sum in i256."},
+    {"try_linear_recurrence2", py_try_linear_recurrence2, METH_VARARGS, "Exact O(log n) 2-state linear recurrence fast doubling."},
+    {"make_mod_ring", py_make_mod_ring, METH_O, "Create native-resident u256 Montgomery modular arithmetic ring."},
+    {"wide_modpow", py_wide_modpow, METH_VARARGS, "Exact u256 Montgomery modular exponentiation."},
+    {"wide_modinv", py_wide_modinv, METH_VARARGS, "Exact u256 binary extended GCD modular inverse."},
+    {"wide_gcd", py_wide_gcd, METH_VARARGS, "Exact u256 binary Stein GCD."},
+    {"wide_isqrt", py_wide_isqrt, METH_O, "Exact u256 integer square root."},
     {"try_sum_f64_loop", py_try_sum_f64_loop, METH_VARARGS, "Guarded list/tuple left-to-right f64 sum loop."},
     {"try_dot_list", py_try_dot_list, METH_VARARGS, "Guarded list dot product."},
     {"try_dot_i64_loop", py_try_dot_i64_loop, METH_VARARGS, "Guarded list/tuple i64 dot loop."},
@@ -1339,12 +3085,15 @@ static int module_exec(PyObject *module) {
     ModuleState *st = PyModule_GetState(module);
     g_core_module_ref = module;
     st->shift_64 = PyLong_FromLong(64);
+    st->mask_64 = PyLong_FromUnsignedLongLong(UINT64_MAX);
+    st->zero_int = PyLong_FromLong(0);
     st->guard_fallback = PyObject_CallNoArgs((PyObject *)&PyBaseObject_Type);
     st->str_dict = PyUnicode_InternFromString("__dict__");
     st->str_fields_set = PyUnicode_InternFromString("__pydantic_fields_set__");
     st->str_extra = PyUnicode_InternFromString("__pydantic_extra__");
     st->str_private = PyUnicode_InternFromString("__pydantic_private__");
-    if (!st->shift_64 || !st->guard_fallback || !st->str_dict || !st->str_fields_set || !st->str_extra || !st->str_private) return -1;
+    if (!st->shift_64 || !st->mask_64 || !st->zero_int || !st->guard_fallback ||
+        !st->str_dict || !st->str_fields_set || !st->str_extra || !st->str_private) return -1;
 
     PyObject *bases = PyTuple_Pack(1, (PyObject *)&PyUnicode_Type);
     if (!bases) return -1;
@@ -1355,17 +3104,25 @@ static int module_exec(PyObject *module) {
     st->schema_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &Schema_spec, NULL);
     st->bin_schema_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &BinarySchema_spec, NULL);
     st->lazy_record_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &LazyRecord_spec, NULL);
-    if (!st->schema_type || !st->bin_schema_type || !st->lazy_record_type) return -1;
+    st->modring_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &WideModRing_spec, NULL);
+    st->html_escaper_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &HtmlEscaper_spec, NULL);
+    if (!st->schema_type || !st->bin_schema_type || !st->lazy_record_type ||
+        !st->modring_type || !st->html_escaper_type) return -1;
 
     st->schema_alloc = (allocfunc)PyType_GetSlot(st->schema_type, Py_tp_alloc);
     st->bin_schema_alloc = (allocfunc)PyType_GetSlot(st->bin_schema_type, Py_tp_alloc);
     st->lazy_record_alloc = (allocfunc)PyType_GetSlot(st->lazy_record_type, Py_tp_alloc);
+    st->modring_alloc = (allocfunc)PyType_GetSlot(st->modring_type, Py_tp_alloc);
+    st->html_escaper_alloc = (allocfunc)PyType_GetSlot(st->html_escaper_type, Py_tp_alloc);
 
     if (PyModule_AddObjectRef(module, "GUARD_FALLBACK", st->guard_fallback) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "_RANGE_TYPE", (PyObject *)&PyRange_Type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "VerifiedStr", (PyObject *)st->verified_str_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "Schema", (PyObject *)st->schema_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "BinarySchema", (PyObject *)st->bin_schema_type) < 0) return -1;
     if (PyModule_AddObjectRef(module, "LazyRecord", (PyObject *)st->lazy_record_type) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "WideModRing", (PyObject *)st->modring_type) < 0) return -1;
+    if (PyModule_AddObjectRef(module, "HtmlEscaper", (PyObject *)st->html_escaper_type) < 0) return -1;
     return 0;
 }
 
@@ -1376,6 +3133,8 @@ static void module_free(void *module_ptr) {
     ModuleState *st = PyModule_GetState((PyObject *)module_ptr);
     if (st) {
         Py_CLEAR(st->shift_64);
+        Py_CLEAR(st->mask_64);
+        Py_CLEAR(st->zero_int);
         Py_CLEAR(st->guard_fallback);
         Py_CLEAR(st->str_dict);
         Py_CLEAR(st->str_fields_set);
@@ -1385,6 +3144,8 @@ static void module_free(void *module_ptr) {
         Py_CLEAR(st->schema_type);
         Py_CLEAR(st->bin_schema_type);
         Py_CLEAR(st->lazy_record_type);
+        Py_CLEAR(st->modring_type);
+        Py_CLEAR(st->html_escaper_type);
     }
     za_deinit_pools();
 }

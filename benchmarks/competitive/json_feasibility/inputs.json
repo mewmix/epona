@@ -1,0 +1,16 @@
+{
+  "frontier": "e533920e956a8d75f493d8dd43e2aa73d4cc771f",
+  "excluded_experiment": "3573d93f4a04382885a198b58ed4455e361da153",
+  "pyperformance": "1.14.0",
+  "corpus_repository": "https://github.com/simdjson/simdjson-data",
+  "corpus_revision": "4197c425e857f0ec38e89822fdd0bd9ea21f4daf",
+  "corpora": {
+    "canada.json": [2251051, "f83b3b354030d5dd58740c68ac4fecef64cb730a0d12a90362a7f23077f50d78"],
+    "citm_catalog.json": [1727204, "a73e7a883f6ea8de113dff59702975e60119b4b58d451d518a929f31c92e2059"],
+    "twitter.json": [631515, "30721e496a8d73cfc50658923c34eb2c0fbe15ee6835005e43ee624d8dedf200"]
+  },
+  "yyjson_repository": "https://github.com/ibireme/yyjson",
+  "yyjson_revision": "8b4a38dc994a110abaec8a400615567bd996105f",
+  "cpython_module_source": "https://raw.githubusercontent.com/python/cpython/v3.12.14/Modules/_json.c",
+  "cpython_module_sha256": "6a0eaa8a82a30d5e35b47bda64c0a9741924c0b925fa6a9445addb3a61a5b5b9"
+}

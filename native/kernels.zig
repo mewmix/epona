@@ -92,6 +92,224 @@ pub inline fn extractExactF64(obj: Object) ?f64 {
     return py.PyFloat_AsDouble(obj);
 }
 
+fn boxRangeSum(value: i256) Object {
+    if (value >= std.math.minInt(i64) and value <= std.math.maxInt(i64)) {
+        return py.PyLong_FromLongLong(@intCast(value));
+    }
+    // Base 16 is exempt from CPython's decimal conversion digit limit.
+    var buf: [66:0]u8 = undefined;
+    buf[buf.len] = 0;
+    var offset = buf.len;
+    var magnitude: u256 = @abs(value);
+    while (magnitude != 0) : (magnitude >>= 4) {
+        offset -= 1;
+        const digit: u4 = @truncate(magnitude);
+        buf[offset] = "0123456789abcdef"[digit];
+    }
+    if (value < 0) {
+        offset -= 1;
+        buf[offset] = '-';
+    }
+    return py.PyLong_FromString(@ptrCast(buf[offset.. :0].ptr), null, 16);
+}
+
+export fn za_try_range_sum_0(module: Object, stop_obj: Object) Object {
+    const stop: i128 = extractExactI64(stop_obj) orelse return za_return_fallback(module);
+    if (stop <= 0) return py.PyLong_FromLongLong(0);
+    return boxRangeSum(@divExact(stop * (stop - 1), 2));
+}
+
+fn triangle(count: u64) u128 {
+    return @as(u128, count) * (count - 1) / 2;
+}
+
+fn divModWide(numerator: u128, divisor: u64) struct { quotient: u128, remainder: u64 } {
+    if (numerator <= std.math.maxInt(u64)) {
+        const value: u64 = @intCast(numerator);
+        return .{ .quotient = value / divisor, .remainder = value % divisor };
+    }
+    if (std.math.isPowerOfTwo(divisor)) {
+        return .{ .quotient = numerator >> @ctz(divisor), .remainder = @as(u64, @truncate(numerator)) & (divisor - 1) };
+    }
+    // Long division on the low word after dividing the high word. The
+    // remainder is below divisor <= 2^63, so shifting it left fits u64.
+    const high: u64 = @truncate(numerator >> 64);
+    const low: u64 = @truncate(numerator);
+    const high_quotient = high / divisor;
+    var remainder = high % divisor;
+    var low_quotient: u64 = 0;
+    var bit: usize = 64;
+    while (bit > 0) {
+        bit -= 1;
+        remainder = (remainder << 1) | ((low >> @as(u6, @intCast(bit))) & 1);
+        low_quotient <<= 1;
+        if (remainder >= divisor) {
+            remainder -= divisor;
+            low_quotient |= 1;
+        }
+    }
+    return .{ .quotient = (@as(u128, high_quotient) << 64) | low_quotient, .remainder = remainder };
+}
+
+fn normalizeFloor(numerator: i128, modulus: u64) struct { quotient: i128, remainder: u64 } {
+    const norm = divModWide(@abs(numerator), modulus);
+    const quotient: i128 = @intCast(norm.quotient);
+    if (numerator >= 0) return .{ .quotient = quotient, .remainder = norm.remainder };
+    if (norm.remainder == 0) return .{ .quotient = -quotient, .remainder = 0 };
+    return .{ .quotient = -quotient - 1, .remainder = modulus - norm.remainder };
+}
+
+fn nonnegativeFloorSum(count: u64, modulus: u64, slope: u64, intercept: u64) u128 {
+    var n = count;
+    var m = modulus;
+    var a = slope;
+    var b = intercept;
+    var sum: u128 = 0;
+    while (true) {
+        // Peel full quotients, leaving only the lattice points below the
+        // normalized line. a < m <= 2^63 and n < 2^64 at this point.
+        if (a >= m) {
+            sum += triangle(n) * (a / m);
+            a %= m;
+        }
+        if (b >= m) {
+            sum += @as(u128, n) * (b / m);
+            b %= m;
+        }
+        const height = @as(u128, a) * n + b;
+        if (height < m) return sum;
+        // Transpose the remaining lattice. After reduction the modulus
+        // decreases like Euclid. a != 0 since height >= m and b < m.
+        const next = divModWide(height, m);
+        n = @intCast(next.quotient);
+        b = next.remainder;
+        std.mem.swap(u64, &m, &a);
+    }
+}
+
+fn boxFloorSumValue(
+    module: Object,
+    count: u64,
+    start: i128,
+    step: i128,
+    scale: i64,
+    bias: i64,
+    seed: i64,
+    divisor: i128,
+) Object {
+    const modulus: u64 = @intCast(@abs(divisor));
+    if (modulus == 0) return za_return_fallback(module);
+    // Substitute index = start + step*k and make the divisor positive.
+    const sign: i128 = if (divisor < 0) -1 else 1;
+    const slope = normalizeFloor(sign * @as(i128, scale) * step, modulus);
+    const intercept = normalizeFloor(sign * (@as(i128, scale) * start + bias), modulus);
+    const initial = @as(i256, seed) + @as(i256, triangle(count)) * slope.quotient +
+        @as(i256, count) * intercept.quotient;
+    const residual = nonnegativeFloorSum(count, modulus, slope.remainder, intercept.remainder);
+    return boxRangeSum(initial + @as(i256, residual));
+}
+
+fn evalAffineValues(
+    module: Object,
+    start: i128,
+    stop: i128,
+    step: i128,
+    scale: i64,
+    bias: i64,
+    seed: i64,
+    maybe_divisor: ?i64,
+) Object {
+    // Replay zero steps for the exact exception. Empty loops must return the
+    // original accumulator object, including bytecode constants.
+    if (step == 0 or (step > 0 and start >= stop) or (step < 0 and start <= stop)) {
+        return za_return_fallback(module);
+    }
+    const distance: u64 = @intCast(@abs(stop - start));
+    const stride: u64 = @intCast(@abs(step));
+    const count = (distance - 1) / stride + 1;
+    if (maybe_divisor) |divisor| {
+        return boxFloorSumValue(module, count, start, step, scale, bias, seed, divisor);
+    }
+    const last = start + @as(i128, count - 1) * step;
+    const endpoints = start + last;
+    // When count is odd, last-start is even and therefore so is start+last.
+    const indices = if (count % 2 == 0)
+        @as(i128, count / 2) * endpoints
+    else
+        @as(i128, count) * @divExact(endpoints, 2);
+    // The absolute index sum is less than 2^127. Multiplying by an i64
+    // coefficient and adding the bias for every index fits comfortably in i256.
+    return boxRangeSum(seed + @as(i256, indices) * scale + @as(i256, count) * bias);
+}
+
+pub const ZaAffinePlan = extern struct {
+    lit: [7]i64,
+    arg_idx: [7]i8,
+    has_divisor: u8,
+};
+
+inline fn evalPlanOperand(
+    plan: *const ZaAffinePlan,
+    slot: usize,
+    args: [*]const Object,
+    nargs: py.Py_ssize_t,
+) ?i64 {
+    const idx = plan.arg_idx[slot];
+    if (idx < 0) return plan.lit[slot];
+    const ui: usize = @intCast(idx);
+    if (ui >= @as(usize, @intCast(nargs))) return null;
+    return extractExactI64(args[ui]);
+}
+
+export fn za_try_affine_plan(
+    module: Object,
+    plan: *const ZaAffinePlan,
+    args: [*]const Object,
+    nargs: py.Py_ssize_t,
+) Object {
+    if (nargs < 0) return za_return_fallback(module);
+    const start: i128 = evalPlanOperand(plan, 0, args, nargs) orelse return za_return_fallback(module);
+    const stop: i128 = evalPlanOperand(plan, 1, args, nargs) orelse return za_return_fallback(module);
+    const step: i128 = evalPlanOperand(plan, 2, args, nargs) orelse return za_return_fallback(module);
+    if (step == 0 or (step > 0 and start >= stop) or (step < 0 and start <= stop)) {
+        return za_return_fallback(module);
+    }
+    const scale = evalPlanOperand(plan, 3, args, nargs) orelse return za_return_fallback(module);
+    const bias = evalPlanOperand(plan, 4, args, nargs) orelse return za_return_fallback(module);
+    const seed = evalPlanOperand(plan, 5, args, nargs) orelse return za_return_fallback(module);
+    const maybe_divisor: ?i64 = if (plan.has_divisor != 0)
+        (evalPlanOperand(plan, 6, args, nargs) orelse return za_return_fallback(module))
+    else
+        null;
+    return evalAffineValues(module, start, stop, step, scale, bias, seed, maybe_divisor);
+}
+
+export fn za_try_affine_range_sum(
+    module: Object,
+    start_obj: Object,
+    stop_obj: Object,
+    step_obj: Object,
+    scale_obj: Object,
+    bias_obj: Object,
+    seed_obj: Object,
+    divisor_obj: Object,
+) Object {
+    const start: i128 = extractExactI64(start_obj) orelse return za_return_fallback(module);
+    const stop: i128 = extractExactI64(stop_obj) orelse return za_return_fallback(module);
+    const step: i128 = extractExactI64(step_obj) orelse return za_return_fallback(module);
+    if (step == 0 or (step > 0 and start >= stop) or (step < 0 and start <= stop)) {
+        return za_return_fallback(module);
+    }
+    const scale = extractExactI64(scale_obj) orelse return za_return_fallback(module);
+    const bias = extractExactI64(bias_obj) orelse return za_return_fallback(module);
+    const seed = extractExactI64(seed_obj) orelse return za_return_fallback(module);
+    const maybe_divisor: ?i64 = if (divisor_obj != null)
+        (extractExactI64(divisor_obj) orelse return za_return_fallback(module))
+    else
+        null;
+    return evalAffineValues(module, start, stop, step, scale, bias, seed, maybe_divisor);
+}
+
 // ============================================================================
 // Tier 1 Kernel: SIMD Hex, ASCII, Byte Ops & Zero-Copy Buffer Ops
 // ============================================================================

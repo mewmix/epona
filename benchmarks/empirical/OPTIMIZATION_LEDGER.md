@@ -360,3 +360,7 @@ Randomized 7-round medians (`benchmarks/run_benchmarks.py`):
   - `Wheel / windows-2025 / AMD64`: 5 wheels (`cp311`–`cp315`), all compiler-free smoke tests passed.
   - `Wheel / windows-11-arm / ARM64`: 5 wheels (`cp311`–`cp315`), all compiler-free smoke tests passed.
 - **Status**: **Accepted** — ready for PR and merge to `main` to publish the 40-wheel release.
+
+## Transparent JSON feasibility follow-up
+
+The branch from `perf/mathematical-frontier` at `e533920` profiled the stock native JSON paths and tried direct ASCII encoding into CPython's existing Unicode writer. It kept the private-API probe in the experiment harness after it missed the representative performance gate. Raw native profiles, full materialization comparisons, application timings, negative results and differential contracts were preserved. [Feasibility report](../../docs/research/TRANSPARENT_JSON_FEASIBILITY.md)

@@ -2,78 +2,137 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any
-
 from epona.tier3.types import TypeKind
 
 
-@dataclass
 class IRInst:
     """Single typed IR operation writing to optional destination SSA register `dst`."""
 
-    op: str
-    dst: int | None = None
-    ty: TypeKind = TypeKind.UNKNOWN
-    args: tuple[Any, ...] = ()
-    attrs: dict[str, Any] = field(default_factory=dict)
+    __slots__ = ("op", "dst", "ty", "args", "attrs")
+
+    def __init__(
+        self,
+        op: str,
+        dst: int | None = None,
+        ty: TypeKind = TypeKind.UNKNOWN,
+        args: tuple[Any, ...] = (),
+        attrs: dict[str, Any] | None = None,
+    ) -> None:
+        self.op = op
+        self.dst = dst
+        self.ty = ty
+        self.args = args
+        self.attrs = {} if attrs is None else attrs
+
+    def __repr__(self) -> str:
+        return f"IRInst(op={self.op!r}, dst={self.dst!r}, ty={self.ty!r}, args={self.args!r}, attrs={self.attrs!r})"
 
 
-@dataclass
 class IRTerminator:
     """Block terminator: jump, branch, or return."""
 
-    op: str  # "jump" | "branch" | "return"
-    targets: tuple[int, ...] = ()
-    cond_reg: int | None = None
-    ret_reg: int | None = None
-    ret_regs: tuple[int, ...] = ()
-    ret_ty: TypeKind = TypeKind.UNKNOWN
+    __slots__ = ("op", "targets", "cond_reg", "ret_reg", "ret_regs", "ret_ty")
+
+    def __init__(
+        self,
+        op: str,
+        targets: tuple[int, ...] = (),
+        cond_reg: int | None = None,
+        ret_reg: int | None = None,
+        ret_regs: tuple[int, ...] = (),
+        ret_ty: TypeKind = TypeKind.UNKNOWN,
+    ) -> None:
+        self.op = op
+        self.targets = targets
+        self.cond_reg = cond_reg
+        self.ret_reg = ret_reg
+        self.ret_regs = ret_regs
+        self.ret_ty = ret_ty
 
 
-@dataclass
 class IRBlock:
-    id: int
-    insts: list[IRInst] = field(default_factory=list)
-    term: IRTerminator | None = None
+    __slots__ = ("id", "insts", "term")
+
+    def __init__(self, id: int, insts: list[IRInst] | None = None, term: IRTerminator | None = None) -> None:
+        self.id = id
+        self.insts = [] if insts is None else insts
+        self.term = term
 
 
-@dataclass
 class IRSlot:
     """Typed mutable local variable slot (corresponds to Python fast local or synthetic loop state)."""
 
-    slot_id: int
-    name: str
-    ty: TypeKind
-    is_param: bool = False
-    is_fresh_list: bool = False
-    is_char: bool = False
+    __slots__ = ("slot_id", "name", "ty", "is_param", "is_fresh_list", "is_char")
+
+    def __init__(
+        self,
+        slot_id: int,
+        name: str,
+        ty: TypeKind,
+        is_param: bool = False,
+        is_fresh_list: bool = False,
+        is_char: bool = False,
+    ) -> None:
+        self.slot_id = slot_id
+        self.name = name
+        self.ty = ty
+        self.is_param = is_param
+        self.is_fresh_list = is_fresh_list
+        self.is_char = is_char
 
 
-@dataclass
 class IRFunction:
-    name: str
-    qualname: str
-    params: list[IRSlot]
-    slots: dict[int, IRSlot]
-    blocks: dict[int, IRBlock]
-    entry_block: int
-    return_type: TypeKind
-    return_tuple_types: tuple[TypeKind, ...] = ()
-    watched_globals: set[str] = field(default_factory=set)
-    # Captured during lifting, before compilation can release the GIL.
-    dependencies: list[tuple[Any, str | None, Any]] = field(default_factory=list)
-    # Complete lift-time assumptions revalidated under the GIL right before attach.
-    lift_assumptions: list[tuple[str, Any, Any, Any]] = field(default_factory=list)
-    stream_inputs: bool = False
-    inlined_calls: int = 0
-    uses_builtins: bool = False
-    has_loop: bool = False
-    is_recursive: bool = False
-    can_release_gil: bool = True
-    optimizations_applied: list[str] = field(default_factory=list)
-    reg_types: dict[int, TypeKind] = field(default_factory=dict)
-    next_reg: int = 0
+    __slots__ = (
+        "name", "qualname", "params", "slots", "blocks", "entry_block",
+        "return_type", "return_tuple_types", "watched_globals", "dependencies",
+        "lift_assumptions", "stream_inputs", "inlined_calls", "uses_builtins",
+        "has_loop", "is_recursive", "can_release_gil", "optimizations_applied",
+        "reg_types", "next_reg",
+    )
+
+    def __init__(
+        self,
+        name: str,
+        qualname: str,
+        params: list[IRSlot],
+        slots: dict[int, IRSlot],
+        blocks: dict[int, IRBlock],
+        entry_block: int,
+        return_type: TypeKind,
+        return_tuple_types: tuple[TypeKind, ...] = (),
+        watched_globals: set[str] | None = None,
+        dependencies: list[tuple[Any, str | None, Any]] | None = None,
+        lift_assumptions: list[tuple[str, Any, Any, Any]] | None = None,
+        stream_inputs: bool = False,
+        inlined_calls: int = 0,
+        uses_builtins: bool = False,
+        has_loop: bool = False,
+        is_recursive: bool = False,
+        can_release_gil: bool = True,
+        optimizations_applied: list[str] | None = None,
+        reg_types: dict[int, TypeKind] | None = None,
+        next_reg: int = 0,
+    ) -> None:
+        self.name = name
+        self.qualname = qualname
+        self.params = params
+        self.slots = slots
+        self.blocks = blocks
+        self.entry_block = entry_block
+        self.return_type = return_type
+        self.return_tuple_types = return_tuple_types
+        self.watched_globals = set() if watched_globals is None else watched_globals
+        self.dependencies = [] if dependencies is None else dependencies
+        self.lift_assumptions = [] if lift_assumptions is None else lift_assumptions
+        self.stream_inputs = stream_inputs
+        self.inlined_calls = inlined_calls
+        self.uses_builtins = uses_builtins
+        self.has_loop = has_loop
+        self.is_recursive = is_recursive
+        self.can_release_gil = can_release_gil
+        self.optimizations_applied = [] if optimizations_applied is None else optimizations_applied
+        self.reg_types = {} if reg_types is None else reg_types
+        self.next_reg = next_reg
 
     def new_reg(self, ty: TypeKind) -> int:
         r = self.next_reg

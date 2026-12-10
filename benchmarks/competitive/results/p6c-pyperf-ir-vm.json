@@ -1,0 +1,87 @@
+{
+  "python": "3.12.16 (main, Nov 17 2026, 23:02:19) [GCC 13.3.0]",
+  "rounds": 7,
+  "workloads": {
+    "spectral_norm": {
+      "stock_ms": 223.813,
+      "epona_cf_ms": 53.47,
+      "speedup": 4.19,
+      "native_hits": 36398,
+      "vm_compiled": 3,
+      "guard_fails": 1,
+      "native_coverage": 0.992,
+      "stock_samples_ms": [
+        220.267,
+        211.597,
+        226.485,
+        227.462,
+        219.77,
+        226.252,
+        223.813
+      ],
+      "epona_samples_ms": [
+        52.765,
+        54.813,
+        63.087,
+        53.836,
+        53.311,
+        53.47,
+        52.745
+      ]
+    },
+    "fannkuch_8": {
+      "stock_ms": 81.206,
+      "epona_cf_ms": 13.856,
+      "speedup": 5.86,
+      "native_hits": 6,
+      "vm_compiled": 1,
+      "guard_fails": 0,
+      "native_coverage": 0.375,
+      "stock_samples_ms": [
+        95.34,
+        79.322,
+        79.096,
+        79.708,
+        86.266,
+        81.206,
+        88.119
+      ],
+      "epona_samples_ms": [
+        14.287,
+        14.023,
+        13.856,
+        13.664,
+        13.994,
+        13.827,
+        13.794
+      ]
+    },
+    "fannkuch_9": {
+      "stock_ms": 857.461,
+      "epona_cf_ms": 137.244,
+      "speedup": 6.25,
+      "native_hits": 3,
+      "vm_compiled": 1,
+      "guard_fails": 0,
+      "native_coverage": 0.2308,
+      "stock_samples_ms": [
+        856.932,
+        881.222,
+        858.289,
+        857.35,
+        849.327,
+        861.421,
+        857.461
+      ],
+      "epona_samples_ms": [
+        139.634,
+        135.909,
+        135.281,
+        135.059,
+        137.244,
+        138.319,
+        142.627
+      ]
+    }
+  }
+}

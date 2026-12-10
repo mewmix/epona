@@ -297,7 +297,7 @@ def test_p0_2_4_revalidates_bindings_during_compile_even_without_manifest(tmp_pa
         "def scale_g(n):\n"
         "    s = 0\n"
         "    for i in range(n):\n"
-        "        s += i * MULT\n"
+        "        s += (i ^ 1) * MULT\n"
         "    return s\n",
         ns2,
     )
@@ -316,8 +316,8 @@ def test_p0_2_4_revalidates_bindings_during_compile_even_without_manifest(tmp_pa
     cfg_nodisk = AccelConfig(cache_dir=tmp_path, loop_threshold=1, enable_disk_cache=False)
     with epona.AcceleratorRuntime(cfg_nodisk):
         # First call triggers compile during which MULT changes 2 -> 9!
-        assert scale_g(10) == sum(i * 9 for i in range(10))
-        assert scale_g(10) == sum(i * 9 for i in range(10))
+        assert scale_g(10) == sum((i ^ 1) * 9 for i in range(10))
+        assert scale_g(10) == sum((i ^ 1) * 9 for i in range(10))
 
 
 def test_p0_2_4_dict_clone_invalidation_and_corrupt_manifest(tmp_path):
@@ -372,10 +372,10 @@ def test_p0_2_5_direct_attach_arg_limits_and_runtime_generations(tmp_path):
     def tri_gen(n):
         s = 0
         for i in range(n):
-            s += i
+            s += i ^ 1
         return s
 
-    cfg_no_jit = AccelConfig(cache_dir=tmp_path, loop_threshold=1, enable_zig_jit=False)
+    cfg_no_jit = AccelConfig(cache_dir=tmp_path, loop_threshold=1, enable_zig_jit=False, enable_ir_vm=False)
     with epona.AcceleratorRuntime(cfg_no_jit):
         assert tri_gen(50) == 1225
         assert hook.code_stats(tri_gen.__code__)["hits"] == 0

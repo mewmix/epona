@@ -1,0 +1,10 @@
+{
+  "z3": "5.5.0",
+  "counterexample_search": {
+    "range_cardinality": "unsat",
+    "negative_floor_normalization": "unsat",
+    "wide_division_remainder": "unsat",
+    "odd_count_endpoint_parity": "unsat",
+    "normalized_height_bound": "unsat"
+  }
+}

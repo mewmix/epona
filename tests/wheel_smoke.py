@@ -30,6 +30,13 @@ def triangle(n):
     return total
 
 
+def bitwise_sum(n):
+    total = 0
+    for i in range(n):
+        total += i ^ 1
+    return total
+
+
 # Even with the default JIT option enabled, unavailable Zig must not prevent
 # structural native dispatch or safe fallback for unmatched code.
 with patch("epona.tier3.compiler.find_zig_executable", return_value=None):
@@ -39,6 +46,9 @@ with patch("epona.tier3.compiler.find_zig_executable", return_value=None):
         for _ in range(8):
             assert sum_loop(xs) == 499500
             assert triangle(101) == 5050
+            assert bitwise_sum(101) == 5051
         assert hook.code_stats(sum_loop.__code__)["hits"] > 0
+        assert hook.code_stats(triangle.__code__)["hits"] > 0
+        assert hook.code_stats(bitwise_sum.__code__)["hits"] == 0
         assert rt.stats()["tier3"]["zig_compiled"] == 0
 print("Installed native wheel: compiler-free native dispatch and fallback verified")

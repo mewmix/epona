@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from enum import Enum
-from typing import Any
 
 
 class TypeKind(Enum):
@@ -18,6 +16,9 @@ class TypeKind(Enum):
     LIST_F64 = "list[f64]"
     TUPLE_I64 = "tuple[i64]"
     TUPLE_F64 = "tuple[f64]"
+    TUPLE2_I64_LIST_I64 = "tuple[i64,list[i64]]"
+    TUPLE2_I64_LIST_F64 = "tuple[i64,list[f64]]"
+    TUPLE2_I64_TUPLE_F64 = "tuple[i64,tuple[f64]]"
     RANGE = "range"
     NONE = "none"
     UNKNOWN = "unknown"
@@ -37,6 +38,14 @@ class TypeKind(Enum):
             TypeKind.TUPLE_I64,
             TypeKind.TUPLE_F64,
         )
+
+    @property
+    def tup2_seq_type(self) -> TypeKind | None:
+        return {
+            TypeKind.TUPLE2_I64_LIST_I64: TypeKind.LIST_I64,
+            TypeKind.TUPLE2_I64_LIST_F64: TypeKind.LIST_F64,
+            TypeKind.TUPLE2_I64_TUPLE_F64: TypeKind.TUPLE_F64,
+        }.get(self)
 
     @property
     def element_type(self) -> TypeKind | None:
@@ -64,6 +73,9 @@ class TypeKind(Enum):
             TypeKind.LIST_F64: list,
             TypeKind.TUPLE_I64: tuple,
             TypeKind.TUPLE_F64: tuple,
+            TypeKind.TUPLE2_I64_LIST_I64: tuple,
+            TypeKind.TUPLE2_I64_LIST_F64: tuple,
+            TypeKind.TUPLE2_I64_TUPLE_F64: tuple,
             TypeKind.RANGE: range,
             TypeKind.NONE: type(None),
         }.get(self)
@@ -71,20 +83,37 @@ class TypeKind(Enum):
 
     @property
     def elem_guard_code(self) -> int:
-        """O(1) container element representation tag for C PIC dispatch (0=any, 1=int, 2=float)."""
+        """O(1) container element representation tag for C PIC dispatch."""
         if self in (TypeKind.LIST_I64, TypeKind.TUPLE_I64):
             return 1
         if self in (TypeKind.LIST_F64, TypeKind.TUPLE_F64):
             return 2
+        if self == TypeKind.TUPLE2_I64_LIST_I64:
+            return 4
+        if self == TypeKind.TUPLE2_I64_LIST_F64:
+            return 5
+        if self == TypeKind.TUPLE2_I64_TUPLE_F64:
+            return 6
         return 0
 
 
-@dataclass(frozen=True)
 class ValueType:
-    kind: TypeKind
+    __slots__ = ("kind",)
+
+    def __init__(self, kind: TypeKind) -> None:
+        self.kind = kind
+
+    def __eq__(self, other: object) -> bool:
+        return type(other) is ValueType and self.kind == other.kind
+
+    def __hash__(self) -> int:
+        return hash(self.kind)
 
     def __str__(self) -> str:
         return self.kind.value
+
+    def __repr__(self) -> str:
+        return f"ValueType(kind={self.kind!r})"
 
 
 _I64_MIN = -(1 << 63)
@@ -120,6 +149,18 @@ def observe_value_type(val: Any, *, max_sample: int = 16) -> TypeKind:
             return TypeKind.UNKNOWN
         x0 = val[0]
         t0 = type(x0)
+        if tp is tuple and n == 2 and t0 is int and _I64_MIN <= x0 <= _I64_MAX:
+            x1 = val[1]
+            t1 = type(x1)
+            if t1 is list or t1 is tuple:
+                sub_ty = observe_value_type(x1, max_sample=max_sample)
+                if sub_ty == TypeKind.LIST_F64:
+                    return TypeKind.TUPLE2_I64_LIST_F64
+                if sub_ty == TypeKind.LIST_I64:
+                    return TypeKind.TUPLE2_I64_LIST_I64
+                if sub_ty == TypeKind.TUPLE_F64:
+                    return TypeKind.TUPLE2_I64_TUPLE_F64
+                return TypeKind.UNKNOWN
         limit = n if n < max_sample else max_sample
         if t0 is int:
             if not (_I64_MIN <= x0 <= _I64_MAX):

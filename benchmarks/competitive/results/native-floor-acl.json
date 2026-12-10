@@ -1,0 +1,560 @@
+{
+  "category": "C",
+  "cpu": 0,
+  "acl_revision": "d8ca7f26686f6c78d15d13ca438ea866526e87fb",
+  "flags": [
+    "-O3",
+    "-march=x86-64",
+    "-std=c++17"
+  ],
+  "median_ns_per_call": {
+    "0": 33.53218,
+    "4096": 75.29849,
+    "65536": 98.72222,
+    "262144": 131.08854,
+    "256": 69.91497,
+    "1": 68.75081,
+    "16": 71.23075
+  },
+  "raw": {
+    "0": [
+      {
+        "calls": 100000,
+        "elapsed_ns": 3330003,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3340259,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3312106,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3633891,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3323344,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3752932,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3353218,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3455112,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3360259,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3316032,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3438908,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3382863,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3444506,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3326127,
+        "checksum": "2050000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 3332968,
+        "checksum": "2050000"
+      }
+    ],
+    "4096": [
+      {
+        "calls": 100000,
+        "elapsed_ns": 7563239,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7554055,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7529849,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7516298,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7423879,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7451510,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7450359,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7508526,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7477890,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7607515,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7647166,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7537640,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7772215,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7753707,
+        "checksum": "518241650000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7428867,
+        "checksum": "518241650000"
+      }
+    ],
+    "65536": [
+      {
+        "calls": 100000,
+        "elapsed_ns": 9931621,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9808966,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 10326237,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9872222,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9826643,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9848566,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 10293619,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9888677,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9960556,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9741195,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 10450214,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9729197,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 10020636,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9862057,
+        "checksum": "132718512550000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 9760113,
+        "checksum": "132718512550000"
+      }
+    ],
+    "262144": [
+      {
+        "calls": 100000,
+        "elapsed_ns": 12897926,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13256067,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13108995,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 12956265,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13011738,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 12830264,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 12884826,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13287745,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13108854,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13192891,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 12978457,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 12809042,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13336487,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13338971,
+        "checksum": "2123535505850000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 13440385,
+        "checksum": "2123535505850000"
+      }
+    ],
+    "256": [
+      {
+        "calls": 100000,
+        "elapsed_ns": 6997766,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7167201,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6885156,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7055574,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7369106,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6908021,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6926790,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6930114,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6991497,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7052038,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7204759,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7070566,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6917755,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6906519,
+        "checksum": "2014400000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6942102,
+        "checksum": "2014400000"
+      }
+    ],
+    "1": [
+      {
+        "calls": 100000,
+        "elapsed_ns": 6732196,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 8510027,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6950514,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6706817,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6829482,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6892818,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6651634,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7101563,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6698926,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6995123,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6931807,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6787278,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6875081,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6954842,
+        "checksum": "2000000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6652245,
+        "checksum": "2000000"
+      }
+    ],
+    "16": [
+      {
+        "calls": 100000,
+        "elapsed_ns": 7426893,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7173281,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6901611,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7107933,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7036444,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7263356,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7176706,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6968692,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6908131,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7464370,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7297959,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7123075,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7125469,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 6973970,
+        "checksum": "9150000"
+      },
+      {
+        "calls": 100000,
+        "elapsed_ns": 7051998,
+        "checksum": "9150000"
+      }
+    ]
+  }
+}

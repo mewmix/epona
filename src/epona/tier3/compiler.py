@@ -16,10 +16,10 @@ import sys
 import sysconfig
 import tempfile
 import time
-from dataclasses import dataclass
 from pathlib import Path
 
 from epona.config import AccelConfig
+from epona.native_loader import BUILTIN_RANGE
 from epona.tier3.bytecode_frontend import BYTECODE_FRONTEND_FINGERPRINT
 
 if sys.platform == "win32":
@@ -68,13 +68,22 @@ def _exclusive_file_lock(lock_path: Path):
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-@dataclass(frozen=True)
 class CompileResult:
-    so_path: Path
-    cache_key: str
-    cache_hit: bool
-    compile_ms: float
-    zig_source: str
+    __slots__ = ("so_path", "cache_key", "cache_hit", "compile_ms", "zig_source")
+
+    def __init__(
+        self,
+        so_path: Path,
+        cache_key: str,
+        cache_hit: bool,
+        compile_ms: float,
+        zig_source: str,
+    ) -> None:
+        self.so_path = so_path
+        self.cache_key = cache_key
+        self.cache_hit = cache_hit
+        self.compile_ms = compile_ms
+        self.zig_source = zig_source
 
 
 def find_zig_executable() -> str | None:
@@ -162,13 +171,14 @@ class ZigNativeCompiler:
                 bindings.append((name, type(value).__name__, value))
             else:
                 value = builtin_namespace.get(name)
-                if (value is None or value is not getattr(builtins, name, None)
+                expected = BUILTIN_RANGE if name == "range" else getattr(builtins, name, None)
+                if (value is None or value is not expected
                         or getattr(value, "__module__", None) != "builtins"
                         or getattr(value, "__name__", None) != name):
                     return None
                 bindings.append((name, "builtin"))
         # Bump the format when changing the lifter, optimizer, codegen or native ABI.
-        identity = ("manifest-3", BYTECODE_FRONTEND_FINGERPRINT,
+        identity = ("manifest-5", BYTECODE_FRONTEND_FINGERPRINT,
                     code.co_code, code.co_consts, code.co_names,
                     code.co_varnames, code.co_flags, code.co_argcount, code.co_kwonlyargcount,
                     code.co_exceptiontable, arg_types, bindings,
@@ -185,7 +195,7 @@ class ZigNativeCompiler:
 
     def _manifest_meta(self) -> dict[str, object]:
         return {
-            "schema_version": 3,
+            "schema_version": 5,
             "frontend": BYTECODE_FRONTEND_FINGERPRINT,
             "abi": f"{sys.implementation.cache_tag}:{self._abi_tag()}:{sys.version_info[:3]}",
             "target": f"{platform.machine()}:{sys.platform}:zig-0.14.1-ReleaseFast-baseline",

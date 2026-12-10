@@ -142,16 +142,16 @@ def test_streaming_early_exit_and_element_guard(container):
 def test_early_cache_load_needs_neither_zig_nor_lifting(tmp_path, monkeypatch):
     from epona.tier3 import compiler, lifter
 
-    def triangle(n):
+    def bitwise_sum(n):
         result = 0
         for i in range(n):
-            result += i
+            result += i ^ 1
         return result
 
     config = AccelConfig(cache_dir=tmp_path, loop_threshold=1)
     with epona.AcceleratorRuntime(config):
-        assert triangle(100) == 4950
-        assert epona.hook.code_stats(triangle.__code__)["hits"] == 1
+        assert bitwise_sum(100) == 4950
+        assert epona.hook.code_stats(bitwise_sum.__code__)["hits"] == 1
 
     def unexpected(*args, **kwargs):
         raise AssertionError("warm manifest path performed compiler work")
@@ -159,9 +159,9 @@ def test_early_cache_load_needs_neither_zig_nor_lifting(tmp_path, monkeypatch):
     monkeypatch.setattr(compiler, "find_zig_executable", unexpected)
     monkeypatch.setattr(lifter, "lift_code_to_ir", unexpected)
     with epona.AcceleratorRuntime(config) as rt:
-        assert triangle(101) == 5050
-        assert epona.hook.code_stats(triangle.__code__)["hits"] == 1
-        assert any(f["qualname"].endswith("triangle") and f["cache_hit"]
+        assert bitwise_sum(101) == 5051
+        assert epona.hook.code_stats(bitwise_sum.__code__)["hits"] == 1
+        assert any(f["qualname"].endswith("bitwise_sum") and f["cache_hit"]
                    for f in rt.stats()["tier3"]["functions"])
 
 
@@ -233,7 +233,7 @@ def test_structural_precompiled_kernel_families_compiler_free():
     ref_dot_f = dot_f(floats, floats)
 
     with epona.install(
-        enable_tier1=False, enable_tier2=False, enable_zig_jit=False, hot_threshold=4, loop_threshold=2
+        enable_tier1=False, enable_tier2=False, enable_zig_jit=False, enable_ir_vm=False, hot_threshold=4, loop_threshold=2
     ) as rt:
         for _ in range(6):
             assert sum_builtin(ints) == sum(ints)

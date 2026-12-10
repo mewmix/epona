@@ -1,0 +1,991 @@
+{
+  "environment": {
+    "python": "3.12.14",
+    "platform": "linux"
+  },
+  "workloads": [
+    {
+      "name": "clbg_leibniz_pi_200k",
+      "category": "pure_compute",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7,
+      "guard_fails": 0,
+      "stock_wall_ms": 10.642,
+      "accel_wall_ms": 0.249,
+      "stock_cpu_ms": 10.641,
+      "accel_cpu_ms": 0.249,
+      "stock_dispersion": {
+        "min_ms": 10.556,
+        "median_ms": 10.642,
+        "iqr_ms": 3.032,
+        "p95_ms": 13.6
+      },
+      "accel_dispersion": {
+        "min_ms": 0.244,
+        "median_ms": 0.249,
+        "iqr_ms": 0.025,
+        "p95_ms": 0.269
+      },
+      "speedup": 42.7
+    },
+    {
+      "name": "clbg_spectral_step_250",
+      "category": "pure_compute",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7,
+      "guard_fails": 0,
+      "stock_wall_ms": 7.222,
+      "accel_wall_ms": 0.176,
+      "stock_cpu_ms": 7.218,
+      "accel_cpu_ms": 0.175,
+      "stock_dispersion": {
+        "min_ms": 6.909,
+        "median_ms": 7.222,
+        "iqr_ms": 0.422,
+        "p95_ms": 7.394
+      },
+      "accel_dispersion": {
+        "min_ms": 0.175,
+        "median_ms": 0.176,
+        "iqr_ms": 0.006,
+        "p95_ms": 0.181
+      },
+      "speedup": 41.14
+    },
+    {
+      "name": "sieve_primes_100k",
+      "category": "pure_compute",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7,
+      "guard_fails": 0,
+      "stock_wall_ms": 6.213,
+      "accel_wall_ms": 0.183,
+      "stock_cpu_ms": 6.211,
+      "accel_cpu_ms": 0.182,
+      "stock_dispersion": {
+        "min_ms": 6.122,
+        "median_ms": 6.213,
+        "iqr_ms": 0.317,
+        "p95_ms": 6.468
+      },
+      "accel_dispersion": {
+        "min_ms": 0.181,
+        "median_ms": 0.183,
+        "iqr_ms": 0.025,
+        "p95_ms": 0.206
+      },
+      "speedup": 33.99
+    },
+    {
+      "name": "pyperf_fib_recursive_30",
+      "category": "pure_compute",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7,
+      "guard_fails": 0,
+      "stock_wall_ms": 85.993,
+      "accel_wall_ms": 5.274,
+      "stock_cpu_ms": 85.989,
+      "accel_cpu_ms": 5.273,
+      "stock_dispersion": {
+        "min_ms": 84.536,
+        "median_ms": 85.993,
+        "iqr_ms": 1.737,
+        "p95_ms": 86.912
+      },
+      "accel_dispersion": {
+        "min_ms": 5.249,
+        "median_ms": 5.274,
+        "iqr_ms": 0.044,
+        "p95_ms": 5.296
+      },
+      "speedup": 16.3
+    },
+    {
+      "name": "bytes_fnv1a_51kb",
+      "category": "bytes_str",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7,
+      "guard_fails": 0,
+      "stock_wall_ms": 4.094,
+      "accel_wall_ms": 0.056,
+      "stock_cpu_ms": 4.093,
+      "accel_cpu_ms": 0.056,
+      "stock_dispersion": {
+        "min_ms": 3.63,
+        "median_ms": 4.094,
+        "iqr_ms": 0.342,
+        "p95_ms": 4.354
+      },
+      "accel_dispersion": {
+        "min_ms": 0.056,
+        "median_ms": 0.056,
+        "iqr_ms": 0.007,
+        "p95_ms": 0.063
+      },
+      "speedup": 72.79
+    },
+    {
+      "name": "ascii_digit_sum_38kb",
+      "category": "bytes_str",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7,
+      "guard_fails": 0,
+      "stock_wall_ms": 1.881,
+      "accel_wall_ms": 0.03,
+      "stock_cpu_ms": 1.88,
+      "accel_cpu_ms": 0.029,
+      "stock_dispersion": {
+        "min_ms": 1.869,
+        "median_ms": 1.881,
+        "iqr_ms": 0.047,
+        "p95_ms": 1.924
+      },
+      "accel_dispersion": {
+        "min_ms": 0.029,
+        "median_ms": 0.03,
+        "iqr_ms": 0.007,
+        "p95_ms": 0.037
+      },
+      "speedup": 63.47
+    },
+    {
+      "name": "collection_fused_comp_int_50k",
+      "category": "collections",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7,
+      "guard_fails": 0,
+      "stock_wall_ms": 0.878,
+      "accel_wall_ms": 0.421,
+      "stock_cpu_ms": 0.877,
+      "accel_cpu_ms": 0.421,
+      "stock_dispersion": {
+        "min_ms": 0.857,
+        "median_ms": 0.878,
+        "iqr_ms": 0.028,
+        "p95_ms": 0.904
+      },
+      "accel_dispersion": {
+        "min_ms": 0.41,
+        "median_ms": 0.421,
+        "iqr_ms": 0.015,
+        "p95_ms": 0.425
+      },
+      "speedup": 2.09
+    },
+    {
+      "name": "collection_dot_zip_50k",
+      "category": "collections",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7,
+      "guard_fails": 0,
+      "stock_wall_ms": 1.55,
+      "accel_wall_ms": 0.693,
+      "stock_cpu_ms": 1.549,
+      "accel_cpu_ms": 0.692,
+      "stock_dispersion": {
+        "min_ms": 1.472,
+        "median_ms": 1.55,
+        "iqr_ms": 0.078,
+        "p95_ms": 1.572
+      },
+      "accel_dispersion": {
+        "min_ms": 0.666,
+        "median_ms": 0.693,
+        "iqr_ms": 0.032,
+        "p95_ms": 0.708
+      },
+      "speedup": 2.24
+    },
+    {
+      "name": "stdlib_colorsys_rgb_to_hsv_50k",
+      "category": "thirdparty_unmodified",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 350000,
+      "guard_fails": 0,
+      "stock_wall_ms": 22.919,
+      "accel_wall_ms": 9.31,
+      "stock_cpu_ms": 22.916,
+      "accel_cpu_ms": 9.308,
+      "stock_dispersion": {
+        "min_ms": 22.173,
+        "median_ms": 22.919,
+        "iqr_ms": 1.622,
+        "p95_ms": 24.019
+      },
+      "accel_dispersion": {
+        "min_ms": 8.452,
+        "median_ms": 9.31,
+        "iqr_ms": 3.66,
+        "p95_ms": 12.526
+      },
+      "speedup": 2.46
+    },
+    {
+      "name": "pkg_jsonschema_validate_1k",
+      "category": "thirdparty_unmodified",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 7000,
+      "guard_fails": 0,
+      "stock_wall_ms": 27.333,
+      "accel_wall_ms": 0.803,
+      "stock_cpu_ms": 27.33,
+      "accel_cpu_ms": 0.802,
+      "stock_dispersion": {
+        "min_ms": 25.425,
+        "median_ms": 27.333,
+        "iqr_ms": 2.123,
+        "p95_ms": 27.58
+      },
+      "accel_dispersion": {
+        "min_ms": 0.779,
+        "median_ms": 0.803,
+        "iqr_ms": 0.152,
+        "p95_ms": 0.935
+      },
+      "speedup": 34.05
+    },
+    {
+      "name": "pkg_haversine_20k",
+      "category": "thirdparty_unmodified",
+      "transparent": true,
+      "expect_native": true,
+      "native_hits": 139993,
+      "guard_fails": 0,
+      "stock_wall_ms": 13.322,
+      "accel_wall_ms": 10.465,
+      "stock_cpu_ms": 13.32,
+      "accel_cpu_ms": 10.463,
+      "stock_dispersion": {
+        "min_ms": 13.247,
+        "median_ms": 13.322,
+        "iqr_ms": 0.585,
+        "p95_ms": 13.84
+      },
+      "accel_dispersion": {
+        "min_ms": 10.112,
+        "median_ms": 10.465,
+        "iqr_ms": 0.339,
+        "p95_ms": 10.634
+      },
+      "speedup": 1.27
+    },
+    {
+      "name": "pkg_utm_from_latlon_5k",
+      "category": "thirdparty_unmodified",
+      "transparent": true,
+      "expect_native": false,
+      "native_hits": 0,
+      "guard_fails": 0,
+      "stock_wall_ms": 77.193,
+      "accel_wall_ms": 82.342,
+      "stock_cpu_ms": 77.19,
+      "accel_cpu_ms": 82.337,
+      "stock_dispersion": {
+        "min_ms": 76.14,
+        "median_ms": 77.193,
+        "iqr_ms": 1.529,
+        "p95_ms": 78.007
+      },
+      "accel_dispersion": {
+        "min_ms": 79.81,
+        "median_ms": 82.342,
+        "iqr_ms": 7.414,
+        "p95_ms": 88.267
+      },
+      "speedup": 0.94
+    },
+    {
+      "name": "rejected_float_builtin_sum_comp_50k",
+      "category": "rejected_honest",
+      "transparent": true,
+      "expect_native": false,
+      "native_hits": 0,
+      "guard_fails": 0,
+      "stock_wall_ms": 1.298,
+      "accel_wall_ms": 1.318,
+      "stock_cpu_ms": 1.297,
+      "accel_cpu_ms": 1.318,
+      "stock_dispersion": {
+        "min_ms": 1.283,
+        "median_ms": 1.298,
+        "iqr_ms": 0.097,
+        "p95_ms": 1.382
+      },
+      "accel_dispersion": {
+        "min_ms": 1.281,
+        "median_ms": 1.318,
+        "iqr_ms": 0.159,
+        "p95_ms": 1.456
+      },
+      "speedup": 0.98
+    },
+    {
+      "name": "tier1_simd_parallel_unhex_5k",
+      "category": "serialization",
+      "transparent": false,
+      "stock_wall_ms": 0.413,
+      "accel_wall_ms": 0.214,
+      "stock_cpu_ms": 0.412,
+      "accel_cpu_ms": 0.213,
+      "stock_dispersion": {
+        "min_ms": 0.409,
+        "median_ms": 0.413,
+        "iqr_ms": 0.024,
+        "p95_ms": 0.433
+      },
+      "accel_dispersion": {
+        "min_ms": 0.212,
+        "median_ms": 0.214,
+        "iqr_ms": 0.019,
+        "p95_ms": 0.231
+      },
+      "speedup": 1.93
+    },
+    {
+      "name": "tier2_binary_decode_dict_5k",
+      "category": "binary_protocol",
+      "transparent": false,
+      "stock_wall_ms": 1.595,
+      "accel_wall_ms": 1.272,
+      "stock_cpu_ms": 1.594,
+      "accel_cpu_ms": 1.272,
+      "stock_dispersion": {
+        "min_ms": 1.362,
+        "median_ms": 1.595,
+        "iqr_ms": 0.025,
+        "p95_ms": 1.598
+      },
+      "accel_dispersion": {
+        "min_ms": 1.102,
+        "median_ms": 1.272,
+        "iqr_ms": 0.028,
+        "p95_ms": 1.298
+      },
+      "speedup": 1.25
+    },
+    {
+      "name": "tier2_binary_fused_sum_5k",
+      "category": "binary_protocol",
+      "transparent": false,
+      "stock_wall_ms": 0.421,
+      "accel_wall_ms": 0.118,
+      "stock_cpu_ms": 0.42,
+      "accel_cpu_ms": 0.117,
+      "stock_dispersion": {
+        "min_ms": 0.418,
+        "median_ms": 0.421,
+        "iqr_ms": 0.017,
+        "p95_ms": 0.436
+      },
+      "accel_dispersion": {
+        "min_ms": 0.117,
+        "median_ms": 0.118,
+        "iqr_ms": 0.002,
+        "p95_ms": 0.119
+      },
+      "speedup": 3.57
+    },
+    {
+      "name": "tier2_pydantic_batch_model_equiv_5k",
+      "category": "pydantic_schema",
+      "transparent": false,
+      "stock_wall_ms": 3.961,
+      "accel_wall_ms": 5.408,
+      "stock_cpu_ms": 3.959,
+      "accel_cpu_ms": 5.406,
+      "stock_dispersion": {
+        "min_ms": 3.601,
+        "median_ms": 3.961,
+        "iqr_ms": 0.386,
+        "p95_ms": 4.317
+      },
+      "accel_dispersion": {
+        "min_ms": 4.668,
+        "median_ms": 5.408,
+        "iqr_ms": 1.3,
+        "p95_ms": 6.022
+      },
+      "speedup": 0.73
+    },
+    {
+      "name": "tier2_pydantic_batch_dict_equiv_5k",
+      "category": "pydantic_schema",
+      "transparent": false,
+      "stock_wall_ms": 1.912,
+      "accel_wall_ms": 1.4,
+      "stock_cpu_ms": 1.91,
+      "accel_cpu_ms": 1.399,
+      "stock_dispersion": {
+        "min_ms": 1.69,
+        "median_ms": 1.912,
+        "iqr_ms": 0.259,
+        "p95_ms": 2.136
+      },
+      "accel_dispersion": {
+        "min_ms": 1.364,
+        "median_ms": 1.4,
+        "iqr_ms": 0.098,
+        "p95_ms": 1.473
+      },
+      "speedup": 1.37
+    },
+    {
+      "name": "tier2_record_filter_sum_5k",
+      "category": "pydantic_schema",
+      "transparent": false,
+      "stock_wall_ms": 0.159,
+      "accel_wall_ms": 0.119,
+      "stock_cpu_ms": 0.158,
+      "accel_cpu_ms": 0.119,
+      "stock_dispersion": {
+        "min_ms": 0.158,
+        "median_ms": 0.159,
+        "iqr_ms": 0.016,
+        "p95_ms": 0.174
+      },
+      "accel_dispersion": {
+        "min_ms": 0.118,
+        "median_ms": 0.119,
+        "iqr_ms": 0.003,
+        "p95_ms": 0.121
+      },
+      "speedup": 1.33
+    }
+  ],
+  "geomean_speedup_transparent_unmodified": 10.64,
+  "geomean_speedup_transparent_including_rejected": 8.86,
+  "geomean_speedup_all": 5.06,
+  "startup": {
+    "python_bare_ms": 8.95,
+    "epona_import_install_ms": 12.84,
+    "startup_overhead_ms": 3.89
+  },
+  "guard_overhead": {
+    "noop_scalar_stock_ns": 47.3,
+    "noop_scalar_epona_ns": 54.8,
+    "delta_ns": 7.5,
+    "native_hits": 100000
+  },
+  "memory_fused_comprehension_int_50k": {
+    "stock": {
+      "py_traced_peak_bytes": 219680,
+      "py_traced_current_bytes": 624,
+      "py_positive_live_block_delta": 6,
+      "native_heap_delta_bytes": 2048,
+      "peak_rss_kib": 82496,
+      "peak_rss_delta_kib": 0
+    },
+    "accel": {
+      "py_traced_peak_bytes": 688,
+      "py_traced_current_bytes": 656,
+      "py_positive_live_block_delta": 13,
+      "native_heap_delta_bytes": 6624,
+      "peak_rss_kib": 82496,
+      "peak_rss_delta_kib": 0
+    }
+  },
+  "coverage_instrumented": {
+    "call_count_native_coverage": 1.0,
+    "time_weighted_native_coverage": 0.5212,
+    "native_ns": 12498014,
+    "wall_ns": 23981379
+  },
+  "gil_free_scaling": {
+    "4x_leibniz_2m_1thread_ms": 10.41,
+    "4x_leibniz_2m_2threads_ms": 10.89,
+    "scaling_2t": 0.96
+  },
+  "cache_and_breakeven": {
+    "cold_total_compile_ms": 686.8,
+    "warm_total_load_ms": 7.0,
+    "warm_cache_hit_rate": 1.0,
+    "leibniz_200k_breakeven_cold_calls": 8,
+    "leibniz_200k_breakeven_warm_calls": 1
+  },
+  "telemetry_warm": {
+    "tier1": {
+      "hits": 0,
+      "fallbacks": 0,
+      "by_kernel_hits": {},
+      "by_kernel_fallbacks": {}
+    },
+    "tier2": {
+      "hits": 7005,
+      "fallbacks": 0,
+      "schemas_compiled": 1,
+      "by_schema_hits": {
+        "jsonschema.Draft202012Validator": 7005
+      },
+      "by_schema_fallbacks": {}
+    },
+    "tier3": {
+      "eval_calls": 1190564,
+      "native_hits": 490123,
+      "guard_fails": 0,
+      "invalidations": 0,
+      "compile_triggers": 70,
+      "kernel_matches": 2,
+      "zig_compiled": 8,
+      "rejected": 25,
+      "cache_hits": 8,
+      "cache_misses": 0,
+      "cache_hit_rate": 1.0,
+      "total_compile_ms": 7.0,
+      "native_coverage": 0.4117,
+      "functions": [
+        {
+          "qualname": "__main__.fib_rec",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "i64"
+          ],
+          "compile_ms": 4.66,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "copy.deepcopy",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: POP_JUMP_IF_NOT_NONE"
+        },
+        {
+          "qualname": "copy._deepcopy_dict",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: BUILD_MAP"
+        },
+        {
+          "qualname": "copy._deepcopy_atomic",
+          "tier": "rejected",
+          "arg_types": [
+            "str",
+            "unknown"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported or unstable argument types"
+        },
+        {
+          "qualname": "copy._deepcopy_atomic",
+          "tier": "rejected",
+          "arg_types": [
+            "i64",
+            "unknown"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported or unstable argument types"
+        },
+        {
+          "qualname": "copy._keep_alive",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] exception handling (try/except/with) not supported"
+        },
+        {
+          "qualname": "__main__.leibniz_pi",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "i64"
+          ],
+          "compile_ms": 0.19,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.spectral_step",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "list[f64]"
+          ],
+          "compile_ms": 0.12,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.sieve_count",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "i64"
+          ],
+          "compile_ms": 0.1,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.bytes_fnv1a",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 0.09,
+          "cache_hit": true,
+          "optimizations": [
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.ascii_digit_sum",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "str"
+          ],
+          "compile_ms": 0.08,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.fused_comprehension_int",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "list[i64]"
+          ],
+          "compile_ms": 0.55,
+          "cache_hit": true,
+          "optimizations": [
+            "fusion:elim_intermediate_list",
+            "cfg:simplify_jumps",
+            "stream:boxed_sequence",
+            "deferred_materialization",
+            "kernel:core.try_fused_filter_affine_sum_i64"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "__main__.fused_comprehension_float",
+          "tier": "rejected",
+          "arg_types": [
+            "list[f64]"
+          ],
+          "compile_ms": 0.07,
+          "cache_hit": true,
+          "optimizations": [],
+          "reason": "float builtin sum requires interpreter summation and empty-result semantics"
+        },
+        {
+          "qualname": "__main__.dot_zip",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "list[f64]",
+            "list[f64]"
+          ],
+          "compile_ms": 0.29,
+          "cache_hit": true,
+          "optimizations": [
+            "stream:boxed_sequence",
+            "deferred_materialization",
+            "kernel:core.direct.dot_f64_loop_0"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "haversine.haversine._ensure_lat_lon",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: FORMAT_VALUE"
+        },
+        {
+          "qualname": "numpy._core.fromnumeric._min_dispatcher",
+          "tier": "rejected",
+          "arg_types": [
+            "f64",
+            "none",
+            "none",
+            "none",
+            "none",
+            "none"
+          ],
+          "compile_ms": 0.06,
+          "cache_hit": true,
+          "optimizations": [],
+          "reason": "tuple return requires non-empty scalar tuple"
+        },
+        {
+          "qualname": "numpy._core.fromnumeric.min",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: KW_NAMES"
+        },
+        {
+          "qualname": "utm.conversion.in_bounds",
+          "tier": "rejected",
+          "arg_types": [
+            "f64",
+            "i64",
+            "i64",
+            "bool"
+          ],
+          "compile_ms": 0.37,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported global 'mathlib' of type module"
+        },
+        {
+          "qualname": "numpy._core.fromnumeric._max_dispatcher",
+          "tier": "rejected",
+          "arg_types": [
+            "f64",
+            "none",
+            "none",
+            "none",
+            "none",
+            "none"
+          ],
+          "compile_ms": 0.06,
+          "cache_hit": true,
+          "optimizations": [],
+          "reason": "tuple return requires non-empty scalar tuple"
+        },
+        {
+          "qualname": "numpy._core.fromnumeric.max",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: KW_NAMES"
+        },
+        {
+          "qualname": "colorsys.rgb_to_hsv",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "f64",
+            "f64",
+            "f64"
+          ],
+          "compile_ms": 0.13,
+          "cache_hit": true,
+          "optimizations": [
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "haversine.haversine.haversine",
+          "tier": "rejected",
+          "arg_types": [
+            "tuple[f64]",
+            "tuple[f64]",
+            "unknown",
+            "bool",
+            "bool"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported or unstable argument types"
+        },
+        {
+          "qualname": "haversine.haversine.get_avg_earth_radius",
+          "tier": "rejected",
+          "arg_types": [
+            "unknown"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported or unstable argument types"
+        },
+        {
+          "qualname": "haversine.haversine._create_haversine_kernel.<locals>._haversine_kernel",
+          "tier": "tier3-zig",
+          "arg_types": [
+            "f64",
+            "f64",
+            "f64",
+            "f64"
+          ],
+          "compile_ms": 0.78,
+          "cache_hit": true,
+          "optimizations": [
+            "deferred_materialization"
+          ],
+          "reason": ""
+        },
+        {
+          "qualname": "utm.conversion.from_latlon",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: RAISE_VARARGS"
+        },
+        {
+          "qualname": "utm.conversion.latlon_to_zone_number",
+          "tier": "rejected",
+          "arg_types": [
+            "f64",
+            "f64"
+          ],
+          "compile_ms": 0.46,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unknown or unsupported global 'isinstance'"
+        },
+        {
+          "qualname": "utm.conversion.latitude_to_zone_letter",
+          "tier": "rejected",
+          "arg_types": [
+            "f64"
+          ],
+          "compile_ms": 0.22,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unknown or unsupported global 'isinstance'"
+        },
+        {
+          "qualname": "utm.conversion.zone_number_to_central_longitude",
+          "tier": "rejected",
+          "arg_types": [
+            "i64"
+          ],
+          "compile_ms": 0.09,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] callee exceeds scalar leaf inlining budget"
+        },
+        {
+          "qualname": "utm.conversion.check_valid_zone_number",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: RAISE_VARARGS"
+        },
+        {
+          "qualname": "utm.conversion.mod_angle",
+          "tier": "rejected",
+          "arg_types": [
+            "unknown"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported or unstable argument types"
+        },
+        {
+          "qualname": "utm.conversion.mixed_signs",
+          "tier": "rejected",
+          "arg_types": [
+            "f64"
+          ],
+          "compile_ms": 0.12,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported global 'mathlib' of type module"
+        },
+        {
+          "qualname": "random.Random._randbelow_with_getrandbits",
+          "tier": "rejected",
+          "arg_types": [
+            "unknown",
+            "i64"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported or unstable argument types"
+        },
+        {
+          "qualname": "statistics.median",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: RAISE_VARARGS"
+        },
+        {
+          "qualname": "__main__._median_bench",
+          "tier": "rejected",
+          "arg_types": [
+            "unknown",
+            "i64"
+          ],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[observed_type] unsupported or unstable argument types"
+        },
+        {
+          "qualname": "__main__._dispersion",
+          "tier": "rejected",
+          "arg_types": [],
+          "compile_ms": 0.0,
+          "cache_hit": false,
+          "optimizations": [],
+          "reason": "[permanent_code] unsupported bytecode opcode: BUILD_CONST_KEY_MAP"
+        }
+      ]
+    },
+    "summary": {
+      "total_native_hits": 497128,
+      "total_fallbacks": 0,
+      "hit_rate": 1.0
+    }
+  },
+  "accelerator_comparison": {
+    "leibniz_pi_200k": {
+      "stock_cpython_ms": 11.022,
+      "epona_transparent_ms": 0.272,
+      "epona_speedup": 40.47,
+      "numba_error": "No module named 'numba'",
+      "numpy_vectorized_ms": 1.787,
+      "cython_error": "No module named 'Cython'"
+    }
+  }
+}

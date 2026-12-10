@@ -12,11 +12,9 @@ existing common Typed IR.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 import dis
 import sys
 import types
-from typing import Any
 
 
 PY_MINOR_TUPLE: tuple[int, int] = sys.version_info[:2]
@@ -113,6 +111,9 @@ _SUPPORTED_OPNAMES: frozenset[str] = frozenset(
         "COMPARE_OP",
         "BINARY_SUBSCR",
         "STORE_SUBSCR",
+        "BINARY_SLICE",
+        "STORE_SLICE",
+        "BUILD_SLICE",
         "CALL",
         "GET_ITER",
         "FOR_ITER",
@@ -183,16 +184,32 @@ def check_code_static_eligibility(code: types.CodeType) -> str | None:
     return None
 
 
-@dataclass(frozen=True, slots=True)
 class NormInst:
     """Version-independent normalized bytecode instruction."""
 
-    offset: int  # Original bytecode offset (>= 0 for real instructions, < 0 for split sub-ops)
-    opname: str
-    arg: int | None = None
-    argval: Any = None
-    argrepr: str = ""
-    push_null: bool = False
+    __slots__ = ("offset", "opname", "arg", "argval", "argrepr", "push_null")
+
+    def __init__(
+        self,
+        offset: int,
+        opname: str,
+        arg: int | None = None,
+        argval: Any = None,
+        argrepr: str = "",
+        push_null: bool = False,
+    ) -> None:
+        self.offset = offset
+        self.opname = opname
+        self.arg = arg
+        self.argval = argval
+        self.argrepr = argrepr
+        self.push_null = push_null
+
+    def __repr__(self) -> str:
+        return (
+            f"NormInst(offset={self.offset!r}, opname={self.opname!r}, "
+            f"arg={self.arg!r}, argval={self.argval!r}, push_null={self.push_null!r})"
+        )
 
 
 _IGNORED_OPS: frozenset[str] = frozenset(
