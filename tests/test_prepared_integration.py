@@ -1,4 +1,5 @@
 import gc
+import subprocess
 import sys
 
 import pytest
@@ -37,6 +38,11 @@ def reverse_weight_row(pair):
 
 
 def test_automatic_preparation_revalidates_and_reacquires_input():
+    # Exercise the fast path before any test plugins can register GC callbacks.
+    subprocess.run([sys.executable, __file__], check=True)
+
+
+def check_automatic_preparation():
     values = [1.0, 2.0, 3.0] * 8
     expected = map_rows(weight_row, values)
     opposite = map_rows(reverse_weight_row, values)
@@ -78,3 +84,7 @@ def test_automatic_preparation_revalidates_and_reacquires_input():
             assert epona.core.prepared_counts() == before
         finally:
             gc.callbacks.remove(gc_callback)
+
+
+if __name__ == "__main__":
+    check_automatic_preparation()
