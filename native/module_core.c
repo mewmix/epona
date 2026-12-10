@@ -462,7 +462,6 @@ typedef struct {
     uint8_t is_recursive;
     uint8_t can_release_gil;
     uint32_t entry_pc;
-    PyObject *field_keys;
 } ZaVmProgram;
 
 typedef struct {
@@ -1819,7 +1818,6 @@ static void release_vm_kernel_capsule(PyObject *cap) {
     if (obj) {
         free(obj->owned_code);
         free(obj->owned_consts);
-        Py_XDECREF(obj->prog.field_keys);
         free(obj);
     }
     PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
@@ -1838,8 +1836,7 @@ static const char *validate_vm_program(
     uint8_t nfresh,
     uint8_t ret_kind,
     uint8_t ret_tuple_len,
-    uint32_t entry_pc,
-    Py_ssize_t field_count
+    uint32_t entry_pc
 ) {
     if (inst_count == 0 || entry_pc >= inst_count) {
         return "VM entry_pc out of bounds";
@@ -1856,7 +1853,7 @@ static const char *validate_vm_program(
         return "list return requires nfresh > 0";
     }
     for (uint8_t pi = 0; pi < nparams; pi++) {
-        if (param_kinds[pi] > 17) {
+        if (param_kinds[pi] > 14) {
             return "invalid VM parameter kind";
         }
         if (param_slots[pi] >= nslots) {
@@ -2019,14 +2016,6 @@ static const char *validate_vm_program(
                 if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nparams)
                     return "OP_UNPACK_TUP2 operand out of bounds";
                 break;
-            case 99: /* OP_SEQ_CONTAINS_I64 */
-                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nregs || ins.imm < 0 || ins.imm > 1)
-                    return "OP_SEQ_CONTAINS_I64 operand out of bounds";
-                break;
-            case 100: /* OP_DICT_GET_I64 */
-                if (ins.dst >= nregs || ins.a >= nregs || ins.imm < 0 || ins.imm >= field_count)
-                    return "OP_DICT_GET_I64 operand out of bounds";
-                break;
             default:
                 return "unknown VM opcode";
         }
@@ -2041,30 +2030,15 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     PyObject *param_slots_b = NULL;
     PyObject *fresh_kinds_b = NULL;
     PyObject *ret_tuple_kinds_b = NULL;
-    PyObject *field_keys = NULL;
     unsigned int nslots = 0, nregs = 0, ret_kind = 0, entry_pc = 0;
     int stream_inputs = 0, is_recursive = 0, can_release_gil = 0;
     if (!PyArg_ParseTuple(
-            args, "OOOOOOIIIIppp|O",
+            args, "OOOOOOIIIIppp",
             &code_bytes, &consts_bytes, &param_kinds_b, &param_slots_b,
             &fresh_kinds_b, &ret_tuple_kinds_b,
             &nslots, &nregs, &ret_kind, &entry_pc,
-            &stream_inputs, &is_recursive, &can_release_gil, &field_keys)) {
+            &stream_inputs, &is_recursive, &can_release_gil)) {
         return NULL;
-    }
-    Py_ssize_t field_count = 0;
-    if (field_keys) {
-        if (!PyTuple_CheckExact(field_keys)) {
-            PyErr_SetString(PyExc_TypeError, "VM field keys must be an exact tuple");
-            return NULL;
-        }
-        field_count = PyTuple_Size(field_keys);
-        for (Py_ssize_t i = 0; i < field_count; i++) {
-            if (!PyUnicode_CheckExact(PyTuple_GetItem(field_keys, i))) {
-                PyErr_SetString(PyExc_TypeError, "VM field keys must be exact strings");
-                return NULL;
-            }
-        }
     }
     if (!PyBytes_CheckExact(code_bytes) || !PyBytes_CheckExact(consts_bytes) ||
         !PyBytes_CheckExact(param_kinds_b) || !PyBytes_CheckExact(param_slots_b) ||
@@ -2086,9 +2060,7 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
         (klen % (Py_ssize_t)sizeof(uint64_t)) != 0 ||
         pklen != pslen || pklen < 0 || pklen > 8 ||
         fklen < 0 || fklen > 16 || rtlen < 0 || rtlen > 8 ||
-        nslots > 64 || nregs > 255 || ret_kind > 11 ||
-        clen / (Py_ssize_t)sizeof(ZaVmInst) > UINT32_MAX ||
-        klen / (Py_ssize_t)sizeof(uint64_t) > UINT32_MAX) {
+        nslots > 64 || nregs > 255) {
         PyErr_SetString(PyExc_ValueError, "invalid VM program dimensions");
         return NULL;
     }
@@ -2107,8 +2079,7 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
         (uint8_t)fklen,
         (uint8_t)ret_kind,
         (uint8_t)rtlen,
-        entry_pc,
-        field_count
+        entry_pc
     );
     if (verr != NULL) {
         PyErr_SetString(PyExc_ValueError, verr);
@@ -2148,8 +2119,6 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     obj->prog.is_recursive = is_recursive ? 1 : 0;
     obj->prog.can_release_gil = can_release_gil ? 1 : 0;
     obj->prog.entry_pc = entry_pc;
-    obj->prog.field_keys = field_keys;
-    Py_XINCREF(field_keys);
 
     obj->header.fn = za_vm_exec;
     obj->header.ctx = &obj->prog;
@@ -2158,7 +2127,6 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     if (!cap) {
         free(obj->owned_code);
         free(obj->owned_consts);
-        Py_XDECREF(obj->prog.field_keys);
         free(obj);
         return NULL;
     }

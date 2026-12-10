@@ -360,7 +360,3 @@ Randomized 7-round medians (`benchmarks/run_benchmarks.py`):
   - `Wheel / windows-2025 / AMD64`: 5 wheels (`cp311`–`cp315`), all compiler-free smoke tests passed.
   - `Wheel / windows-11-arm / ARM64`: 5 wheels (`cp311`–`cp315`), all compiler-free smoke tests passed.
 - **Status**: **Accepted** — ready for PR and merge to `main` to publish the 40-wheel release.
-
-## Generalized dataflow fusion follow-up
-
-The `perf/generalized-dataflow-fusion` experiment uses `e533920` from `perf/mathematical-frontier` as its baseline. It eliminated intermediate allocations on diagnostic pipelines and amortized repeated integer membership scans. Unchanged application runs produced no additional Tier 3 coverage attributable to the pass, so the application acceptance criterion failed. The comparative runs, raw samples and scope are retained. [Competitive ledger](../competitive/COMPETITIVE_LEDGER.md#16-generalized-dataflow-fusion-experiment) · [Research notes](../../docs/research/GENERALIZED_DATAFLOW_FUSION.md)

@@ -698,9 +698,6 @@ static void epona_init_supported_opcodes(uint8_t table[256]) {
 #ifdef COMPARE_OP
     EPONA_ALLOW_OP(COMPARE_OP);
 #endif
-#ifdef CONTAINS_OP
-    EPONA_ALLOW_OP(CONTAINS_OP);
-#endif
 #ifdef BINARY_SUBSCR
     EPONA_ALLOW_OP(BINARY_SUBSCR);
 #endif
@@ -796,8 +793,6 @@ static inline int epona_is_supported_attr_name(PyObject *name_obj) {
     }
 }
 
-static inline int epona_code_has_sum_name(PyCodeObject *code);
-
 /* Zero-allocation single-pass static bytecode & attribute screen.
  * Returns 1 if code may be eligible for Tier 3 specialization, 0 if permanently ineligible.
  * Sets *out_has_loop to 1 if a loop opcode is present. */
@@ -874,30 +869,6 @@ static inline int epona_code_static_screen(
 #endif
 #ifdef LIST_APPEND
         if (op == LIST_APPEND) has_list_append = 1;
-#endif
-#ifdef MAKE_FUNCTION
-        if (op == MAKE_FUNCTION && !has_exctab) {
-            if (!epona_code_has_sum_name(code) || i == 0 || full_arg != 0) return 0;
-            // A directly created generator has LOAD_CONST <genexpr> immediately
-            // before MAKE_FUNCTION. Other nested functions remain screened out.
-            // The Python frontend verifies the consumer and inlines the loop.
-#if EPONA_PY_311
-            uint8_t prev_op = (uint8_t)_Py_OPCODE(units[i - 1]);
-            uint8_t const_idx = (uint8_t)_Py_OPARG(units[i - 1]);
-#else
-            uint8_t prev_op = units[i - 1].op.code;
-            uint8_t const_idx = units[i - 1].op.arg;
-#endif
-            if (_PyOpcode_Deopt[prev_op] != LOAD_CONST || const_idx >= PyTuple_GET_SIZE(code->co_consts)) return 0;
-            PyObject *constant = PyTuple_GET_ITEM(code->co_consts, const_idx);
-            if (!PyCode_Check(constant)) return 0;
-            PyCodeObject *inner = (PyCodeObject *)constant;
-            if (!(inner->co_flags & CO_GENERATOR) || inner->co_nfreevars || inner->co_ncellvars ||
-                PyUnicode_CompareWithASCIIString(inner->co_name, "<genexpr>") != 0) return 0;
-            has_loop = 1;
-            i += 1 + _PyOpcode_Caches[op];
-            continue;
-        }
 #endif
 
         if (!has_exctab) {

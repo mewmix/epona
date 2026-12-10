@@ -30,9 +30,6 @@ TY_TUPLE_RET = 11
 TY_TUPLE2_I64_LIST_F64 = 12
 TY_TUPLE2_I64_LIST_I64 = 13
 TY_TUPLE2_I64_TUPLE_F64 = 14
-TY_DICT = 15
-TY_LIST_DICT = 16
-TY_TUPLE_DICT = 17
 
 _TY_MAP = {
     TypeKind.NONE: TY_NONE,
@@ -49,9 +46,6 @@ _TY_MAP = {
     TypeKind.TUPLE2_I64_LIST_F64: TY_TUPLE2_I64_LIST_F64,
     TypeKind.TUPLE2_I64_LIST_I64: TY_TUPLE2_I64_LIST_I64,
     TypeKind.TUPLE2_I64_TUPLE_F64: TY_TUPLE2_I64_TUPLE_F64,
-    TypeKind.DICT: TY_DICT,
-    TypeKind.LIST_DICT: TY_LIST_DICT,
-    TypeKind.TUPLE_DICT: TY_TUPLE_DICT,
 }
 
 # Opcodes (must match native/ir_vm.zig)
@@ -141,8 +135,6 @@ OP_SET_CALL_ARG = 95
 OP_SELF_CALL = 96
 OP_FLIST_INSERT = 97
 OP_UNPACK_TUP2 = 98
-OP_SEQ_CONTAINS_I64 = 99
-OP_DICT_GET_I64 = 100
 
 _BINOP_MAP = {
     "i64_add": OP_I64_ADD,
@@ -427,7 +419,6 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
 
     consts: list[int] = []
     const_idx_map: dict[int, int] = {}
-    field_keys: dict[str, int] = {}
 
     def intern_const_u64(bits: int) -> int:
         idx = const_idx_map.get(bits)
@@ -507,7 +498,7 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
                 emit(OP_SEQ_LEN, d, rmap[int(a[0])])
             elif op == "fresh_list_len":
                 emit(OP_FLIST_LEN, d, fmap[int(a[0])])
-            elif op in ("seq_get_i64", "seq_get_f64", "bytes_get_u8", "seq_get_dict"):
+            elif op in ("seq_get_i64", "seq_get_f64", "bytes_get_u8"):
                 emit(OP_SEQ_GET, d, rmap[int(a[0])], rmap[int(a[1])])
             elif op in ("fresh_list_get_i64", "fresh_list_get_f64"):
                 emit(OP_FLIST_GET, d, fmap[int(a[0])], rmap[int(a[1])])
@@ -517,11 +508,6 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
                 emit(OP_SEQ_SUM_I64, d, rmap[int(a[0])])
             elif op == "seq_sum_f64":
                 emit(OP_SEQ_SUM_F64, d, rmap[int(a[0])])
-            elif op == "seq_contains_i64":
-                emit(OP_SEQ_CONTAINS_I64, d, rmap[a[0]], rmap[a[1]], int(inst.attrs.get("index", False)))
-            elif op == "dict_get_i64":
-                key_index = field_keys.setdefault(a[1], len(field_keys))
-                emit(OP_DICT_GET_I64, d, rmap[a[0]], 0, key_index)
             elif op == "range_init":
                 idx_s, stop_s, step_s, st_r, sp_r, step_r = (int(x) for x in a)
                 imm = smap[stop_s] | (smap[step_s] << 8) | (rmap[step_r] << 16)
@@ -634,5 +620,4 @@ def compile_ir_to_vm_capsule(ir: IRFunction) -> Any | None:
         bool(ir.stream_inputs),
         bool(ir.is_recursive),
         bool(ir.can_release_gil),
-        tuple(field_keys),
     )

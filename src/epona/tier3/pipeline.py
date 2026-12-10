@@ -295,8 +295,8 @@ class Tier3Pipeline:
         # Fast path 1b: Compiler-free unboxed Zig Typed-IR VM inside `_epona_core.abi3.so`!
         # Used whenever Zig JIT is disabled or unavailable, delivering <0.2 ms specialization
         # with zero external compiler and full dependency/closure guard safety.
-        if (ir.requires_vm or not self.config.enable_zig_jit or not self.compiler.available) and self.config.enable_ir_vm:
-            if (ir.requires_vm or ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16) and hasattr(
+        if (not self.config.enable_zig_jit or not self.compiler.available) and self.config.enable_ir_vm:
+            if (ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16) and hasattr(
                 hook, "attach_native_capsule"
             ):
                 from epona.tier3.vm_compiler import compile_ir_to_vm_capsule
@@ -386,7 +386,7 @@ class Tier3Pipeline:
             return
 
         # Fast path 2: Standalone Zig codegen + content-addressed native `.so` cache!
-        if ir.requires_vm or not self.config.enable_zig_jit or not self.compiler.available:
+        if not self.config.enable_zig_jit or not self.compiler.available:
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -395,8 +395,7 @@ class Tier3Pipeline:
                     lineno=code.co_firstlineno,
                     tier="rejected",
                     arg_types=arg_type_names,
-                    reason=("[missing_vm] dataflow operations require the IR VM" if ir.requires_vm
-                            else "[missing_compiler] Zig JIT disabled or compiler unavailable"),
+                    reason="[missing_compiler] Zig JIT disabled or compiler unavailable",
                 )
             )
             hook.blacklist_code(code)
@@ -496,7 +495,7 @@ class Tier3Pipeline:
                 "qualname": ir.qualname,
                 "arg_types": [t.value for t in observed],
                 "return_type": ir.return_type.value,
-                "dispatch_mode": f"precompiled:{matched[0]}" if matched else "ir-vm" if ir.requires_vm else "zig-jit",
+                "dispatch_mode": f"precompiled:{matched[0]}" if matched else "zig-jit",
                 "optimizations": list(ir.optimizations_applied),
                 "watched_globals": sorted(ir.watched_globals),
                 "uses_builtins": ir.uses_builtins,
