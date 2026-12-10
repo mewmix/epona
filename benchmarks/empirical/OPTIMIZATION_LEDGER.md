@@ -402,3 +402,7 @@ The experimental `enable_decimal_json` flag shares Zig's binary64 primitives bet
 ## Transparent prepared sequence integration
 
 The CPython 3.12 experimental `enable_prepared_sequences` flag automatically recognizes a checked repeated-call comprehension and attaches a guarded Tier 3 specialization. Unmodified spectral norm gained 1.56× versus generalized scalar evolution alone and tracked the explicit prepared research adapter. The four warm calls each sample recorded 160 native prepared invocations and 20,800 row evaluations total. [Transparent integration](../../docs/research/VM_PREPARED_SEQUENCE.md#transparent-integration)
+
+## Release build repair
+
+Existing main CI reported missing Windows compiler-rt division helpers, a stale compiler-free bitwise smoke assertion, and cold installation above the startup gate. The Windows build now bundles the helpers, the smoke test exercises both supported VM bitwise execution and genuinely unsupported text fallback, and Tier 1 avoids loading annotation-only typing or Ape-only weak references during startup. The release gates retain their thresholds. [CI evidence and local verification](../../docs/research/RELEASE_BUILD_REPAIR.md)

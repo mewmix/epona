@@ -11,7 +11,6 @@ from __future__ import annotations
 import builtins
 import functools
 import sys
-from typing import Any
 
 from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, HOOK_AVAILABLE, core, hook
 from epona.tier1.registry import KernelRegistry

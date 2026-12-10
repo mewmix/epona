@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import functools
 import sys
-import weakref
-from typing import Any
 
 from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
 from epona.tier1.registry import KernelRegistry
@@ -348,9 +346,11 @@ def register_eth_hooks(registry: KernelRegistry) -> None:
                 plan = (tuple(types_list), tuple(names_list))
         if len(abi_plan_cache) >= 512:
             abi_plan_cache.clear()
+        from weakref import ref
+
         try:
-            ref = weakref.ref(abi, lambda _r, _k=aid: abi_plan_cache.pop(_k, None))
-            abi_plan_cache[aid] = (ref, plan)
+            owner = ref(abi, lambda _r, _k=aid: abi_plan_cache.pop(_k, None))
+            abi_plan_cache[aid] = (owner, plan)
         except TypeError:
             pass
         return plan
