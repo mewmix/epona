@@ -111,7 +111,7 @@ def worker(engine, case, contract, warm_calls):
         ready_ns = time.perf_counter_ns() - started
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         telemetry = runtime.stats()['tier3'] if runtime else {}
-        counters = dict(zip(('shape_hits', 'shape_misses', 'shape_disabled'),
+        counters = dict(zip(('shape_hits', 'shape_misses', 'shape_disabled', 'raw_hits'),
                             (after - start for start, after in zip(before, stats())))) if stats else {}
         if size is None and isinstance(result, (str, bytes)):
             size = len(result.encode('utf-8', 'surrogatepass')) if isinstance(result, str) else len(result)

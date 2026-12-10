@@ -7,7 +7,7 @@ import json.encoder
 import json.scanner
 
 
-DECODERS = ('decode_control', 'shape', 'shape_counted')
+DECODERS = ('decode_control', 'shape', 'shape_counted', 'shape_raw', 'shape_raw_counted')
 
 
 @contextmanager

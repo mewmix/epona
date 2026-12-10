@@ -89,17 +89,35 @@ def shape_decoding(source):
                 SHAPE_COUNT(shape_hits);
             }
             else {
-                SHAPE_COUNT(shape_misses);
-                key = scanstring_unicode(pystr, idx + 1, s->strict, &next_idx);
-                if (key == NULL)
-                    goto bail;
-                bool update_memo = context && epona_shape_valid(s, context);
-                memokey = PyDict_SetDefault(s->memo, key, key);
-                if (memokey == NULL)
-                    goto bail;
-                Py_SETREF(key, Py_NewRef(memokey));
-                if (update_memo)
-                    context->memo_version = epona_memo_version(s);
+#ifdef EPONA_JSON_RAW_CACHE
+                EponaJsonRawBucket *bucket =
+                    tracked ? epona_raw_bucket(context, raw, kind, end_idx - idx) : NULL;
+                const EponaJsonRawEntry *raw_hit =
+                    bucket ? epona_raw_lookup(bucket, raw, kind, end_idx - idx) : NULL;
+                if (raw_hit) {
+                    key = Py_NewRef(raw_hit->name);
+                    next_idx = idx + 1 + raw_hit->span.units;
+                    SHAPE_COUNT(raw_hits);
+                }
+                else
+#endif
+                {
+                    SHAPE_COUNT(shape_misses);
+                    key = scanstring_unicode(pystr, idx + 1, s->strict, &next_idx);
+                    if (key == NULL)
+                        goto bail;
+                    bool update_memo = context && epona_shape_valid(s, context);
+                    memokey = PyDict_SetDefault(s->memo, key, key);
+                    if (memokey == NULL)
+                        goto bail;
+                    Py_SETREF(key, Py_NewRef(memokey));
+                    if (update_memo)
+                        context->memo_version = epona_memo_version(s);
+#ifdef EPONA_JSON_RAW_CACHE
+                    if (bucket && context->valid)
+                        epona_raw_remember(bucket, raw, next_idx - idx - 1, key);
+#endif
+                }
                 if (tracked && context->valid) {
                     Py_ssize_t units = next_idx - idx - 1;
                     layout->names[field] = key;
@@ -141,9 +159,15 @@ def shape_decoding(source):
             rval = scan_once_unicode(self, pystr, idx, &next_idx);
         }''')
     methods = 'static PyMethodDef speedups_methods[] = {'
-    return replace_once(source, methods, methods + '''
+    source = replace_once(source, methods, methods + '''
 #ifdef EPONA_JSON_SHAPE_STATS
     {"_epona_shape_stats", epona_shape_stats, METH_NOARGS, NULL},
+#endif''')
+    slot = '    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},'
+    return replace_once(source, slot, '''#ifdef EPONA_JSON_SHAPE_STATS
+    {Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
+#else
+''' + slot + '''
 #endif''')
 
 
@@ -165,8 +189,11 @@ def main():
     c_flags = ['-O1', '-g', '-fsanitize=address,undefined'] if args.sanitize else ['-O3']
     if args.decoder:
         candidate = shape_decoding(original)
+        raw_cache = '-DEPONA_JSON_RAW_CACHE'
+        counted = '-DEPONA_JSON_SHAPE_STATS'
         builds = [('decode_control', original, [], []), ('shape', candidate, [], []),
-                  ('shape_counted', candidate, [], ['-DEPONA_JSON_SHAPE_STATS'])]
+                  ('shape_counted', candidate, [], [counted]), ('shape_raw', candidate, [], [raw_cache]),
+                  ('shape_raw_counted', candidate, [], [raw_cache, counted])]
     else:
         quoted_obj = args.output / 'quoted_ascii.o'
         zig_flags = ['-O', 'Debug', '-fno-stack-check'] if args.sanitize else ['-O', 'ReleaseFast']

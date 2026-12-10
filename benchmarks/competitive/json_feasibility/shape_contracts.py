@@ -10,7 +10,7 @@ import random
 from hypothesis import Phase, given, settings, strategies as st
 
 from contracts import outcome, stock_checks
-from lab import experiment
+from lab import DECODERS, experiment
 
 
 def aliasing():
@@ -59,11 +59,23 @@ def pairs_identity():
     return rows, [key is keys[0] for key in keys]
 
 
+def prefix_collisions():
+    rows = []
+    for i in range(10):
+        keys = ('shared-prefix-a', 'shared-prefix-b', 'shared-prefix-c')
+        rotations = keys[i % 3:] + keys[:i % 3]
+        rows.append({key: i * 10 + j for j, key in enumerate(rotations)})
+    text = json.dumps(rows, ensure_ascii=False).replace('prefix-b', 'prefix-💫')
+    out = json.loads(text)
+    return [tuple(row.items()) for row in out]
+
+
 def contract_cases():
     values = stock_checks()
     values.update(aliasing=outcome(aliasing), reentrant_constant=outcome(reentrant_constant),
-                  pairs_identity=outcome(pairs_identity))
-    assert all('value' in values[name] for name in ('aliasing', 'reentrant_constant', 'pairs_identity'))
+                  pairs_identity=outcome(pairs_identity), prefix_collisions=outcome(prefix_collisions))
+    assert all('value' in values[name] for name in (
+        'aliasing', 'reentrant_constant', 'pairs_identity', 'prefix_collisions'))
     return values
 
 
@@ -119,7 +131,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    variants = ('decode_control', 'shape', 'shape_counted')
+    variants = DECODERS
     for variant in ('stock', *variants):
         with nullcontext() if variant == 'stock' else experiment(variant):
             contracts = contract_cases()
