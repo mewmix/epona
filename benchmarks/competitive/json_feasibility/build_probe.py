@@ -171,12 +171,67 @@ def shape_decoding(source):
 #endif''')
 
 
+def numeric_conversion(source):
+    source = replace_once(source, '#include <stdbool.h>                // bool',
+                          '#include <stdbool.h>                // bool\n#include "numeric_probe.h"')
+    anchor = '        n = idx - start;\n        numstr = PyBytes_FromStringAndSize(NULL, n);'
+    source = replace_once(source, anchor, '''        n = idx - start;
+#ifdef EPONA_NUMBER_EL
+        if (is_float) {
+            rval = number_try_float(str, kind, start, n);
+            if (rval || PyErr_Occurred()) {
+                *next_idx_ptr = idx;
+                return rval;
+            }
+        }
+#endif
+        numstr = PyBytes_FromStringAndSize(NULL, n);''')
+    source = replace_once(source, '    return PyFloat_Type.tp_repr(obj);', '    return number_float(obj);')
+    for var in ('obj', 'key'):
+        source = replace_once(source, f'PyLong_Type.tp_repr({var})', f'number_long({var})')
+    methods = 'static PyMethodDef speedups_methods[] = {'
+    return replace_once(source, methods, methods + '''
+    {"number_text", number_text, METH_O, NULL},
+    {"number_parse", number_parse, METH_O, NULL},
+    {"number_ifma", number_ifma, METH_NOARGS, NULL},''')
+
+
+def numeric_builds(original, output, deps, flags):
+    pins = json.loads((HERE / 'numeric_inputs.json').read_text())
+    for name, sha in pins.items():
+        root = deps / name
+        actual = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
+        if actual != sha:
+            raise ValueError(f'{name} expected {sha}, found {actual}')
+        subprocess.run(['git', '-C', str(root), 'diff', '--quiet', 'HEAD', '--', 'include'], check=True)
+    obj = output / 'numeric_kernel.o'
+    subprocess.run(['g++', '-std=c++17', '-fPIC', *flags, '-fno-exceptions', '-fno-rtti',
+                    *(f'-I{deps / name / "include"}' for name in pins),
+                    '-c', str(HERE / 'numeric_kernel.cpp'), '-o', str(obj)], check=True)
+    el, dragon, recip, simd = ('-DEPONA_NUMBER_' + name for name in ('EL', 'DRAGON', 'RECIPROCAL', 'SIMD'))
+    plain = numeric_conversion(original)
+    mixed = numeric_conversion(shape_decoding(original))
+    variants = {
+        'numeric_control': (plain, []),
+        'numeric_el': (plain, [el]),
+        'numeric_dragon': (plain, [dragon]),
+        'numeric_reciprocal': (plain, [recip]),
+        'numeric_simd': (plain, [simd]),
+        'numeric_all': (plain, [el, dragon, simd]),
+        'numeric_shape_control': (mixed, ['-DEPONA_JSON_RAW_CACHE']),
+        'numeric_shape': (mixed, ['-DEPONA_JSON_RAW_CACHE', el, dragon, simd]),
+    }
+    return [(name, src, [str(obj), '-lstdc++'], defines) for name, (src, defines) in variants.items()]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cpython_source', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--sanitize', action='store_true')
-    parser.add_argument('--decoder', action='store_true', help='Build the repeated-layout decoder experiment')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--decoder', action='store_true', help='Build the repeated-layout decoder experiment')
+    mode.add_argument('--numeric-deps', type=Path, help='Build numeric probes using pinned dependency checkouts')
     args = parser.parse_args()
     if sys.version_info[:3] != (3, 12, 14):
         raise RuntimeError('The private API probe targets CPython 3.12.14')
@@ -187,7 +242,9 @@ def main():
     original = raw.decode()
     args.output.mkdir(parents=True, exist_ok=True)
     c_flags = ['-O1', '-g', '-fsanitize=address,undefined'] if args.sanitize else ['-O3']
-    if args.decoder:
+    if args.numeric_deps:
+        builds = numeric_builds(original, args.output, args.numeric_deps, c_flags)
+    elif args.decoder:
         candidate = shape_decoding(original)
         raw_cache = '-DEPONA_JSON_RAW_CACHE'
         counted = '-DEPONA_JSON_SHAPE_STATS'

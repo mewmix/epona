@@ -14,17 +14,23 @@ import subprocess
 import sys
 import time
 
-from lab import DECODERS, experiment
+from lab import DECODERS, NUMERIC, experiment
 from workloads import APPLICATIONS, CONTROLS, setup
 
 
 EQUIVALENT = ('orjson', 'msgspec', 'simdjson', 'yyjson')
-PROBES = ('control', 'candidate', *DECODERS)
+PROBES = ('control', 'candidate', *DECODERS, *NUMERIC)
 EPONA = ('frontier', *PROBES)
 TRANSPARENT = ('stock', *EPONA)
 
 
-def make_function(case, engine, contract):
+def make_function(case, engine, contract, module=None):
+    if case.startswith('numeric-'):
+        if contract != 'transparent':
+            raise ValueError('Use the paired numeric component contract')
+        from numeric_workloads import numeric_setup
+
+        return numeric_setup(case, module)
     fn, args, units, size = setup(case)
     if contract == 'transparent':
         return fn, args, units, size
@@ -100,10 +106,11 @@ def worker(engine, case, contract, warm_calls):
             assert epona.CORE_AVAILABLE and epona.HOOK_AVAILABLE
             runtime = stack.enter_context(epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2))
         stats = None
+        module = None
         if engine in PROBES:
             module = stack.enter_context(experiment(engine))
             stats = getattr(module, '_epona_shape_stats', None)
-        fn, args, units, size = make_function(case, engine, contract)
+        fn, args, units, size = make_function(case, engine, contract, module)
         before = stats() if stats else ()
         first, first_ns, first_cpu = timed(fn, args, 1)
         del first

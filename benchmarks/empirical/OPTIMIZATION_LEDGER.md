@@ -378,3 +378,7 @@ The committed dynamic instruction census guided a shared slot/register frame and
 ## Newton differences and additional mathematical gates
 
 A guarded scalar-evolution probe recognizes a triangular induction expression in the unchanged spectral norm workload. The finite-difference variant adds a paired 1.28× warm speedup over the coalesced VM and passed the offline parity and induction identities, differential tests, and sanitizer checks. Runtime adoption is deferred with one application exposure. The checkpoint records applicability and acceptance decisions for other recurrence algorithms, monoid aggregation, symbolic automata, polyhedral scheduling, offline simplification, and recursion. [Mathematical program transformation decisions](../../docs/research/MATHEMATICAL_PROGRAM_TRANSFORMATION.md)
+
+## Exact numeric conversion probes
+
+The pinned JSON source harness independently measured Eisel–Lemire, Dragonbox, reciprocal integer extraction and the Champagne Gareau–Lemire IFMA method. Eisel–Lemire was 2.57× warm on Canada. The structural and numeric paths combined to 2.53× on repeated numeric records. Dragonbox was 2.48× on numeric JSON encode, and the stand-alone integer gains were smaller. Exact text and bitwise parse contracts passed. The checkpoints retain the prototypes and paired samples without changing the packaged codec. [Exact numeric conversion](../../docs/research/EXACT_NUMERIC_CONVERSION.md)
