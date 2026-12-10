@@ -1,0 +1,9 @@
+{
+  "affine_composition_identity": "proved",
+  "integer_prefix_quotient_identity": "proved",
+  "power_of_two_signed_quotient_and_remainder": "63 counterexample queries unsatisfiable",
+  "floating_sum_reassociation_counterexample": [
+    1.0,
+    0.0
+  ]
+}

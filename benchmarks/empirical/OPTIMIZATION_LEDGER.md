@@ -372,3 +372,7 @@ The mathematical program transformation branch from `badc6e5` reused the pinned 
 ## Compiler-free VM register coalescing
 
 The committed dynamic instruction census guided a shared slot/register frame and bounded block-local liveness. Snapshot guards, single-use producer forwarding, and copy propagation reduced physical copies. The final ten-case warm geomean was 1.337× against `badc6e5` and 1.298× against the same-source separate-slot VM. Earlier variants missed the 1.30× target. Same-source controls, cold performance, memory, native hits, offline proof, compiler-free installation, and sanitizer qualification are recorded in the checkpoint. [Coalescing implementation and results](../../docs/research/VM_REGISTER_COALESCING.md)
+
+## Newton differences and additional mathematical gates
+
+A guarded scalar-evolution probe recognizes a triangular induction expression in the unchanged spectral norm workload. The finite-difference variant adds a paired 1.28× warm speedup over the coalesced VM and passed the offline parity and induction identities, differential tests, and sanitizer checks. Runtime adoption is deferred with one application exposure. The checkpoint records applicability and acceptance decisions for other recurrence algorithms, monoid aggregation, symbolic automata, polyhedral scheduling, offline simplification, and recursion. [Mathematical program transformation decisions](../../docs/research/MATHEMATICAL_PROGRAM_TRANSFORMATION.md)

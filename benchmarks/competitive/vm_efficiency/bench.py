@@ -29,20 +29,50 @@ def signature(value):
     return hashlib.sha256(repr(value).encode()).hexdigest(), number
 
 
+def native_spectral_reference():
+    import ctypes
+
+    array_type = ctypes.c_double * 130
+    library = ctypes.CDLL(os.environ['EPONA_SPECTRAL_REFERENCE'])
+    run = library.epona_spectral_norm
+    run.argtypes = (ctypes.POINTER(array_type),)
+    run.restype = None
+
+    def evaluate():
+        output = array_type()
+        run(ctypes.byref(output))
+        return sum(output)
+
+    return evaluate
+
+
 def worker(engine, case):
     started = time.perf_counter_ns()
     fn, args, small, targets, repeats = setup(case)
     rt = None
     custom = engine in ('zig', 'numba', 'cython')
-    if engine in ('frontier', 'separate', 'candidate'):
+    if engine in ('frontier', 'separate', 'candidate', 'strength'):
         import epona
 
         if engine == 'separate':
             from epona.tier3 import vm_compiler
 
             vm_compiler.compile_ir_to_vm_capsule = partial(vm_compiler.compile_ir_to_vm_capsule, coalesce=False)
+        elif engine == 'strength':
+            from strength_reduction import reduce_triangular
+            from epona.tier3 import vm_compiler
+
+            compile_vm = vm_compiler.compile_ir_to_vm_capsule
+
+            def compile_with_strength_reduction(ir):
+                reduce_triangular(ir)
+                return compile_vm(ir)
+
+            vm_compiler.compile_ir_to_vm_capsule = compile_with_strength_reduction
         rt = epona.install(enable_zig_jit=False, enable_tier1=False, enable_tier2=False,
                            enable_ir_vm=True, loop_threshold=2, hot_threshold=4)
+    elif engine == 'zig' and case == 'spectral_norm' and 'EPONA_SPECTRAL_REFERENCE' in os.environ:
+        fn = native_spectral_reference()
     elif custom:
         from specialized import specialized
 
@@ -95,7 +125,7 @@ def run(args):
         env.pop('PYTHONPATH', None)
         if search_path:
             env['PYTHONPATH'] = search_path
-        if label in ('frontier', 'separate', 'candidate'):
+        if label in ('frontier', 'separate', 'candidate', 'strength'):
             env['PATH'] = '/nonexistent'
         modes[label] = (interpreter, env)
     versions = {mode: subprocess.check_output([py, '-VV'], env=env, text=True).strip()
