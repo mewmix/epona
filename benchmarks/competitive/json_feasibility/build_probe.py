@@ -1,4 +1,4 @@
-"""Build an identical-source control and a single CPython encoder experiment."""
+"""Build identical-source controls for the isolated CPython JSON experiments."""
 
 import argparse
 import hashlib
@@ -54,11 +54,105 @@ def experimental(source):
     return source
 
 
+def shape_decoding(source):
+    source = replace_once(source, '    PyObject *memo;\n} PyScannerObject;',
+                          '    PyObject *memo;\n    struct EponaJsonContext *epona_shape;\n} PyScannerObject;')
+    start = 'static PyObject *\n_parse_object_unicode('
+    source = replace_once(source, start, '#include "pycore_dict.h"\n#include "shape_decode.h"\n\n' + start)
+    init = '    int has_pairs_hook = (s->object_pairs_hook != Py_None);\n    Py_ssize_t next_idx;'
+    source = replace_once(source, init, init + '''
+    EponaJsonContext *context = s->epona_shape;
+    EponaJsonLayout *layout = NULL;
+    unsigned int field = 0;
+    if (context && context->valid && context->depth <= EPONA_JSON_DEPTH)
+        layout = &context->layouts[context->depth - 1];
+''')
+    key = '''            key = scanstring_unicode(pystr, idx + 1, s->strict, &next_idx);
+            if (key == NULL)
+                goto bail;
+            memokey = PyDict_SetDefault(s->memo, key, key);
+            if (memokey == NULL) {
+                goto bail;
+            }
+            Py_SETREF(key, Py_NewRef(memokey));'''
+    source = replace_once(source, key, '''            bool tracked = layout && field < EPONA_JSON_FIELDS &&
+                           epona_shape_valid(s, context);
+            const char *raw = (const char *)str + (idx + 1) * kind;
+            const EponaJsonKeySpan *span = tracked && field < layout->count ?
+                &layout->spans[field] : NULL;
+            if (span && span->units && span->units <= end_idx - idx &&
+                memcmp(raw, span->raw, span->units * kind) == 0) {
+                /* Equal raw units through the closing quote imply an equal
+                 * decoded key. The memo already supplied its exact str/hash. */
+                key = Py_NewRef(layout->names[field]);
+                next_idx = idx + 1 + span->units;
+                SHAPE_COUNT(shape_hits);
+            }
+            else {
+                SHAPE_COUNT(shape_misses);
+                key = scanstring_unicode(pystr, idx + 1, s->strict, &next_idx);
+                if (key == NULL)
+                    goto bail;
+                bool update_memo = context && epona_shape_valid(s, context);
+                memokey = PyDict_SetDefault(s->memo, key, key);
+                if (memokey == NULL)
+                    goto bail;
+                Py_SETREF(key, Py_NewRef(memokey));
+                if (update_memo)
+                    context->memo_version = epona_memo_version(s);
+                if (tracked && context->valid) {
+                    Py_ssize_t units = next_idx - idx - 1;
+                    layout->names[field] = key;
+                    layout->spans[field] = (EponaJsonKeySpan){
+                        .raw = raw, .units = units <= EPONA_JSON_KEY_UNITS ? units : 0,
+                    };
+                }
+            }
+            if (field < EPONA_JSON_FIELDS)
+                field++;''')
+    end = '    *next_idx_ptr = idx + 1;\n\n    if (has_pairs_hook)'
+    source = replace_once(source, end, '    if (layout)\n        layout->count = field;\n' + end)
+    parse_object = '            res = _parse_object_unicode(s, pystr, idx + 1, next_idx_ptr);'
+    source = replace_once(source, parse_object, '''            if (s->epona_shape)
+                s->epona_shape->depth++;
+''' + parse_object + '''
+            if (s->epona_shape)
+                s->epona_shape->depth--;''')
+    constant = '    /* rval = parse_constant(constant) */'
+    source = replace_once(source, constant, '''    if (s->epona_shape && s->epona_shape->valid) {
+        s->epona_shape->valid = false;
+        SHAPE_COUNT(shape_disabled);
+    }
+''' + constant)
+    call = '        rval = scan_once_unicode(self, pystr, idx, &next_idx);'
+    source = replace_once(source, call, '''        if (self->epona_shape) {
+            /* Re-entry still shares and clears the scanner memo. */
+            self->epona_shape->valid = false;
+            SHAPE_COUNT(shape_disabled);
+            rval = scan_once_unicode(self, pystr, idx, &next_idx);
+        }
+        else if (PyUnicode_CheckExact(pystr) && PyUnicode_GET_LENGTH(pystr) >= 256 &&
+                 self->object_hook == Py_None && self->object_pairs_hook == Py_None &&
+                 self->parse_int == (PyObject *)&PyLong_Type &&
+                 self->parse_float == (PyObject *)&PyFloat_Type) {
+            rval = epona_shape_scan(self, pystr, idx, &next_idx);
+        }
+        else {
+            rval = scan_once_unicode(self, pystr, idx, &next_idx);
+        }''')
+    methods = 'static PyMethodDef speedups_methods[] = {'
+    return replace_once(source, methods, methods + '''
+#ifdef EPONA_JSON_SHAPE_STATS
+    {"_epona_shape_stats", epona_shape_stats, METH_NOARGS, NULL},
+#endif''')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cpython_source', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--sanitize', action='store_true')
+    parser.add_argument('--decoder', action='store_true', help='Build the repeated-layout decoder experiment')
     args = parser.parse_args()
     if sys.version_info[:3] != (3, 12, 14):
         raise RuntimeError('The private API probe targets CPython 3.12.14')
@@ -68,21 +162,26 @@ def main():
         raise ValueError('CPython source checksum mismatch')
     original = raw.decode()
     args.output.mkdir(parents=True, exist_ok=True)
-    quoted_obj = args.output / 'quoted_ascii.o'
-    zig_flags = ['-O', 'Debug', '-fno-stack-check'] if args.sanitize else ['-O', 'ReleaseFast']
     c_flags = ['-O1', '-g', '-fsanitize=address,undefined'] if args.sanitize else ['-O3']
-    subprocess.run([sys.executable, '-m', 'ziglang', 'build-obj', str(HERE / 'quoted_ascii.zig'),
-                    *zig_flags, '-mcpu=baseline', '-fPIC', f'-femit-bin={quoted_obj}'], check=True)
+    if args.decoder:
+        candidate = shape_decoding(original)
+        builds = [('decode_control', original, [], []), ('shape', candidate, [], []),
+                  ('shape_counted', candidate, [], ['-DEPONA_JSON_SHAPE_STATS'])]
+    else:
+        quoted_obj = args.output / 'quoted_ascii.o'
+        zig_flags = ['-O', 'Debug', '-fno-stack-check'] if args.sanitize else ['-O', 'ReleaseFast']
+        subprocess.run([sys.executable, '-m', 'ziglang', 'build-obj', str(HERE / 'quoted_ascii.zig'),
+                        *zig_flags, '-mcpu=baseline', '-fPIC', f'-femit-bin={quoted_obj}'], check=True)
+        builds = [('control', original, [], []), ('candidate', experimental(original), [str(quoted_obj)], [])]
     include = Path(sysconfig.get_path('include'))
-    for variant, source in (('control', original), ('candidate', experimental(original))):
+    for variant, source, objects, defines in builds:
         name = f'_json_lab_{variant}'
         source = replace_once(source, 'PyInit__json(void)', f'PyInit_{name}(void)')
         source = replace_once(source, '.m_name = "_json",', f'.m_name = "{name}",')
         file = args.output / f'{name}.c'
         file.write_text(source)
-        objects = [str(quoted_obj)] if variant == 'candidate' else []
         extension = args.output / (name + sysconfig.get_config_var('EXT_SUFFIX'))
-        subprocess.run(['gcc', *c_flags, '-fPIC', '-shared', f'-I{include}', f'-I{include / "internal"}',
+        subprocess.run(['gcc', *c_flags, *defines, '-fPIC', '-shared', f'-I{include}', f'-I{include / "internal"}',
                         f'-I{HERE}', str(file), *objects, '-o', str(extension)], check=True)
         print(extension)
 

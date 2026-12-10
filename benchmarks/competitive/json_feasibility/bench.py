@@ -14,12 +14,14 @@ import subprocess
 import sys
 import time
 
-from lab import experiment
+from lab import DECODERS, experiment
 from workloads import APPLICATIONS, CONTROLS, setup
 
 
 EQUIVALENT = ('orjson', 'msgspec', 'simdjson', 'yyjson')
-TRANSPARENT = ('stock', 'frontier', 'control', 'candidate')
+PROBES = ('control', 'candidate', *DECODERS)
+EPONA = ('frontier', *PROBES)
+TRANSPARENT = ('stock', *EPONA)
 
 
 def make_function(case, engine, contract):
@@ -92,20 +94,25 @@ def worker(engine, case, contract, warm_calls):
     started = time.perf_counter_ns()
     with ExitStack() as stack:
         runtime = None
-        if engine in ('frontier', 'control', 'candidate'):
+        if engine in EPONA:
             import epona
 
             assert epona.CORE_AVAILABLE and epona.HOOK_AVAILABLE
             runtime = stack.enter_context(epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2))
-        if engine in ('control', 'candidate'):
-            stack.enter_context(experiment(engine))
+        stats = None
+        if engine in PROBES:
+            module = stack.enter_context(experiment(engine))
+            stats = getattr(module, '_epona_shape_stats', None)
         fn, args, units, size = make_function(case, engine, contract)
+        before = stats() if stats else ()
         first, first_ns, first_cpu = timed(fn, args, 1)
         del first
         result, warm_ns, warm_cpu = timed(fn, args, warm_calls)
         ready_ns = time.perf_counter_ns() - started
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         telemetry = runtime.stats()['tier3'] if runtime else {}
+        counters = dict(zip(('shape_hits', 'shape_misses', 'shape_disabled'),
+                            (after - start for start, after in zip(before, stats())))) if stats else {}
         if size is None and isinstance(result, (str, bytes)):
             size = len(result.encode('utf-8', 'surrogatepass')) if isinstance(result, str) else len(result)
         if case.startswith('requests-dump-'):
@@ -121,6 +128,7 @@ def worker(engine, case, contract, warm_calls):
             'bytes_per_call': size, 'native_hits': telemetry.get('native_hits', 0),
             'compile_triggers': telemetry.get('compile_triggers', 0),
             'result_sha256': result_digest(result, case, contract),
+            **counters,
             'text_sha256': (hashlib.sha256(result.encode('utf-8', 'surrogatepass')).hexdigest()
                             if isinstance(result, str) else None),
         }
@@ -162,7 +170,7 @@ def run(args):
         for case, engine in jobs:
             env = dict(os.environ, PYTHONHASHSEED='0')
             paths = [env['EPONA_JSON_LAB']]
-            if engine in ('frontier', 'control', 'candidate'):
+            if engine in EPONA:
                 paths.append(env['EPONA_JSON_FRONTIER'])
                 env['PATH'] = '/nonexistent'
             env['PYTHONPATH'] = os.pathsep.join(paths)

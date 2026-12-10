@@ -364,3 +364,7 @@ Randomized 7-round medians (`benchmarks/run_benchmarks.py`):
 ## Transparent JSON feasibility follow-up
 
 The branch from `perf/mathematical-frontier` at `e533920` profiled the stock native JSON paths and tried direct ASCII encoding into CPython's existing Unicode writer. It kept the private-API probe in the experiment harness after it missed the representative performance gate. Raw native profiles, full materialization comparisons, application timings, negative results and differential contracts were preserved. [Feasibility report](../../docs/research/TRANSPARENT_JSON_FEASIBILITY.md)
+
+## Repeated-schema JSON decoding
+
+The mathematical program transformation branch from `badc6e5` reused the pinned JSON profiles and workloads. A bounded document-local name plan improved warm Django signing deserialization by 1.27× against the identical-source scanner. The same comparison was 1.03× for Requests and 0.95× for the numeric Canada control. The decoder passed differential tests and ASan/UBSan at the pinned version. Runtime adoption remains gated on unrelated application gains and portability. [Structural JSON implementation, measurements, and qualification](../../docs/research/STRUCTURAL_JSON_DECODING.md)

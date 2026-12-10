@@ -1,12 +1,28 @@
-"""Install only the research encoder inside a benchmark worker."""
+"""Install a research codec inside a benchmark worker."""
 
 from contextlib import contextmanager
 import importlib
+import json
 import json.encoder
+import json.scanner
+
+
+DECODERS = ('decode_control', 'shape', 'shape_counted')
 
 
 @contextmanager
 def experiment(variant):
+    if variant in DECODERS:
+        module = importlib.import_module(f'_json_lab_{variant}')
+        decoder = json._default_decoder
+        prior = json.scanner.make_scanner, json.scanner.c_make_scanner, decoder.scan_once
+        decoder.scan_once = module.make_scanner(decoder)
+        json.scanner.make_scanner = json.scanner.c_make_scanner = module.make_scanner
+        try:
+            yield module
+        finally:
+            json.scanner.make_scanner, json.scanner.c_make_scanner, decoder.scan_once = prior
+        return
     if variant not in ('control', 'candidate'):
         raise ValueError('Unrecognized lab variant')
     module = importlib.import_module(f'_json_lab_{variant}')

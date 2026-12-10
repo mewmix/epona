@@ -38,9 +38,10 @@ def document(name):
         return public(name)
     if name == 'api':
         return '{"jsonrpc":"2.0","id":19,"result":{"number":"0x12452","transactions":["0xab","0xcd"]}}'
-    if name == 'repeated':
+    if name in ('repeated', 'repeated-small', 'repeated-large'):
         record = pyperf_module('load')['DICT']
-        return json.dumps([dict(record, id=i) for i in range(2800)])
+        count = {'repeated': 2800, 'repeated-small': 28, 'repeated-large': 11200}[name]
+        return json.dumps([dict(record, id=i) for i in range(count)])
     if name == 'unicode':
         return json.dumps([{'name': '東京 Αθήνα café 🦋', 'message': 'line\n\t"quote" and \\backslash'}] * 2500)
     if name == 'long-string':
