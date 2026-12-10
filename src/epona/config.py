@@ -50,6 +50,7 @@ class AccelConfig:
         "enable_tier2",
         "enable_tier3",
         "enable_pydantic_override",
+        "enable_decimal_json",
         "hot_threshold",
         "loop_threshold",
         "_cache_dir",
@@ -77,6 +78,7 @@ class AccelConfig:
         enable_tier2: bool = True,
         enable_tier3: bool = True,
         enable_pydantic_override: bool = False,
+        enable_decimal_json: bool = False,
         hot_threshold: int = 16,
         loop_threshold: int = 2,
         cache_dir: Any = None,
@@ -102,6 +104,7 @@ class AccelConfig:
         # Empirically, Rust pydantic_core outperforms abi3 single-item BaseModel construction on trivial
         # models without Python validators; keep opt-in while jsonschema/batch/fused schemas run by default.
         self.enable_pydantic_override = enable_pydantic_override
+        self.enable_decimal_json = enable_decimal_json
         self.hot_threshold = hot_threshold
         self.loop_threshold = loop_threshold
         self._cache_dir = cache_dir

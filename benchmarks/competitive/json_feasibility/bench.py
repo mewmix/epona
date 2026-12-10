@@ -20,7 +20,7 @@ from workloads import APPLICATIONS, CONTROLS, setup
 
 EQUIVALENT = ('orjson', 'msgspec', 'simdjson', 'yyjson')
 PROBES = ('control', 'candidate', *DECODERS, *NUMERIC)
-EPONA = ('frontier', *PROBES)
+EPONA = ('frontier', 'integrated_numeric', *PROBES)
 TRANSPARENT = ('stock', *EPONA)
 
 
@@ -104,13 +104,15 @@ def worker(engine, case, contract, warm_calls):
             import epona
 
             assert epona.CORE_AVAILABLE and epona.HOOK_AVAILABLE
-            runtime = stack.enter_context(epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2))
+            runtime = stack.enter_context(epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2,
+                                                       enable_decimal_json=engine == 'integrated_numeric'))
         stats = None
         module = None
         if engine in PROBES:
             module = stack.enter_context(experiment(engine))
             stats = getattr(module, '_epona_shape_stats', None)
         fn, args, units, size = make_function(case, engine, contract, module)
+        decimal_before = epona.core.decimal_counts() if engine == 'integrated_numeric' else None
         before = stats() if stats else ()
         first, first_ns, first_cpu = timed(fn, args, 1)
         del first
@@ -120,6 +122,9 @@ def worker(engine, case, contract, warm_calls):
         telemetry = runtime.stats()['tier3'] if runtime else {}
         counters = dict(zip(('shape_hits', 'shape_misses', 'shape_disabled', 'raw_hits'),
                             (after - start for start, after in zip(before, stats())))) if stats else {}
+        if decimal_before is not None:
+            counters.update(zip(('decimal_reads', 'decimal_writes'),
+                                (end - start for start, end in zip(decimal_before, epona.core.decimal_counts()))))
         if size is None and isinstance(result, (str, bytes)):
             size = len(result.encode('utf-8', 'surrogatepass')) if isinstance(result, str) else len(result)
         if case.startswith('requests-dump-'):

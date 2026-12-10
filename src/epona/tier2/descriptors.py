@@ -413,6 +413,12 @@ class CompiledSchema:
             return self._constructor(res)
         return res
 
+    def try_validate_json(self, document: str | bytes | bytearray, **options: Any) -> Any:
+        """Decode through the configured JSON runtime and apply this schema."""
+        import json
+
+        return self.try_validate(json.loads(document, **options))
+
     def try_validate_batch(self, items: list[Any]) -> list[Any] | Any:
         res = self._native.try_validate_batch(items)
         if res is GUARD_FALLBACK:

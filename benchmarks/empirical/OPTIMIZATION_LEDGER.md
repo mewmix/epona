@@ -390,3 +390,7 @@ A bounded typed-IR pass generalized the triangular experiment to degree-two and 
 ## Invocation-scoped prepared VM sequences
 
 The spectral norm census guided an isolated prepared-map build that unboxes a sequence once per 130-row pass. The same-source batched control still unboxes each row, isolating the effect of reuse. Warm unboxing fell 130-fold and the paired warm speedup was 1.36× over that control and 1.47× over the transparent generalized VM. PyPy's paired warm lead was 2.05× in the final run. Exact results, mutation and dependency guards, and sanitizer checks passed. [Prepared VM sequence results](../../docs/research/VM_PREPARED_SEQUENCE.md)
+
+## Native decimal conversion integration
+
+The experimental `enable_decimal_json` flag shares Zig's binary64 primitives between the default JSON paths and Tier 2 schema ingestion. On the paired Canada corpus, decode improved 1.73× and encode 5.66× versus flag-off Epona. The portable decoder retained 65% of the source-probe throughput while the integrated writer was 1.85× faster than the Dragonbox source probe. [Integration results and parity boundaries](../../docs/research/NUMERIC_INTEGRATION.md)

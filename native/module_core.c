@@ -56,7 +56,11 @@ typedef struct {
     allocfunc modring_alloc;
     PyTypeObject *html_escaper_type;
     allocfunc html_escaper_alloc;
+    uint64_t decimal_reads;
+    uint64_t decimal_writes;
 } ModuleState;
+
+#include "json_decimal.h"
 
 typedef struct {
     PyObject_HEAD
@@ -3048,6 +3052,11 @@ static PyMethodDef module_methods[] = {
     {"make_affine_kernel", py_make_affine_kernel, METH_O, "Create direct C-ABI context-bound affine/floor-sum kernel capsule."},
     {"make_poly_kernel", py_make_poly_kernel, METH_O, "Create direct C-ABI context-bound Faulhaber degree-2/3 polynomial range-sum kernel capsule."},
     {"make_recurrence_kernel", py_make_recurrence_kernel, METH_VARARGS, "Create direct C-ABI context-bound O(log n) 2-state linear recurrence kernel capsule."},
+    {"try_parse_decimal", py_try_parse_decimal, METH_O, NULL},
+    {"try_format_decimal", py_try_format_decimal, METH_O, NULL},
+    {"json_parse_decimal", py_json_parse_decimal, METH_O, NULL},
+    {"try_json_decimal_dump", py_try_json_decimal_dump, METH_VARARGS, NULL},
+    {"decimal_counts", py_decimal_counts, METH_NOARGS, NULL},
     {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
     {"make_html_escape_capsule", py_make_html_escape_capsule, METH_VARARGS, "Create direct C-ABI SIMD HTML escape kernel capsule."},
     {"make_html_escaper", py_make_html_escaper, METH_VARARGS, "Create zero-Python-frame C HtmlEscaper callable."},
