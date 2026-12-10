@@ -8,7 +8,7 @@ from epona.tier3.lifter import LiftError, lift_code_to_ir
 from epona.tier3.optimizer import optimize_ir
 from epona.tier3.types import TypeKind
 from epona.tier3.vm_compiler import compile_ir_to_vm_capsule
-from scalar_evolution import reduce_evolution
+from epona.tier3.scalar_evolution import reduce_evolution
 
 
 KINDS = {

@@ -61,6 +61,7 @@ class AccelConfig:
         "enable_disk_cache",
         "enable_zig_jit",
         "enable_ir_vm",
+        "enable_scalar_evolution",
         "enable_gil_release",
         "gil_release_min_work",
         "measure_native_time",
@@ -89,6 +90,7 @@ class AccelConfig:
         enable_disk_cache: bool = True,
         enable_zig_jit: bool = True,
         enable_ir_vm: bool = True,
+        enable_scalar_evolution: bool = False,
         enable_gil_release: bool = True,
         gil_release_min_work: int = 2048,
         measure_native_time: bool = False,
@@ -115,6 +117,7 @@ class AccelConfig:
         self.enable_disk_cache = enable_disk_cache
         self.enable_zig_jit = enable_zig_jit
         self.enable_ir_vm = enable_ir_vm
+        self.enable_scalar_evolution = enable_scalar_evolution
         self.enable_gil_release = enable_gil_release
         self.gil_release_min_work = gil_release_min_work
         self.measure_native_time = measure_native_time

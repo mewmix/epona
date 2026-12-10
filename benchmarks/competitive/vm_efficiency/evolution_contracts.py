@@ -70,7 +70,7 @@ def proof():
 def check():
     import epona
     from epona.tier3 import vm_compiler
-    from scalar_evolution import reduce_evolution
+    from epona.tier3.scalar_evolution import reduce_evolution
 
     rng = random.Random(2365)
     tests = {

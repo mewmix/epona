@@ -118,6 +118,7 @@ class Tier3Pipeline:
         elem_kinds = tuple(t.elem_guard_code for t in observed)
         manifest = None
         cached = None
+        try_evolution = self.config.enable_scalar_evolution and self.config.enable_ir_vm
         use_manifest = self.config.enable_disk_cache and self.config.enable_zig_jit
         if use_manifest:
             manifest = self.compiler.manifest_path(code, arg_type_names, f_globals, f_builtins)
@@ -166,7 +167,7 @@ class Tier3Pipeline:
                 funcobj=funcobj,
             )
             from epona.tier3.optimizer import optimize_ir
-            optimize_ir(ir)
+            optimize_ir(ir, enable_scalar_evolution=try_evolution)
         except LiftError as err:
             if getattr(err, "stable", True) and manifest is not None:
                 try:
@@ -295,7 +296,8 @@ class Tier3Pipeline:
         # Fast path 1b: Compiler-free unboxed Zig Typed-IR VM inside `_epona_core.abi3.so`!
         # Used whenever Zig JIT is disabled or unavailable, delivering <0.2 ms specialization
         # with zero external compiler and full dependency/closure guard safety.
-        if (not self.config.enable_zig_jit or not self.compiler.available) and self.config.enable_ir_vm:
+        evolved = any(opt.startswith("strength:") for opt in ir.optimizations_applied)
+        if self.config.enable_ir_vm and (evolved or not self.config.enable_zig_jit or not self.compiler.available):
             if (ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16) and hasattr(
                 hook, "attach_native_capsule"
             ):
@@ -335,6 +337,11 @@ class Tier3Pipeline:
                         )
                     )
                     return
+
+        if evolved:
+            # The transformation is qualified for the checked precompiled VM.
+            hook.reject_signature(code, sample_args)
+            return
 
         # Profitability admission gate (active for production thresholds; explicit low-threshold
         # unit tests with hot_threshold < 16 bypass the minimum-work floor so small test kernels run).

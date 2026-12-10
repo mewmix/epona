@@ -394,3 +394,7 @@ The spectral norm census guided an isolated prepared-map build that unboxes a se
 ## Native decimal conversion integration
 
 The experimental `enable_decimal_json` flag shares Zig's binary64 primitives between the default JSON paths and Tier 2 schema ingestion. On the paired Canada corpus, decode improved 1.73× and encode 5.66× versus flag-off Epona. The portable decoder retained 65% of the source-probe throughput while the integrated writer was 1.85× faster than the Dragonbox source probe. [Integration results and parity boundaries](../../docs/research/NUMERIC_INTEGRATION.md)
+
+## Experimental scalar evolution integration
+
+`enable_scalar_evolution` enables Newton and affine lowering in the ordinary Tier 3 optimizer with its own manifest namespace. Spectral norm was 1.46× over flag-off Epona, and the warm recurrence and cubic results tracked the research path. First-use compilation adds cold import cost, so the default remains off. [Integrated scalar evolution](../../docs/research/GENERALIZED_SCALAR_EVOLUTION.md#runtime-integration)

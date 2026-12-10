@@ -18,7 +18,7 @@ from workloads import CONTROLS, EVOLUTION_CASES, VM_CASES, setup
 
 
 PREPARED = ('prepare-control', 'prepare-once')
-EPONA_ENGINES = ('frontier', 'separate', 'candidate', 'strength', 'newton', *PREPARED)
+EPONA_ENGINES = ('frontier', 'separate', 'candidate', 'strength', 'newton', 'integrated_newton', *PREPARED)
 
 
 def call(fn, inputs):
@@ -68,7 +68,7 @@ def worker(engine, case):
             if engine == 'strength':
                 from strength_reduction import reduce_triangular as transform
             else:
-                from scalar_evolution import reduce_evolution as transform
+                from epona.tier3.scalar_evolution import reduce_evolution as transform
 
             compile_vm = vm_compiler.compile_ir_to_vm_capsule
 
@@ -86,7 +86,8 @@ def worker(engine, case):
             prepared = PreparedDispatch(namespace['eval_times_u'], targets, engine == 'prepare-once')
             namespace['eval_times_u'] = prepared
         rt = epona.install(enable_zig_jit=False, enable_tier1=False, enable_tier2=False,
-                           enable_ir_vm=True, loop_threshold=2, hot_threshold=4)
+                           enable_ir_vm=True, enable_scalar_evolution=engine == 'integrated_newton',
+                           loop_threshold=2, hot_threshold=4)
     elif engine == 'zig' and case == 'spectral_norm' and 'EPONA_SPECTRAL_REFERENCE' in os.environ:
         fn = native_spectral_reference()
     elif custom:

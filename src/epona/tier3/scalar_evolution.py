@@ -246,19 +246,19 @@ def reduce_newton(ir):
     loop = loop_shape(ir)
     if loop is None:
         return False
-    written = {ins.args[0] for ins in loop.body.insts if ins.op == 'store_slot'}
+    writes = Counter(ins.args[0] for ins in loop.body.insts if ins.op == 'store_slot')
     ready = {p.slot_id for p in ir.params}
     ready.update(ins.args[0] for ins in loop.entry.insts if ins.op == 'store_slot')
-    invariants = ready - written - loop.iterator_slots
+    invariants = ready - writes.keys() - loop.iterator_slots
     names = {s: variable(s) for s in invariants if ir.slots[s].ty == TypeKind.I64}
     values = {loop.next.dst: variable(IV)}
     modeled = {}
     try:
         for ins in loop.body.insts:
-            if ins.op == 'store_slot' and ins.args[0] in written:
-                count = sum(op.op == 'store_slot' and op.args[0] == ins.args[0] for op in loop.body.insts)
-                if count == 1 and ins.args[1] == loop.next.dst and ins.args[0] not in loop.iterator_slots:
-                    names[ins.args[0]] = variable(IV)
+            if ins.op == 'store_slot':
+                slot, source = ins.args
+                if writes[slot] == 1 and source == loop.next.dst and slot not in loop.iterator_slots:
+                    names[slot] = variable(IV)
             value = expression(ins, values, names)
             if value is not None:
                 values[ins.dst] = value

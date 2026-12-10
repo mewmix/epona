@@ -233,7 +233,7 @@ def simplify_empty_jumps(ir: IRFunction) -> bool:
     return changed
 
 
-def optimize_ir(ir: IRFunction) -> IRFunction:
+def optimize_ir(ir: IRFunction, *, enable_scalar_evolution: bool = False) -> IRFunction:
     """Run all Tier 3 IR optimization & fusion passes."""
     fuse_list_sum_comprehensions(ir)
     constant_fold(ir)
@@ -251,4 +251,8 @@ def optimize_ir(ir: IRFunction) -> IRFunction:
     if ir.can_release_gil:
         ir.optimizations_applied.append("gil_free_native_loop")
     ir.optimizations_applied.append("deferred_materialization")
+    if enable_scalar_evolution and ir.has_loop:
+        from epona.tier3.scalar_evolution import reduce_evolution
+
+        reduce_evolution(ir)
     return ir
