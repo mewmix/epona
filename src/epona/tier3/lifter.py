@@ -506,6 +506,9 @@ def lift_code_to_ir(
         ir.return_tuple_types = ()
         need_retry = False
         bound_list_methods: dict[int, _BoundListMethodRef] = {}
+        # alias_list is lowered as an ownership *move* (VM and Zig codegen), so each
+        # synthetic fresh list may be bound to exactly one named local.
+        moved_fresh_lists: set[int] = set()
 
         def alloc_slot(name: str, ty: TypeKind, *, is_fresh_list: bool = False) -> int:
             nonlocal next_synth_slot
@@ -821,6 +824,10 @@ def lift_code_to_ir(
                         continue
                     bound_list_methods.pop(sid, None)
                     if isinstance(val, _FreshListRef):
+                        if val.slot_id != sid:
+                            if val.slot_id < next_synth_slot_base or val.slot_id in moved_fresh_lists:
+                                raise LiftError("aliasing a live fresh list between locals is not supported")
+                            moved_fresh_lists.add(val.slot_id)
                         ensure_local_slot(sid, ir.slots[val.slot_id].ty, is_fresh_list=True)
                         blk.insts.append(IRInst("alias_list", args=(sid, val.slot_id)))
                         ir.slots[sid].is_fresh_list = True
