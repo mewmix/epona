@@ -5,6 +5,7 @@ Supports:
     epona analyze app.py [args...]
     epona verify app.py [args...]
     epona run app.py [args...]
+    epona lab module:function --args '[1000]'
     epona --auto app.py [args...]
     python -m epona -m some_package [args...]
 """
@@ -239,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         argv = ["run", *argv[1:]]
     elif argv and argv[0] == "-m":
         argv = ["run", *argv]
-    elif argv and argv[0] not in ("run", "profile", "analyze", "verify", "-h", "--help"):
+    elif argv and argv[0] not in ("run", "profile", "analyze", "verify", "lab", "-h", "--help"):
         if not argv[0].startswith("-"):
             argv = ["run", *argv]
 
@@ -248,6 +249,11 @@ def main(argv: list[str] | None = None) -> int:
         description="Generalized transparent Zig acceleration runtime for CPython.",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    if not argv or argv[0] in ("lab", "-h", "--help"):
+        from epona import lab
+
+        lab.add_arguments(sub.add_parser("lab", help="Compare and inspect a single Python operation"))
 
     for cmd_name in ("run", "profile", "analyze", "verify"):
         sp = sub.add_parser(cmd_name)
@@ -264,6 +270,11 @@ def main(argv: list[str] | None = None) -> int:
         sp.add_argument("target_args", nargs=argparse.REMAINDER, help="Arguments passed to target.")
 
     parsed = parser.parse_args(argv)
+    if parsed.command == "lab":
+        try:
+            return lab.run(parsed)
+        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            parser.error(str(exc))
     if parsed.command == "run":
         return _cmd_run(parsed.target, parsed.target_args, as_module=parsed.module, args=parsed)
     if parsed.command == "profile":

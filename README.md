@@ -88,6 +88,14 @@ uv run epona verify app.py
 
 The `verify` command executes the workload twice (stock CPython and Epona); use it only with workloads safe to repeat. It compares stdout and exit status, not all observable behavior.
 
+For a repeatable function, `epona lab` compares stock and accelerated execution in fresh subprocesses and reports first-call time, warm nanoseconds per call, backend selection, guard failures, bytecode and typed IR.
+
+```bash
+uv run epona lab app.py:squares --args '[100000]' --experimental scalar-evolution
+```
+
+Use `--json` for paired samples and inspection, or `--args-factory` for arguments such as bytes and prepared sequences. VM instruction listings count the verified static program. To get dynamic counts in a separate worker, build an instrumented core with `benchmarks/competitive/vm_efficiency/count_instructions.py --build DIR` and pass `--vm-counter-root DIR/src`. `--zig-jit --disassemble` can display generated native code when `objdump` or `llvm-objdump` is available. The lab compares first and last result digests and measures whole function calls.
+
 Direct script and module execution are already implemented. Inline code (`-c`) and transparent installed console-entry-point execution are planned frontend improvements, not current capabilities.
 
 ## Architecture
