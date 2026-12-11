@@ -2415,6 +2415,8 @@ extern int za_graph_triangles(
     uint64_t *out_tri
 );
 
+extern int za_graph_dag_descendant_counts(uint32_t, const uint32_t *, const uint32_t *, uint32_t *);
+
 extern int za_graph_dijkstra_length(
     uint32_t n,
     const uint32_t *offsets,
@@ -2694,22 +2696,32 @@ static void csr_free(CsrGraph *g) {
 }
 
 /* Returns: 1 = ok, 0 = guard fallback (no exception), -1 = Python error */
+static int exact_graph_key(PyObject *key) {
+    return PyLong_CheckExact(key) || PyBool_Check(key) || PyUnicode_CheckExact(key) || PyBytes_CheckExact(key);
+}
+
 static int build_csr_from_adj(
     PyObject *adj,
     int need_weights,
     PyObject *weight_key,
+    int exact_keys,
     CsrGraph *out
 ) {
     memset(out, 0, sizeof(*out));
     if (!PyDict_CheckExact(adj)) return 0;
+    /* Allocate the GC-tracked owner before taking measurements or borrowing
+     * references from the mutable adjacency dictionaries. */
+    out->node_to_idx = PyDict_New();
+    if (!out->node_to_idx) return -1;
     Py_ssize_t n_ss = PyDict_Size(adj);
-    if (n_ss < 0) return -1;
-    if ((uint64_t)n_ss > 0x7FFFFFFFu) return 0;
+    if (n_ss < 0 || (uint64_t)n_ss > 0x7FFFFFFFu || (exact_keys && n_ss > 4096)) {
+        csr_free(out);
+        return n_ss < 0 ? -1 : 0;
+    }
     uint32_t n = (uint32_t)n_ss;
     out->n = n;
     out->all_int_weights = 1;
 
-    out->node_to_idx = PyDict_New();
     out->idx_to_node = (PyObject **)malloc((size_t)(n > 0 ? n : 1) * sizeof(PyObject *));
     out->offsets = (uint32_t *)malloc((size_t)(n + 1) * sizeof(uint32_t));
     if (!out->node_to_idx || !out->idx_to_node || !out->offsets) {
@@ -2723,7 +2735,7 @@ static int build_csr_from_adj(
     uint32_t idx = 0;
     uint64_t total_edges = 0;
     while (PyDict_Next(adj, &pos, &key, &val)) {
-        if (!PyDict_CheckExact(val)) {
+        if (!PyDict_CheckExact(val) || (exact_keys && !exact_graph_key(key))) {
             csr_free(out);
             return 0;
         }
@@ -2747,7 +2759,7 @@ static int build_csr_from_adj(
         total_edges += (uint64_t)deg;
         idx++;
     }
-    if (total_edges > 0x7FFFFFFFu) {
+    if (total_edges > 0x7FFFFFFFu || (exact_keys && total_edges > 1024 * 1024)) {
         csr_free(out);
         return 0;
     }
@@ -2775,6 +2787,10 @@ static int build_csr_from_adj(
         Py_ssize_t npos = 0;
         PyObject *nbr = NULL, *ed = NULL;
         while (PyDict_Next(val, &npos, &nbr, &ed)) {
+            if (exact_keys && !exact_graph_key(nbr)) {
+                csr_free(out);
+                return 0;
+            }
             PyObject *nbr_idx_obj = PyDict_GetItemWithError(out->node_to_idx, nbr);
             if (!nbr_idx_obj) {
                 if (PyErr_Occurred()) {
@@ -2837,6 +2853,29 @@ static int build_csr_from_adj(
     return 1;
 }
 
+static PyObject *py_dag_descendant_counts(PyObject *m, PyObject *adj) {
+    CsrGraph graph;
+    int status = build_csr_from_adj(adj, 0, NULL, 1, &graph);
+    if (status <= 0) return status == 0 ? za_return_fallback(m) : NULL;
+    uint32_t *counts = PyMem_Malloc(((size_t)graph.n + 1) * sizeof(*counts));
+    PyObject *result = NULL;
+    if (!counts) {
+        PyErr_NoMemory();
+    } else if (za_graph_dag_descendant_counts(graph.n, graph.offsets, graph.neighbors, counts) != 0) {
+        result = za_return_fallback(m);
+    } else {
+        result = PyDict_New();
+        for (uint32_t i = 0; result && i < graph.n; i++) {
+            PyObject *count = PyLong_FromUnsignedLong(counts[i]);
+            if (!count || PyDict_SetItem(result, graph.idx_to_node[i], count) < 0) Py_CLEAR(result);
+            Py_XDECREF(count);
+        }
+    }
+    PyMem_Free(counts);
+    csr_free(&graph);
+    return result;
+}
+
 static PyObject *py_try_nx_betweenness_unweighted(PyObject *m, PyObject *args) {
     PyObject *adj = NULL;
     PyObject *sources_obj = Py_None;
@@ -2846,7 +2885,7 @@ static PyObject *py_try_nx_betweenness_unweighted(PyObject *m, PyObject *args) {
     }
     ModuleState *st = PyModule_GetState(m);
     CsrGraph g;
-    int rc = build_csr_from_adj(adj, 0, NULL, &g);
+    int rc = build_csr_from_adj(adj, 0, NULL, 0, &g);
     if (rc < 0) return NULL;
     if (rc == 0) {
         Py_INCREF(st->guard_fallback);
@@ -2947,7 +2986,7 @@ static PyObject *py_try_nx_triangles(PyObject *m, PyObject *args) {
     ModuleState *st = PyModule_GetState(m);
 
     CsrGraph g;
-    int rc = build_csr_from_adj(adj, 0, NULL, &g);
+    int rc = build_csr_from_adj(adj, 0, NULL, 0, &g);
     if (rc < 0) return NULL;
     if (rc == 0) {
         Py_INCREF(st->guard_fallback);
@@ -3075,7 +3114,7 @@ static PyObject *py_try_nx_dijkstra_length(PyObject *m, PyObject *args) {
     }
 
     CsrGraph g;
-    int rc = build_csr_from_adj(adj, 1, weight_key, &g);
+    int rc = build_csr_from_adj(adj, 1, weight_key, 0, &g);
     if (rc < 0) return NULL;
     if (rc == 0) {
         Py_INCREF(st->guard_fallback);
@@ -3186,6 +3225,7 @@ static PyMethodDef module_methods[] = {
     {"make_html_escaper", py_make_html_escaper, METH_VARARGS, "Create zero-Python-frame C HtmlEscaper callable."},
     {"try_nx_betweenness_unweighted", py_try_nx_betweenness_unweighted, METH_VARARGS, "Guarded Zig Brandes unweighted betweenness centrality over CSR."},
     {"try_nx_triangles", py_try_nx_triangles, METH_VARARGS, "Guarded Zig oriented-DAG triangle counting over CSR."},
+    {"_dag_descendant_counts", py_dag_descendant_counts, METH_O, NULL},
     {"try_nx_dijkstra_length", py_try_nx_dijkstra_length, METH_VARARGS, "Guarded Zig binary-heap weighted Dijkstra shortest path lengths."},
     {"try_poly_range_sum", py_try_poly_range_sum, METH_VARARGS, "Exact Faulhaber degree<=3 polynomial range sum in i256."},
     {"try_linear_recurrence2", py_try_linear_recurrence2, METH_VARARGS, "Exact O(log n) 2-state linear recurrence fast doubling."},

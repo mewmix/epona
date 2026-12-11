@@ -8,6 +8,55 @@
 //!    `nx.single_source_dijkstra_path_length`).
 
 const std = @import("std");
+const set_algebra = @import("set_algebra.zig");
+
+/// Count descendants of every vertex of a directed acyclic CSR graph.
+/// Cycles, including self-loops, return 1 and leave dispatch to the caller.
+pub export fn za_graph_dag_descendant_counts(n: u32, offsets: [*]const u32, neighbors: [*]const u32, out: [*]u32) c_int {
+    if (n == 0) return 0;
+    if (n > 4096) return 1;
+    const allocator = std.heap.c_allocator;
+    const indegree = allocator.alloc(u32, n) catch return -1;
+    defer allocator.free(indegree);
+    @memset(indegree, 0);
+    for (neighbors[0..offsets[n]]) |node| indegree[node] += 1;
+    const order = allocator.alloc(u32, n) catch return -1;
+    defer allocator.free(order);
+    var end: usize = 0;
+    for (indegree, 0..) |degree, node| {
+        if (degree == 0) {
+            order[end] = @intCast(node);
+            end += 1;
+        }
+    }
+    var head: usize = 0;
+    while (head < end) : (head += 1) {
+        const node = order[head];
+        for (neighbors[offsets[node]..offsets[node + 1]]) |child| {
+            indegree[child] -= 1;
+            if (indegree[child] == 0) {
+                order[end] = child;
+                end += 1;
+            }
+        }
+    }
+    if (end != n) return 1;
+    const words = (@as(usize, n) + 63) / 64;
+    const reachable = allocator.alloc(u64, words * n) catch return -1;
+    defer allocator.free(reachable);
+    @memset(reachable, 0);
+    while (end > 0) {
+        end -= 1;
+        const node = order[end];
+        const row = reachable[@as(usize, node) * words ..][0..words];
+        for (neighbors[offsets[node]..offsets[node + 1]]) |child| {
+            set_algebra.unionInto(row, reachable[@as(usize, child) * words ..][0..words]);
+            row[child / 64] |= @as(u64, 1) << @as(u6, @truncate(child));
+        }
+        out[node] = @intCast(set_algebra.cardinality(row));
+    }
+    return 0;
+}
 
 /// Brandes unweighted betweenness centrality over CSR adjacency.
 /// Returns 0 on success, -1 on allocation failure.

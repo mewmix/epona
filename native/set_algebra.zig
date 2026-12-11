@@ -64,6 +64,14 @@ pub fn materializeIntersection(dst: []u64, a: []const u64, b: []const u64) void 
     for (dst, a, b) |*word, x, y| word.* = x & y;
 }
 
+pub fn unionInto(dst: []u64, source: []const u64) void {
+    for (dst, source) |*word, bits| word.* |= bits;
+}
+
+pub fn cardinality(row: []const u64) usize {
+    return intersection(row, row, true);
+}
+
 fn gallop(row: []const u32, start: usize, target: u32) usize {
     if (row[start] >= target) return start;
     var stride: usize = 1;

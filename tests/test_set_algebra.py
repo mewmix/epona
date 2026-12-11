@@ -144,6 +144,24 @@ def test_incidence_gram_preserves_order_diagonal_and_duplicates(mode):
     assert core._set_batch(snapshot, batch, 0, True, mode) == [len(rows[i] & rows[j]) for i, j in pairs]
 
 
+def test_dag_bitset_unions_with_exact_cycle_fallback():
+    nx = pytest.importorskip("networkx")
+    rng = random.Random(1729)
+    graph = nx.DiGraph()
+    graph.add_nodes_from(range(137))
+    graph.add_edges_from((a, b) for a, b in itertools.combinations(range(136), 2) if rng.random() < 0.035)
+    expected = {node: len(nx.descendants(graph, node)) for node in graph}
+    assert core._dag_descendant_counts(graph._succ) == expected
+    assert core._dag_descendant_counts({}) == {}
+    graph.add_edge(136, 136)
+    assert core._dag_descendant_counts(graph._succ) is core.GUARD_FALLBACK
+    graph.remove_edge(136, 136)
+    a, b = next(iter(graph.edges))
+    graph.add_edge(b, a)
+    assert core._dag_descendant_counts(graph._succ) is core.GUARD_FALLBACK
+    assert core._dag_descendant_counts({0: {1: {}}}) is core.GUARD_FALLBACK
+
+
 def overlap(sets, pairs):
     return [len(sets[i] & sets[j]) for i, j in pairs]
 
