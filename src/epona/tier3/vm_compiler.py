@@ -507,7 +507,7 @@ def _allocate_shared_temporaries(rmap, definitions, uses, aliases, nslots, copie
     return high_water
 
 
-def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True) -> Any | None:
+def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True, inspection: dict | None = None) -> Any | None:
     """Lower a Tier 3 `IRFunction` into an `_epona_core` VM `PyCapsule`, or None if unsupported."""
     if not CORE_AVAILABLE or not hasattr(core, "make_vm_kernel"):
         return None
@@ -784,7 +784,7 @@ def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True) -> Any | 
     code_blob = b"".join(_INST_FMT.pack(op, dst, a, b, imm) for op, dst, a, b, imm in insts)
     consts_blob = b"".join(_U64_FMT.pack(c) for c in consts)
 
-    return core.make_vm_kernel(
+    capsule = core.make_vm_kernel(
         code_blob,
         consts_blob,
         bytes(param_kinds),
@@ -800,3 +800,11 @@ def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True) -> Any | 
         bool(ir.can_release_gil),
         shared_slots,
     )
+    if capsule is not None and inspection is not None:
+        names = {value: name[3:] for name, value in globals().items() if name.startswith("OP_")}
+        counts = {}
+        for op, *_ in insts:
+            name = names.get(op, str(op))
+            counts[name] = counts.get(name, 0) + 1
+        inspection.update(static_instructions=len(insts), static_opcodes=counts)
+    return capsule

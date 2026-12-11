@@ -168,6 +168,7 @@ class Telemetry:
                         "cache_hit": r.cache_hit,
                         "optimizations": list(r.optimizations),
                         "reason": r.reason,
+                        **({"native_artifact": r.so_path} if r.so_path else {}),
                     }
                     for r in self.tier3_compilations
                 ],

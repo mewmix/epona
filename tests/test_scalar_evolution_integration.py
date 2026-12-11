@@ -37,3 +37,21 @@ def test_scalar_evolution_is_opt_in_and_replays_overflow():
             opts = {opt for record in rt.stats()["tier3"]["functions"] for opt in record["optimizations"]}
             assert ("strength:newton" in opts) is enable
             assert ("strength:affine_sum" in opts) is enable
+
+
+def test_analysis_explains_complete_kernel_and_residual_vm():
+    def squares(n):
+        total = 0
+        for i in range(n):
+            total += i * i
+        return total
+
+    rt = epona.AcceleratorRuntime(epona.AccelConfig(enable_scalar_evolution=True, enable_zig_jit=False))
+    complete = rt.analyze(squares, 32)
+    assert complete["dispatch_mode"] == "precompiled:core.direct.poly_range_sum"
+    assert "constant work" in complete["reason"]
+    assert "strength:newton" not in complete["optimizations"]
+    partial = rt.tier3.analyze_callable(cubic, (42, -30, -2), inspect_vm=True)
+    assert partial["dispatch_mode"] == "ir-vm"
+    assert "Residual scalar evolution" in partial["reason"]
+    assert partial["vm"]["static_instructions"] == sum(partial["vm"]["static_opcodes"].values())

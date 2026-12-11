@@ -430,3 +430,7 @@ Seven fresh paired CPython 3.12.14 blocks counted byte 65 in a 65,536-byte input
 ## Experimental JSON telemetry
 
 The native decimal bridge reports successful documents on encode and successful float conversions on decode. It records attempts, fallbacks and successfully processed bytes. Detailed guard reasons are opt-in. Five paired level-1 runs against experimental main retained parity on the existing JSON fixtures. Warm medians of the paired speedups were 1.03× for Canada encode, 1.00× for Canada decode, 1.14× for the small API fixture and 1.01× for Unicode encode. Complete-process ratios ranged from 0.99× to 1.01×. These timings do not qualify a new general dispatch threshold. [Paired timings](../competitive/results/optimization-precedence-json-telemetry.json) · [Counter definitions](../../docs/research/NUMERIC_INTEGRATION.md#runtime-counters-and-dispatch)
+
+## Backend selection diagnostics
+
+Complete mathematical and structural matches decide algorithmic precedence before local lowering. The cold JIT heuristic accounts for estimated allocation sites, output boxing and dependency guards alongside existing operation, unboxing and specialization costs. These estimates explain the admission decision and are not measurements of individual machine instructions. The verified VM uses the existing compiler-free path. Focused kernel, VM, JIT, cached manifest and prepared sequence tests passed. The combined regression suite supplies the application performance gate. [Pipeline](../../docs/ARCHITECTURE.md#tier-3-compilation-pipeline-srceponatier3)
