@@ -8,10 +8,10 @@ For CPU attribution, the runner profiles the stock operation and then invokes th
 
 | Local case | Highest admission blockers by exclusive CPU share | Compile attempts | Native hits |
 | --- | --- | ---: | ---: |
-| Pygments | Structural 49.4%, C or builtin 49.3% | 0 | 0 |
-| Packaging | Argument types 39.5%, structural 23.5%, call shape 10.2% | 1 | 0 |
-| Babel | Argument types 47.5%, call shape 19.9%, structural 5.8% | 3 | 0 |
-| OpenPyXL | Argument types 43.9%, structural 25.1%, call shape 17.7% | 5 | 0 |
+| Pygments | Structural 48.0%, C or builtin 50.8% | 0 | 0 |
+| Packaging | Argument types 38.4%, structural 23.2%, call shape 10.8% | 1 | 0 |
+| Babel | Argument types 47.9%, call shape 19.4%, structural 5.3% | 3 | 0 |
+| OpenPyXL | Argument types 42.9%, structural 25.4%, call shape 17.8% | 5 | 0 |
 
 `RegexLexer.get_tokens_unprocessed` and `HtmlFormatter._format_lines` stop at generator admission. `Tokenizer.check` and `Tokenizer.expect` are excluded by signature and the parser's `Tokenizer` receiver fails argument observation. Babel's locale dictionary and datetime-format receivers are outside the typed input domain. OpenPyXL's worksheet and cell receivers fail the same gate, with additional generator and keyword/default call boundaries. None of these local profiles supports lowering hotness thresholds.
 

@@ -522,10 +522,12 @@ def lift_code_to_ir(
             for key, ty in sorted(merge_slot_specs.items())
         }
 
-        def ensure_local_slot(idx: int, ty: TypeKind, *, is_fresh_list: bool = False) -> IRSlot:
+        def ensure_local_slot(idx: int, ty: TypeKind, *, is_fresh_list: bool = False, is_char: bool = False) -> IRSlot:
             nonlocal need_retry
             if idx in ir.slots:
                 existing = ir.slots[idx]
+                if existing.is_char != is_char:
+                    raise LiftError(f"unstable character representation for local '{existing.name}'")
                 if existing.ty == ty:
                     return existing
                 if existing.ty == TypeKind.UNKNOWN and ty != TypeKind.UNKNOWN:
@@ -542,7 +544,7 @@ def lift_code_to_ir(
                     f"unstable local variable type for '{existing.name}': {existing.ty.value} vs {ty.value}"
                 )
             lname = code.co_varnames[idx] if idx < len(code.co_varnames) else f"_v{idx}"
-            slot = IRSlot(slot_id=idx, name=lname, ty=ty, is_fresh_list=is_fresh_list)
+            slot = IRSlot(slot_id=idx, name=lname, ty=ty, is_fresh_list=is_fresh_list, is_char=is_char)
             ir.slots[idx] = slot
             return slot
 
@@ -559,11 +561,31 @@ def lift_code_to_ir(
                 return _Reg(r, TypeKind.F64)
             raise LiftError(f"cannot implicitly cast {val.ty.value} to {target_ty.value}")
 
+        def emit_sequence_length(blk: IRBlock, val: Any) -> int | None:
+            if isinstance(val, _Reg) and val.ty.is_sequence:
+                r = ir.new_reg(TypeKind.I64)
+                blk.insts.append(IRInst("seq_len", dst=r, ty=TypeKind.I64, args=(val.reg,), attrs={"src_ty": val.ty}))
+                return r
+            if isinstance(val, _FreshListRef):
+                r = ir.new_reg(TypeKind.I64)
+                blk.insts.append(IRInst("fresh_list_len", dst=r, ty=TypeKind.I64, args=(val.slot_id,)))
+                return r
+            return None
+
         def emit_truthy(blk: IRBlock, val: Any) -> int:
+            length = emit_sequence_length(blk, val)
+            if length is not None:
+                val = _Reg(length, TypeKind.I64)
             if not isinstance(val, _Reg):
                 raise LiftError(f"cannot evaluate truthiness of {val!r}")
             if val.ty == TypeKind.BOOL:
                 return val.reg
+            if val.is_char:
+                # ASCII characters retain Python's one-character string truth,
+                # including the character whose unboxed byte value is zero.
+                r = ir.new_reg(TypeKind.BOOL)
+                blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(True,)))
+                return r
             if val.ty == TypeKind.I64:
                 r = ir.new_reg(TypeKind.BOOL)
                 blk.insts.append(IRInst("i64_to_bool", dst=r, ty=TypeKind.BOOL, args=(val.reg,)))
@@ -834,8 +856,7 @@ def lift_code_to_ir(
                         continue
                     if not isinstance(val, _Reg):
                         raise LiftError(f"cannot store non-value {val!r} into local")
-                    slot = ensure_local_slot(sid, val.ty)
-                    slot.is_char = val.is_char
+                    slot = ensure_local_slot(sid, val.ty, is_char=val.is_char)
                     v2 = emit_cast_if_needed(blk, val, slot.ty)
                     blk.insts.append(IRInst("store_slot", args=(sid, v2.reg)))
                     continue
@@ -1355,16 +1376,10 @@ def lift_code_to_ir(
                                 raise LiftError("list() only supported on range(...) in Tier 3 IR")
                         elif bname == "len" and nargs == 1:
                             a0 = call_args[0]
-                            if isinstance(a0, _Reg) and a0.ty.is_sequence:
-                                r = ir.new_reg(TypeKind.I64)
-                                blk.insts.append(IRInst("seq_len", dst=r, ty=TypeKind.I64, args=(a0.reg,), attrs={"src_ty": a0.ty}))
-                                stack.append(_Reg(r, TypeKind.I64))
-                            elif isinstance(a0, _FreshListRef):
-                                r = ir.new_reg(TypeKind.I64)
-                                blk.insts.append(IRInst("fresh_list_len", dst=r, ty=TypeKind.I64, args=(a0.slot_id,)))
-                                stack.append(_Reg(r, TypeKind.I64))
-                            else:
+                            r = emit_sequence_length(blk, a0)
+                            if r is None:
                                 raise LiftError(f"len() unsupported arg {a0!r}")
+                            stack.append(_Reg(r, TypeKind.I64))
                         elif bname == "ord" and nargs == 1:
                             a0 = call_args[0]
                             if isinstance(a0, _Reg) and a0.is_char:
