@@ -94,6 +94,20 @@ Install `requirements-serialization.txt` in a separate environment and run `pyth
 
 The optional verifier uses `z3-solver==5.5.0.0`. Run `python benchmarks/competitive/verify_arithmetic.py` in a research environment. Epona's wheel and normal tests do not import Z3.
 
+## Prepared set algebra
+
+The reference probe retains the original 128-file standard-library corpus selector and requires a C compiler. The native comparisons use the Epona build. The optional SciPy comparator uses exact `int64` CSR entries. The application harness additionally uses NetworkX and accepts a single-record FASTA for its exact 8-mer workload. The qualification ledger records the pinned reference and checksum.
+
+```sh
+python benchmarks/competitive/bitset_reference.py --output bitset-reference.json
+PYTHONHASHSEED=1729 python benchmarks/competitive/bitset_algebra.py --sweep --gram --output bitset-algebra.json
+PYTHONHASHSEED=1729 python benchmarks/competitive/set_workloads.py --output bitset-workloads.json
+python benchmarks/competitive/set_memory.py --output bitset-memory.json
+epona lab benchmarks/competitive/bitset_algebra.py:overlap --args-factory stdlib_inputs --blocks 5 --json
+```
+
+`bitset_controls.py --baseline-src PATH --output bitset-controls.json` pairs startup and unsupported-frame controls against a built baseline source tree and captures the candidate's JIT compile and compiler-free reattachment timings. Run allocation profiling separately from timing. [Measured results and qualification](../empirical/OPTIMIZATION_LEDGER.md#adaptive-set-algebra-on-perfoptimization-precedence)
+
 ## Local Ethereum workloads
 
 Build two CPython 3.12 environments with `requirements-ethereum.txt`. Install the Epona wheel in the candidate environment and leave the stock environment Epona-free. Run `transparent_matrix.py` with the stock reference, the compiler-free Epona environment, and repeated `--workload ethereum-ape-calldata`, `ethereum-web3-codec`, `ethereum-eth-abi`, `ethereum-rlp`, `ethereum-checksum`, `ethereum-keccak`, or `ethereum-sign-recover` selections. The runner assigns a temporary Ape data directory. The fixtures use no RPC provider or external account.
