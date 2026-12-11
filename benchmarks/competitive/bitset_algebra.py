@@ -1,4 +1,4 @@
-"""Measure guarded native representation preparation on the reference corpus."""
+"""Measure guarded native set preparation and batched algebra on the reference corpus."""
 
 import argparse
 import itertools
@@ -55,19 +55,38 @@ def main():
         assert result is not None
         return result
 
-    tasks = {'python_int': lambda: python_ints(rows), 'native_ids': lambda: prepare(False),
-             'native_dense': lambda: prepare(True)}
-    sample_ms = measure(tasks, args.repeats)
-    universe, count, words, offsets, dense_data = core._set_rows_layout(prepare(True))
+    snapshot = prepare(True)
+    universe, count, words, offsets, dense_data = core._set_rows_layout(snapshot)
     _, _, _, _, id_data = core._set_rows_layout(prepare(False))
     width = words * 8
     dense_masks = [int.from_bytes(dense_data[i * width:(i + 1) * width], sys.byteorder)
                    for i in range(count)]
     masks = python_ints(rows)
     pairs = list(itertools.combinations(range(count), 2))
-    expected = [len(rows[a] & rows[b]) for a, b in pairs]
-    assert [(masks[a] & masks[b]).bit_count() for a, b in pairs] == expected
+    plan = core._set_pairs(pairs, count)
+
+    def stock():
+        return [len(rows[a] & rows[b]) for a, b in pairs]
+
+    def integers(prepared):
+        return [(prepared[a] & prepared[b]).bit_count() for a, b in pairs]
+
+    def native_complete():
+        return core._set_batch(prepare(True), core._set_pairs(pairs, count))
+
+    expected = stock()
+    assert integers(masks) == expected
     assert [(dense_masks[a] & dense_masks[b]).bit_count() for a, b in pairs] == expected
+    assert core._set_batch(snapshot, plan, 0, False) == expected
+    assert core._set_batch(snapshot, plan) == expected
+    assert native_complete() == expected
+    tasks = {'prep_python_int': lambda: python_ints(rows), 'prep_native_ids': lambda: prepare(False),
+             'prep_native_dense': lambda: prepare(True), 'prep_pair_plan': lambda: core._set_pairs(pairs, count),
+             'stock_sets': stock, 'warm_python_int': lambda: integers(masks),
+             'warm_native_scalar_source': lambda: core._set_batch(snapshot, plan, 0, False),
+             'warm_native_vector': lambda: core._set_batch(snapshot, plan),
+             'complete_python_int': lambda: integers(python_ints(rows)), 'complete_native_vector': native_complete}
+    sample_ms = measure(tasks, args.repeats)
     report = dict(machine=platform.machine(), python=sys.version, workload='stdlib source',
                   rows=count, universe=universe, members=sum(map(len, rows)), dense_words=words,
                   pairs=len(pairs), parity=True,

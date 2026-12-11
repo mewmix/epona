@@ -1,4 +1,5 @@
 import itertools
+import random
 import struct
 import sys
 
@@ -79,3 +80,40 @@ def test_snapshot_rejects_unsupported_inputs_without_dispatching_user_code():
     for values in (Rows([set()]), [Row()], [custom], [{1.0}], [{10**100}], [{"a"}, {b"a"}],
                    [{sys.hash_info.modulus * i for i in range(80)}]):
         assert hook._prepare_set_rows(values, True) is None
+
+
+@pytest.mark.parametrize("vector", [False, True])
+def test_dense_batched_algebra(vector):
+    rng = random.Random(2729)
+    rows = [set(), {0, 1, 2}, frozenset({False, True}), set(range(600))]
+    rows.extend(set(rng.sample(range(700), n)) for n in (1, 64, 65, 129, 400, 530))
+    pairs = [(-1, -1), [False, True], (-2, 3), (-2, 3)]
+    pairs.extend(itertools.product(range(len(rows)), repeat=2))
+    plan = core._set_pairs(pairs, len(rows))
+    snapshot = hook._prepare_set_rows(rows, True)
+    operations = (lambda a, b: len(a & b), lambda a, b: len(a | b), lambda a, b: len(a ^ b),
+                  lambda a, b: len(a - b), set.isdisjoint, set.issubset, set.issuperset)
+    for op, fn in enumerate(operations):
+        if op >= 4:
+            expected = [fn(set(rows[a]), rows[b]) for a, b in pairs]
+        else:
+            expected = [fn(rows[a], rows[b]) for a, b in pairs]
+        result = core._set_batch(snapshot, plan, op, vector)
+        assert result == expected
+        assert all(type(x) is (bool if op >= 4 else int) for x in result)
+
+
+def test_batched_pair_guards():
+    class Index(int):
+        pass
+
+    for pairs in ([(1, 0)], [(0, -2)], [(2**100, 0)], [(Index(0), 0)], [(0, 0, 0)], iter([(0, 0)])):
+        assert core._set_pairs(pairs, 1) is None
+    empty = hook._prepare_set_rows([], True)
+    assert core._set_batch(empty, core._set_pairs([], 0)) == []
+    snapshot = hook._prepare_set_rows([set()], True)
+    assert core._set_batch(snapshot, core._set_pairs([(0, 0)], 1)) == [0]
+    with pytest.raises(ValueError):
+        core._set_batch(snapshot, core._set_pairs([], 0))
+    with pytest.raises(ValueError):
+        core._set_batch(snapshot, core._set_pairs([], 1), 7)
