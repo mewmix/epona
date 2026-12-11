@@ -36,12 +36,20 @@ def reduction(values):
 
 
 FACTOR = 3
+LOOKUP = (5, 7)
 
 
 def guarded_loop(n):
     total = 0
     for i in range(n):
         total += (i ^ 7) * FACTOR
+    return total
+
+
+def unsupported_global_lookup(n):
+    total = 0
+    for i in range(n):
+        total += LOOKUP[i & 1]
     return total
 
 
@@ -71,9 +79,13 @@ def test_audit_separates_admission_stages(tmp_path):
             assert untyped_input([value]) is value
             assert bitwise(10) == 57
             assert reduction([1, 2, 3]) == 6
+            assert unsupported_global_lookup(4) == 24
         rejected = runtime.tier3.admission(untyped_input.__code__)
         assert rejected["stage"] == "unsupported_argument_types"
         assert "compile_triggered" not in rejected["events"]
+        global_lookup = runtime.tier3.admission(unsupported_global_lookup.__code__)
+        assert global_lookup["stage"] == "unsupported_global_binding"
+        assert "compile_triggered" in global_lookup["events"]
         vm = runtime.tier3.admission(bitwise.__code__)
         assert vm["stage"] == "native_execution" and any(r["tier"] == "tier3-vm" for r in vm["specialization"])
         direct = runtime.tier3.admission(reduction.__code__)

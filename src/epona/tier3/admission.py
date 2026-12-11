@@ -12,13 +12,15 @@ _EVENTS = (
 
 
 def _decision_stage(reason):
-    category, _, _ = reason.partition("]")
+    category, _, message = reason.partition("]")
     if category == "[observed_type":
-        if "argument types" in reason:
+        if "argument types" in message:
             return "unsupported_argument_types"
-        if "unsupported opcode" in reason or "unsupported bytecode" in reason:
+        if "unsupported opcode" in message or "unsupported bytecode" in message:
             return "unsupported_opcode"
-        if "type" in reason or "local" in reason or "stack merge" in reason:
+        if "unsupported global" in message or "shadowed" in message:
+            return "unsupported_global_binding"
+        if "type" in message or "local" in message or "stack merge" in message:
             return "unsupported_local_or_operand"
         return "unsupported_operation"
     return {
