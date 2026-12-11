@@ -410,3 +410,7 @@ Existing main CI reported missing Windows compiler-rt division helpers, a stale 
 ## Shared SIMD string classification
 
 The native byte-class search was tested as a guarded scan of the remaining code units in the pinned JSON decoder, with baseline SIMD and runtime AVX2 dispatch. The long-string fixture improved 2.25× over the identical-source control and 1.20× for the complete process. The 12-case JSON median was 1.00× with or without the mixed-layout decoder. Preserve the kernel and raw measurements in research and reject runtime integration on this evidence. The checked bridge passed differential and sanitizer tests, and the AArch64 classifier passed its Zig tests under emulation. The fully materialized comparison includes fastsimdjson 2.2.0. [Implementation and paired results](../../docs/research/SIMD_STRING_SCANNING.md)
+
+## Single-pass HTML escaping of short strings
+
+The shared HTML writer used the existing stack buffer for strings at most 64 UTF-8 bytes, avoiding sizing on strings that needed escaping. The paired warm speedups over current Epona were 1.06× for Jinja2 and 1.01× for Django, with both intervals spanning parity. No clear complete-process gain justified adopting the candidate. The separate Unicode fallback repair preserves lone surrogates through the ordinary HTML path. [Candidate and results](../../docs/research/SHORT_HTML_ESCAPE.md)

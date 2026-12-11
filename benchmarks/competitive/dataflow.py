@@ -166,7 +166,9 @@ def worker(case, size, variant, mode, calls, trace):
     if trace:
         tracemalloc.stop()
     assert first == last
-    telemetry = runtime.stats()["tier3"] if runtime else {}
+    stats = runtime.stats() if runtime else {}
+    telemetry = stats.get("tier3", {})
+    tier1 = stats.get("tier1", {})
     target = getattr(fn, "__code__", None)
     target_stats = epona.hook.code_stats(target) if runtime and target else {}
     assert not runtime or not telemetry["zig_compiled"]
@@ -177,6 +179,7 @@ def worker(case, size, variant, mode, calls, trace):
         "peak_rss_kib": peak_rss, "python_traced_peak_bytes": allocation_peak,
         "children_cpu_ns": round(children_cpu * 1e9), "children_peak_rss_kib": end_children.ru_maxrss,
         "cinderx_target_compiled": jit.is_jit_compiled(fn) if mode == "cinderx" else None,
+        "tier1_hits": tier1.get("hits", 0), "tier1_fallbacks": tier1.get("fallbacks", 0),
         "native_hits": telemetry.get("native_hits", 0), "eval_calls": telemetry.get("eval_calls", 0),
         "compile_triggers": telemetry.get("compile_triggers", 0), "rejected": telemetry.get("rejected", 0),
         "compile_ms": telemetry.get("total_compile_ms", 0),
