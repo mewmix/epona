@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "set_rows.h"
 
 /* =========================================================================
  * Shared ABI structs matching native/schema_engine.zig
@@ -2082,6 +2083,25 @@ static const char *validate_vm_program(
 
 extern PyObject *za_vm_prepared_map(const ZaVmProgram *, PyObject *, int);
 
+static PyObject *py_set_rows_layout(PyObject *m, PyObject *capsule) {
+    (void)m;
+    const EponaSetRows *rows = PyCapsule_GetPointer(capsule, EPONA_SET_ROWS_CAPSULE);
+    if (!rows) return NULL;
+    const void *data = rows->dense ? (const void *)rows->dense : (const void *)rows->ids;
+    size_t size = rows->dense ? rows->rows * rows->words * sizeof(*rows->dense)
+                              : rows->members * sizeof(*rows->ids);
+    PyObject *offsets = PyBytes_FromStringAndSize((const char *)rows->offsets,
+        (Py_ssize_t)((rows->rows + 1) * sizeof(*rows->offsets)));
+    if (!offsets) return NULL;
+    PyObject *bits = PyBytes_FromStringAndSize(data, (Py_ssize_t)size);
+    if (!bits) {
+        Py_DECREF(offsets);
+        return NULL;
+    }
+    return Py_BuildValue("(nnnNN)", (Py_ssize_t)rows->universe, (Py_ssize_t)rows->rows,
+                         (Py_ssize_t)rows->words, offsets, bits);
+}
+
 static PyObject *py_vm_prepared_map(PyObject *m, PyObject *args) {
     PyObject *capsule, *sequence;
     int reuse;
@@ -3154,6 +3174,7 @@ static PyMethodDef module_methods[] = {
     {"json_decimal_diagnostics", py_json_decimal_diagnostics, METH_O, NULL},
     {"json_decimal_encode_skip", py_json_decimal_encode_skip, METH_O, NULL},
     {"vm_prepared_map", py_vm_prepared_map, METH_VARARGS, NULL},
+    {"_set_rows_layout", py_set_rows_layout, METH_O, NULL},
     {"prepared_counts", py_prepared_counts, METH_NOARGS, NULL},
     {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
     {"make_html_escape_capsule", py_make_html_escape_capsule, METH_VARARGS, "Create direct C-ABI SIMD HTML escape kernel capsule."},

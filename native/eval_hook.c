@@ -1,5 +1,6 @@
 #define EPONA_DEFINE_OPCODE_TABLES
 #include "py_frame_adapter.h"
+#include "set_snapshot.h"
 
 /* =========================================================================
  * Native compiled function ABI (shared with Zig Tier 3 codegen)
@@ -3144,6 +3145,7 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
 }
 
 static PyMethodDef hook_methods[] = {
+    {"_prepare_set_rows", py_prepare_set_rows, METH_VARARGS, NULL},
     {"install", (PyCFunction)py_install, METH_VARARGS | METH_KEYWORDS, "Install PEP 523 eval-frame hook."},
     {"uninstall", py_uninstall, METH_NOARGS, "Uninstall PEP 523 eval-frame hook."},
     {"set_enabled", py_set_enabled, METH_O, "Enable or pause eval-frame hook."},
