@@ -1,8 +1,43 @@
 const std = @import("std");
+const builtin = @import("builtin");
 
 // ============================================================================
 // SIMD Hex, ASCII, UTF-8, and Byte Processing Primitives
 // ============================================================================
+
+/// Find the first matching code unit, or return data.len. The needles are
+/// compile-time byte constants even when scanning wide Unicode code units.
+pub fn firstByteClass(
+    comptime Unit: type,
+    data: []const Unit,
+    comptime needles: []const u8,
+    comptime controls: bool,
+) usize {
+    const lanes = @min(32 / @sizeOf(Unit), std.simd.suggestVectorLength(Unit) orelse 1);
+    var i: usize = 0;
+    if (lanes > 1 and builtin.target.cpu.arch.endian() == .little) {
+        const Vec = @Vector(lanes, Unit);
+        const Pred = @Vector(lanes, bool);
+        const Mask = std.meta.Int(.unsigned, lanes);
+        const yes: Pred = @splat(true);
+        while (data.len - i >= lanes) : (i += lanes) {
+            const units: Vec = data[i..][0..lanes].*;
+            var matches: Pred = if (controls) units < @as(Vec, @splat(32)) else @splat(false);
+            inline for (needles) |needle| {
+                matches = @select(bool, units == @as(Vec, @splat(needle)), yes, matches);
+            }
+            const mask: Mask = @bitCast(matches);
+            if (mask != 0) return i + @ctz(mask);
+        }
+    }
+    while (i < data.len) : (i += 1) {
+        if (controls and data[i] < 32) return i;
+        inline for (needles) |needle| {
+            if (data[i] == needle) return i;
+        }
+    }
+    return data.len;
+}
 
 pub inline fn strip0x(text: []const u8) []const u8 {
     if (text.len >= 2 and text[0] == '0' and (text[1] == 'x' or text[1] == 'X')) {
@@ -269,4 +304,19 @@ test "core_simd primitives" {
     try std.testing.expectEqual(@as(?i64, -2), pyFloorDivI64(-3, 2));
     try std.testing.expectEqual(@as(?i64, 1), pyModI64(-3, 2));
     try std.testing.expectEqual(@as(?i64, -1), pyModI64(3, -2));
+}
+
+test "byte class crosses blocks and preserves wide code units" {
+    inline for (.{ u8, u16, u32 }) |Unit| {
+        var data: [97]Unit = @splat(if (Unit == u8) 0xa2 else 0x2622);
+        for (0..data.len) |i| {
+            data[i] = '\\';
+            try std.testing.expectEqual(i, firstByteClass(Unit, &data, "\"\\", true));
+            data[i] = 1;
+            try std.testing.expectEqual(i, firstByteClass(Unit, &data, "\"\\", true));
+            try std.testing.expectEqual(data.len, firstByteClass(Unit, &data, "\"\\", false));
+            data[i] = if (Unit == u8) 0xa2 else 0x2622;
+        }
+        try std.testing.expectEqual(data.len, firstByteClass(Unit, &data, "\"\\", true));
+    }
 }

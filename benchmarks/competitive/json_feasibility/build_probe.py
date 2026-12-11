@@ -224,6 +224,60 @@ def numeric_builds(original, output, deps, flags):
     return [(name, src, [str(obj), '-lstdc++'], defines) for name, (src, defines) in variants.items()]
 
 
+def string_scanning(source):
+    anchor = 'static PyObject *\nscanstring_unicode('
+    source = replace_once(source, anchor, '#include "string_scan.h"\n\n' + anchor)
+    source = replace_once(source, '            for (next = end; next < len; next++) {', '''            Py_ssize_t prefix_end = end + Py_MIN(len - end, 16);
+            for (next = end; next < prefix_end; next++) {''')
+    source = replace_once(source, '            c = d;', '''            if (next == prefix_end && next < len) {
+                next += epona_string_scan((const unsigned char *)buf + next * kind,
+                                          len - next, kind, strict);
+                d = next == len ? 0 : PyUnicode_READ(kind, buf, next);
+                if (d <= 0x1f && strict && next != len) {
+                    raise_errmsg("Invalid control character at", pystr, next);
+                    goto bail;
+                }
+            }
+            c = d;''')
+    methods = 'static PyMethodDef speedups_methods[] = {'
+    source = replace_once(source, methods, methods + '''
+#ifdef EPONA_SCAN_COUNT
+    {"_epona_scan_stats", epona_string_scan_stats, METH_NOARGS, NULL},
+#endif''')
+    slot = '    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},'
+    return replace_once(source, slot, '''#ifdef EPONA_SCAN_COUNT
+    {Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
+#else
+''' + slot + '''
+#endif''')
+
+
+def string_scan_builds(original, output, sanitize):
+    from platform import machine
+
+    probe = HERE.parents[2] / 'native' / 'json_scan_probe.zig'
+    zig_flags = ['-O', 'Debug', '-fno-stack-check'] if sanitize else ['-O', 'ReleaseFast']
+
+    def compile_kernel(name, cpu):
+        obj = output / f'{name}.o'
+        subprocess.run([sys.executable, '-m', 'ziglang', 'build-obj', str(probe),
+                        *zig_flags, f'-mcpu={cpu}', '-fPIC', f'-femit-bin={obj}'], check=True)
+        return str(obj)
+
+    scan = string_scanning(original)
+    shape = shape_decoding(original)
+    baseline = [compile_kernel('scan_baseline', 'baseline')]
+    optimized, dispatch = baseline, []
+    if machine() == 'x86_64':
+        optimized = [*baseline, compile_kernel('scan_avx2', 'baseline+avx2')]
+        dispatch = ['-DEPONA_SCAN_AVX2']
+    raw_cache = ['-DEPONA_JSON_RAW_CACHE']
+    return [('decode_control', original, [], []), ('shape_raw', shape, [], raw_cache),
+            ('scan_baseline', scan, baseline, []), ('scan_dispatched', scan, optimized, dispatch),
+            ('scan_counted', scan, optimized, [*dispatch, '-DEPONA_SCAN_COUNT']),
+            ('scan_shape', string_scanning(shape), optimized, [*dispatch, *raw_cache])]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cpython_source', type=Path)
@@ -232,6 +286,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--decoder', action='store_true', help='Build the repeated-layout decoder experiment')
     mode.add_argument('--numeric-deps', type=Path, help='Build numeric probes using pinned dependency checkouts')
+    mode.add_argument('--string-scan', action='store_true', help='Build the decoded-string SIMD scan experiment')
     args = parser.parse_args()
     if sys.version_info[:3] != (3, 12, 14):
         raise RuntimeError('The private API probe targets CPython 3.12.14')
@@ -244,6 +299,8 @@ def main():
     c_flags = ['-O1', '-g', '-fsanitize=address,undefined'] if args.sanitize else ['-O3']
     if args.numeric_deps:
         builds = numeric_builds(original, args.output, args.numeric_deps, c_flags)
+    elif args.string_scan:
+        builds = string_scan_builds(original, args.output, args.sanitize)
     elif args.decoder:
         candidate = shape_decoding(original)
         raw_cache = '-DEPONA_JSON_RAW_CACHE'

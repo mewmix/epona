@@ -10,7 +10,7 @@ import random
 from hypothesis import Phase, given, settings, strategies as st
 
 from contracts import outcome, stock_checks
-from lab import DECODERS, experiment
+from lab import DECODERS, STRING_SCANS, experiment
 
 
 def aliasing():
@@ -127,21 +127,40 @@ def qualify(variants):
     return observed
 
 
+def scan_boundaries():
+    results = []
+    for unit in ('a', 'é', '☢', 'Ŝ', '\U00010001', '🍉'):
+        for length in (0, 7, 8, 15, 16, 17, 23, 24, 31, 32, 33, 47, 48, 49, 63, 64, 65, 129):
+            for shift in (0, 1, 7, 15, 31):
+                prefix = '[' + ' ' * shift + '"' + unit * length
+                for suffix in ('"]', '\\n' + unit * 51 + '"]', '\\uD800"]', '\\q"]', '\x1f"]',
+                               '\x00\\q"]', '\\q\x00"]', '', '\\'):
+                    text = prefix + suffix
+                    for strict in (True, False):
+                        results.append(outcome(lambda: json.loads(text, strict=strict)))
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--string-scan', action='store_true')
     args = parser.parse_args()
-    variants = DECODERS
+    variants = ('decode_control', 'shape_raw', *STRING_SCANS) if args.string_scan else DECODERS
+    boundaries = scan_boundaries() if args.string_scan else []
     for variant in ('stock', *variants):
         with nullcontext() if variant == 'stock' else experiment(variant):
             contracts = contract_cases()
+            if args.string_scan and variant != 'stock':
+                assert scan_boundaries() == boundaries, variant
         if variant == 'stock':
             expected = contracts
         else:
             assert contracts == expected, variant
     observed = qualify(variants)
-    args.output.write_text(json.dumps(dict(generated=observed, targeted=expected), indent=2) + '\n')
-    print(f'{len(expected)} targeted contracts and {observed} generated comparisons passed')
+    args.output.write_text(json.dumps(dict(generated=observed, targeted=expected,
+                                           scan_boundaries=len(boundaries)), indent=2) + '\n')
+    print(f'{len(expected)} targeted contracts, {len(boundaries)} scan boundaries, and {observed} generated comparisons passed')
 
 
 if __name__ == '__main__':

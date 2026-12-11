@@ -406,3 +406,7 @@ The CPython 3.12 experimental `enable_prepared_sequences` flag automatically rec
 ## Release build repair
 
 Existing main CI reported missing Windows compiler-rt division helpers, a stale compiler-free bitwise smoke assertion, and cold installation above the startup gate. The Windows build now bundles the helpers, the smoke test exercises both supported VM bitwise execution and genuinely unsupported text fallback, and Tier 1 avoids loading annotation-only typing or Ape-only weak references during startup. The release gates retain their thresholds. [CI evidence and local verification](../../docs/research/RELEASE_BUILD_REPAIR.md)
+
+## Shared SIMD string classification
+
+The native byte-class search was tested as a guarded scan of the remaining code units in the pinned JSON decoder, with baseline SIMD and runtime AVX2 dispatch. The long-string fixture improved 2.25× over the identical-source control and 1.20× for the complete process. The 12-case JSON median was 1.00× with or without the mixed-layout decoder. Preserve the kernel and raw measurements in research and reject runtime integration on this evidence. The checked bridge passed differential and sanitizer tests, and the AArch64 classifier passed its Zig tests under emulation. The fully materialized comparison includes fastsimdjson 2.2.0. [Implementation and paired results](../../docs/research/SIMD_STRING_SCANNING.md)

@@ -14,12 +14,12 @@ import subprocess
 import sys
 import time
 
-from lab import DECODERS, NUMERIC, experiment
+from lab import DECODER_PROBES, NUMERIC, experiment
 from workloads import APPLICATIONS, CONTROLS, setup
 
 
-EQUIVALENT = ('orjson', 'msgspec', 'simdjson', 'yyjson')
-PROBES = ('control', 'candidate', *DECODERS, *NUMERIC)
+EQUIVALENT = ('orjson', 'msgspec', 'simdjson', 'fastsimdjson', 'yyjson')
+PROBES = ('control', 'candidate', *DECODER_PROBES, *NUMERIC)
 EPONA = ('frontier', 'integrated_numeric', *PROBES)
 TRANSPARENT = ('stock', *EPONA)
 
@@ -54,6 +54,10 @@ def make_function(case, engine, contract, module=None):
 
             def fn(text):
                 return parser.parse(text, recursive=True)
+        elif engine == 'fastsimdjson':
+            import fastsimdjson
+
+            fn = fastsimdjson.loads
         elif engine == 'yyjson':
             import yyjson_bridge
 
@@ -107,13 +111,16 @@ def worker(engine, case, contract, warm_calls):
             runtime = stack.enter_context(epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2,
                                                        enable_decimal_json=engine == 'integrated_numeric'))
         stats = None
+        scan_stats = None
         module = None
         if engine in PROBES:
             module = stack.enter_context(experiment(engine))
             stats = getattr(module, '_epona_shape_stats', None)
+            scan_stats = getattr(module, '_epona_scan_stats', None)
         fn, args, units, size = make_function(case, engine, contract, module)
         decimal_before = epona.core.decimal_counts() if engine == 'integrated_numeric' else None
         before = stats() if stats else ()
+        scan_before = scan_stats() if scan_stats else ()
         first, first_ns, first_cpu = timed(fn, args, 1)
         del first
         result, warm_ns, warm_cpu = timed(fn, args, warm_calls)
@@ -122,6 +129,9 @@ def worker(engine, case, contract, warm_calls):
         telemetry = runtime.stats()['tier3'] if runtime else {}
         counters = dict(zip(('shape_hits', 'shape_misses', 'shape_disabled', 'raw_hits'),
                             (after - start for start, after in zip(before, stats())))) if stats else {}
+        if scan_stats:
+            counters.update(zip(('scan_spans', 'scan_units_skipped', 'scan_avx2_spans'),
+                                (after - start for start, after in zip(scan_before, scan_stats()))))
         if decimal_before is not None:
             counters.update(zip(('decimal_reads', 'decimal_writes'),
                                 (end - start for start, end in zip(decimal_before, epona.core.decimal_counts()))))
@@ -161,7 +171,7 @@ def runs_per_worker(case):
 def run(args):
     os.sched_setaffinity(0, {args.cpu})
     modules = {}
-    for name in ('orjson', 'msgspec', 'pysimdjson', 'requests', 'Django', 'web3', 'pyperformance'):
+    for name in ('orjson', 'msgspec', 'pysimdjson', 'fastsimdjson', 'requests', 'Django', 'web3', 'pyperformance'):
         try:
             modules[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
@@ -173,9 +183,13 @@ def run(args):
         if args.contract != 'transparent' and case in (*APPLICATIONS, *CONTROLS):
             raise ValueError('Use the transparent contract for application and fallback cases')
         for engine in args.engine:
-            if case.startswith('dump-') and engine in ('simdjson', 'yyjson-parse'):
-                exclusions.append({'case': case, 'engine': engine, 'reason': 'no native encoding API for Python objects'})
-                continue
+            if case.startswith('dump-'):
+                if engine in ('simdjson', 'yyjson-parse'):
+                    exclusions.append({'case': case, 'engine': engine, 'reason': 'no native encoding API for Python objects'})
+                    continue
+                if engine == 'fastsimdjson':
+                    exclusions.append({'case': case, 'engine': engine, 'reason': 'only decoding is compared for this engine'})
+                    continue
             jobs.append((case, engine))
     for block in range(args.samples):
         rng.shuffle(jobs)
