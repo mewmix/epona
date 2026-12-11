@@ -2373,6 +2373,12 @@ static inline PyObject *html_escape_fast_core(
         Py_ssize_t slen = 0;
         const char *utf8 = PyUnicode_AsUTF8AndSize(arg, &slen);
         if (!utf8) {
+            // HTML escaping accepts lone surrogates in ordinary Unicode strings.
+            if (PyErr_ExceptionMatches(PyExc_UnicodeEncodeError)) {
+                PyErr_Clear();
+                *is_hit = 0;
+                return NULL;
+            }
             *is_hit = 1;
             return NULL;
         }
