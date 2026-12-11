@@ -268,6 +268,53 @@ static uint64_t g_total_pic_promotions = 0;
 static uint64_t g_total_sig_rejections = 0;
 static uint64_t g_total_fast_kernel_matches = 0;
 
+/* Optional code-extra storage. It neither retains code objects nor changes the
+ * size or lifetime of CodeMeta. Report marks only within the active install. */
+enum {
+    ADMISSION_SCREENED = 1u << 0,
+    ADMISSION_EXCLUDED = 1u << 1,
+    ADMISSION_STATIC = 1u << 2,
+    ADMISSION_COMPILER_FREE = 1u << 3,
+    ADMISSION_HOOKED = 1u << 4,
+    ADMISSION_CALL_SHAPE = 1u << 5,
+    ADMISSION_ARGUMENT_TYPES = 1u << 6,
+    ADMISSION_COMPILE = 1u << 7,
+    ADMISSION_DEPENDENCY = 1u << 8,
+    ADMISSION_VECTORCALL = 1u << 9,
+};
+
+typedef struct { uint64_t generation; unsigned int flags; } AdmissionTrace;
+
+static Py_ssize_t g_admission_extra = -1;
+static int g_admission_diagnostics = 0;
+
+static EPONA_COLD void mark_admission_slow(PyCodeObject *code, unsigned int flag) {
+    AdmissionTrace *trace = NULL;
+    if (PyErr_Occurred()) return;
+    if (epona_code_get_extra((PyObject *)code, g_admission_extra, (void **)&trace) < 0) {
+        PyErr_Clear();
+        return;
+    }
+    if (!trace) {
+        trace = calloc(1, sizeof(*trace));
+        if (!trace) return;
+        if (epona_code_set_extra((PyObject *)code, g_admission_extra, trace) < 0) {
+            free(trace);
+            PyErr_Clear();
+            return;
+        }
+    }
+    if (trace->generation != g_runtime_generation) {
+        trace->generation = g_runtime_generation;
+        trace->flags = 0;
+    }
+    trace->flags |= flag;
+}
+
+static inline void mark_admission(PyCodeObject *code, unsigned int flag) {
+    if (EPONA_UNLIKELY(g_admission_diagnostics)) mark_admission_slow(code, flag);
+}
+
 static inline void dict_epoch_incref(DictEpoch *de) {
     if (de) de->refcount++;
 }
@@ -984,6 +1031,7 @@ static EPONA_COLD PyObject *za_trigger_compile(
 ) {
     uint8_t prev_state = meta->state;
     meta->state = STATE_COMPILING;
+    mark_admission(code, ADMISSION_COMPILE);
     g_total_compile_triggers++;
     g_active_callbacks++;
     tls_in_hook_callback = 1;
@@ -1040,9 +1088,11 @@ static EPONA_COLD PyObject *za_eval_cold(
     PyCodeObject *code,
     CodeMeta *meta
 ) {
+    if (meta == NULL || meta->generation != g_runtime_generation) mark_admission(code, ADMISSION_SCREENED);
     if (meta == NULL) {
         int has_loop = 0;
         if (!g_profile_only && !epona_code_static_screen(code, g_supported_opcode, &has_loop)) {
+            mark_admission(code, ADMISSION_STATIC);
             if (epona_code_set_extra((PyObject *)code, g_extra_idx, &g_ineligible_sentinel) < 0) {
                 PyErr_Clear();
             }
@@ -1139,6 +1189,7 @@ static EPONA_COLD PyObject *za_eval_cold(
                     }
                 }
                 if (!args_can_be_observed(locals, nargs)) {
+                    mark_admission(code, ADMISSION_ARGUMENT_TYPES);
                     reject_sig_internal(meta, locals, nargs);
                     return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
                 }
@@ -1250,7 +1301,10 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss(
         if (best_status == ZA_STATUS_TYPE_MISMATCH) g_total_type_mismatches++;
         else if (best_status == ZA_STATUS_REPR_MISMATCH) g_total_repr_mismatches++;
         else if (best_status == ZA_STATUS_VALUE_DEOPT) g_total_value_deopts++;
-        else if (best_status == ZA_STATUS_DEP_INVALID) g_total_dep_invalidations++;
+        else if (best_status == ZA_STATUS_DEP_INVALID) {
+            mark_admission(code, ADMISSION_DEPENDENCY);
+            g_total_dep_invalidations++;
+        }
         else if (best_status == ZA_STATUS_FRAME_INELIGIBLE) g_total_frame_ineligible++;
 
         /* Trigger specialization for novel type OR representation mismatch unless already rejected! */
@@ -1278,6 +1332,7 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss(
         return &g_fallback_marker;
     }
     if (!guards_valid(spec, frame)) {
+        mark_admission(code, ADMISSION_DEPENDENCY);
         g_total_dep_invalidations++;
         if (g_compile_callback != NULL && !g_profile_only && spec->guard_fails <= 16) {
             for (int i = 0; i < spec->pic_count; i++) {
@@ -1406,6 +1461,7 @@ static PyObject *za_eval_frame(PyThreadState *tstate, _PyInterpreterFrame *frame
     }
 
     if (EPONA_UNLIKELY(meta == &g_ineligible_sentinel)) {
+        mark_admission(code, ADMISSION_SCREENED | ADMISSION_STATIC);
         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
     }
     if (EPONA_UNLIKELY(meta == NULL || meta->generation != g_runtime_generation)) {
@@ -1577,10 +1633,16 @@ static int epona_code_may_self_recurse(PyCodeObject *code) {
 }
 
 static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *code) {
-    if (func == NULL || code == NULL || func->vectorcall != g_default_func_vectorcall) {
+    if (func == NULL || code == NULL) {
         return 0;
     }
+    if (func->vectorcall != g_default_func_vectorcall) {
+        if (func->vectorcall != za_func_vectorcall) mark_admission(code, ADMISSION_VECTORCALL);
+        return 0;
+    }
+    mark_admission(code, ADMISSION_SCREENED);
     if (is_excluded_module(func->func_module)) {
+        mark_admission(code, ADMISSION_EXCLUDED);
         return 0;
     }
     CodeMeta *meta = NULL;
@@ -1591,6 +1653,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         }
     }
     if (meta == &g_ineligible_sentinel) {
+        mark_admission(code, ADMISSION_STATIC);
         return 0;
     }
     if (meta != NULL && meta->generation == g_runtime_generation && meta->state == STATE_BLACKLISTED) {
@@ -1599,6 +1662,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
     int has_loop = 0;
     if (meta == NULL) {
         if (!epona_code_static_screen(code, g_supported_opcode, &has_loop)) {
+            mark_admission(code, ADMISSION_STATIC);
             if (epona_code_set_extra((PyObject *)code, g_extra_idx, &g_ineligible_sentinel) < 0) {
                 PyErr_Clear();
             }
@@ -1610,9 +1674,11 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         has_loop = epona_code_likely_has_loop(code);
     }
     if (g_compiler_free && !has_loop && !epona_code_has_sum_name(code) && !epona_code_may_self_recurse(code)) {
+        mark_admission(code, ADMISSION_COMPILER_FREE);
         return 0;
     }
     hook_function(func);
+    mark_admission(code, ADMISSION_HOOKED);
     return 1;
 }
 
@@ -1635,15 +1701,20 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
         if (new_value != NULL && PyCode_Check(new_value)) {
             PyCodeObject *new_code = (PyCodeObject *)new_value;
             int has_loop = 0;
-            if (!is_excluded_module(func->func_module) &&
-                epona_code_static_screen(new_code, g_supported_opcode, &has_loop) &&
-                (!g_compiler_free || has_loop || epona_code_has_sum_name(new_code) || epona_code_may_self_recurse(new_code))) {
+            unsigned int decision = ADMISSION_HOOKED;
+            if (is_excluded_module(func->func_module)) decision = ADMISSION_EXCLUDED;
+            else if (!epona_code_static_screen(new_code, g_supported_opcode, &has_loop)) decision = ADMISSION_STATIC;
+            else if (g_compiler_free && !has_loop && !epona_code_has_sum_name(new_code) &&
+                     !epona_code_may_self_recurse(new_code)) decision = ADMISSION_COMPILER_FREE;
+            if (decision == ADMISSION_HOOKED) {
                 if (func->vectorcall == g_default_func_vectorcall) {
                     hook_function(func);
                 }
+                if (func->vectorcall != za_func_vectorcall) decision = ADMISSION_VECTORCALL;
             } else {
                 unhook_function(func);
             }
+            mark_admission(new_code, ADMISSION_SCREENED | decision);
         } else {
             unhook_function(func);
         }
@@ -1705,6 +1776,7 @@ static EPONA_COLD PyObject *za_trigger_compile_vc(
 ) {
     uint8_t prev_state = meta->state;
     meta->state = STATE_COMPILING;
+    mark_admission(code, ADMISSION_COMPILE);
     meta->flags |= META_FLAG_VC_HOOKED;
     g_total_compile_triggers++;
     g_active_callbacks++;
@@ -1767,6 +1839,7 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
     if (meta == NULL) {
         int has_loop = 0;
         if (!epona_code_static_screen(code, g_supported_opcode, &has_loop)) {
+            mark_admission(code, ADMISSION_STATIC);
             if (epona_code_set_extra((PyObject *)code, g_extra_idx, &g_ineligible_sentinel) < 0) {
                 PyErr_Clear();
             }
@@ -1827,6 +1900,7 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
                 }
             }
             if (!args_can_be_observed(args, nargs)) {
+                mark_admission(code, ADMISSION_ARGUMENT_TYPES);
                 reject_sig_internal(meta, args, nargs);
                 if (meta->state == STATE_BLACKLISTED) {
                     unhook_function(func);
@@ -1929,7 +2003,10 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
         if (best_status == ZA_STATUS_TYPE_MISMATCH) g_total_type_mismatches++;
         else if (best_status == ZA_STATUS_REPR_MISMATCH) g_total_repr_mismatches++;
         else if (best_status == ZA_STATUS_VALUE_DEOPT) g_total_value_deopts++;
-        else if (best_status == ZA_STATUS_DEP_INVALID) g_total_dep_invalidations++;
+        else if (best_status == ZA_STATUS_DEP_INVALID) {
+            mark_admission(code, ADMISSION_DEPENDENCY);
+            g_total_dep_invalidations++;
+        }
         else if (best_status == ZA_STATUS_FRAME_INELIGIBLE) g_total_frame_ineligible++;
 
         if (!matched_exact_entry &&
@@ -1940,6 +2017,7 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
             uint64_t sh = compute_sig_hash(args, code_nargs);
             if (!sig_is_rejected(spec, sh)) {
                 if (!args_can_be_observed(args, code_nargs)) {
+                    mark_admission(code, ADMISSION_ARGUMENT_TYPES);
                     reject_sig_internal(meta, args, code_nargs);
                     return &g_fallback_marker;
                 }
@@ -1954,6 +2032,7 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
 
     spec->guard_fails++;
     g_total_guard_fails++;
+    mark_admission(code, ADMISSION_DEPENDENCY);
     g_total_dep_invalidations++;
     if (g_compile_callback != NULL && !g_profile_only && spec->guard_fails <= 16) {
         for (int i = 0; i < spec->pic_count; i++) {
@@ -1964,6 +2043,7 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
         meta->state = STATE_COLD;
         meta->call_count = g_hot_threshold;
         if (!args_can_be_observed(args, code_nargs)) {
+            mark_admission(code, ADMISSION_ARGUMENT_TYPES);
             reject_sig_internal(meta, args, code_nargs);
             return &g_fallback_marker;
         }
@@ -2067,6 +2147,7 @@ static PyObject *za_func_vectorcall(
             !g_hook_enabled || kwnames != NULL ||
             nargs != code->co_argcount ||
             in_hook_callback())) {
+        if (kwnames != NULL || nargs != code->co_argcount) mark_admission(code, ADMISSION_CALL_SHAPE);
         return g_default_func_vectorcall(func_obj, args, nargsf, kwnames);
     }
 
@@ -2419,7 +2500,8 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     static char *kwlist[] = {
         "compile_callback", "profile_callback", "fallback_sentinel",
         "hot_threshold", "loop_threshold", "profile_only", "measure_time",
-        "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", "set_algebra", NULL
+        "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", "set_algebra",
+        "admission_diagnostics", NULL
     };
     PyObject *compile_cb = Py_None;
     PyObject *profile_cb = Py_None;
@@ -2433,12 +2515,14 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     int compiler_free = 0;
     int prepared_sequences = 0;
     int set_algebra = 0;
+    int admission_diagnostics = 0;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "|OOOIIppiOppp", kwlist,
+            args, kwargs, "|OOOIIppiOpppp", kwlist,
             &compile_cb, &profile_cb, &fb_sentinel,
             &hot_thresh, &loop_thresh, &profile_only, &measure_time,
-            &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences, &set_algebra)) {
+            &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences, &set_algebra,
+            &admission_diagnostics)) {
         return NULL;
     }
 
@@ -2468,6 +2552,10 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
         g_extra_idx = epona_request_code_extra_index(code_extra_free);
         if (g_extra_idx < 0) return NULL;
     }
+    if (admission_diagnostics && g_admission_extra < 0) {
+        g_admission_extra = epona_request_code_extra_index(free);
+        if (g_admission_extra < 0) return NULL;
+    }
     ensure_watchers();
 
     Py_XDECREF(g_compile_callback);
@@ -2489,11 +2577,13 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     g_compiler_free = compiler_free;
     g_prepared_sequences = prepared_sequences;
     g_set_algebra = set_algebra;
+    g_admission_diagnostics = admission_diagnostics;
     if (telemetry_level >= TELEMETRY_OFF && telemetry_level <= TELEMETRY_DETAILED) {
         g_telemetry_level = telemetry_level;
     } else {
         g_telemetry_level = measure_time ? TELEMETRY_DETAILED : TELEMETRY_COUNTERS;
     }
+    if (admission_diagnostics && g_telemetry_level == TELEMETRY_OFF) g_telemetry_level = TELEMETRY_COUNTERS;
     g_installed_interp = interp;
     g_runtime_generation++;
 
@@ -2527,6 +2617,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
 static PyObject *py_uninstall(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     (void)self;
     g_hook_enabled = 0;
+    g_admission_diagnostics = 0;
     g_runtime_generation++;
 #if EPONA_HAS_FUNC_WATCHERS
     if (g_vc_mode) {
@@ -3104,6 +3195,35 @@ static PyObject *py_meta_sizes(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     );
 }
 
+static PyObject *py_admission_status(PyObject *self, PyObject *code_obj) {
+    if (!PyCode_Check(code_obj)) {
+        PyErr_SetString(PyExc_TypeError, "expected code object");
+        return NULL;
+    }
+    if (!g_admission_diagnostics) Py_RETURN_NONE;
+    PyCodeObject *code = (PyCodeObject *)code_obj;
+    AdmissionTrace *trace = NULL;
+    CodeMeta *meta = NULL;
+    if (epona_code_get_extra(code_obj, g_admission_extra, (void **)&trace) < 0 ||
+        epona_code_get_extra(code_obj, g_extra_idx, (void **)&meta) < 0) return NULL;
+    if (meta == &g_ineligible_sentinel || (meta && meta->generation != g_runtime_generation)) meta = NULL;
+    const unsigned int flags = trace && trace->generation == g_runtime_generation ? trace->flags : 0;
+    EponaScreenDetail detail = {NULL, -1, NULL};
+    if (flags & ADMISSION_STATIC) {
+        int has_loop;
+        epona_code_static_screen_detail(code, g_supported_opcode, &has_loop, &detail);
+        if (PyErr_Occurred()) return NULL;
+    }
+    SpecState *spec = meta ? meta->spec : NULL;
+    return Py_BuildValue("{s:I,s:I,s:I,s:K,s:K,s:z,s:i,s:O}",
+        "flags", flags, "observed_calls", meta ? meta->call_count : 0,
+        "threshold", meta && (meta->flags & META_FLAG_HAS_LOOP) ? g_loop_threshold : g_hot_threshold,
+        "native_hits", (unsigned long long)(spec ? spec->hits : 0),
+        "guard_fails", (unsigned long long)(spec ? spec->guard_fails : 0),
+        "static_reason", detail.reason, "opcode", detail.opcode,
+        "attribute", detail.name ? detail.name : Py_None);
+}
+
 static PyObject *py_get_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     (void)self;
     return Py_BuildValue(
@@ -3166,6 +3286,7 @@ static PyMethodDef hook_methods[] = {
     {"code_stats", py_code_stats, METH_O, "Return per-code-object telemetry."},
     {"meta_sizes", py_meta_sizes, METH_NOARGS, "Return C metadata structure sizes in bytes."},
     {"get_stats", py_get_stats, METH_NOARGS, "Return global eval-hook telemetry."},
+    {"admission_status", py_admission_status, METH_O, "Report opt-in admission marks for a code object."},
     {"reset_stats", py_reset_stats, METH_NOARGS, "Reset global counters."},
     {NULL, NULL, 0, NULL}
 };

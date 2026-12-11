@@ -68,6 +68,7 @@ class AccelConfig:
         "gil_release_min_work",
         "measure_native_time",
         "telemetry_level",
+        "admission_diagnostics",
         "profile_only",
         "strict_verify",
         "verbose",
@@ -99,6 +100,7 @@ class AccelConfig:
         gil_release_min_work: int = 2048,
         measure_native_time: bool = False,
         telemetry_level: int = 1,
+        admission_diagnostics: bool = False,
         profile_only: bool = False,
         strict_verify: bool = False,
         verbose: bool = False,
@@ -128,6 +130,7 @@ class AccelConfig:
         self.gil_release_min_work = gil_release_min_work
         self.measure_native_time = measure_native_time
         self.telemetry_level = telemetry_level
+        self.admission_diagnostics = admission_diagnostics
         self.profile_only = profile_only
         self.strict_verify = strict_verify
         self.verbose = verbose

@@ -793,30 +793,43 @@ static inline int epona_is_supported_attr_name(PyObject *name_obj) {
     }
 }
 
+typedef struct {
+    const char *reason;
+    int opcode;
+    PyObject *name; /* borrowed from the code object's names tuple */
+} EponaScreenDetail;
+
+static inline int epona_screen_reject(EponaScreenDetail *detail, const char *reason,
+                                      int opcode, PyObject *name) {
+    if (detail) *detail = (EponaScreenDetail){reason, opcode, name};
+    return 0;
+}
+
 /* Zero-allocation single-pass static bytecode & attribute screen.
  * Returns 1 if code may be eligible for Tier 3 specialization, 0 if permanently ineligible.
  * Sets *out_has_loop to 1 if a loop opcode is present. */
-static inline int epona_code_static_screen(
+static inline int epona_code_static_screen_detail(
     PyCodeObject *code,
     const uint8_t supported_opcodes[256],
-    int *out_has_loop
+    int *out_has_loop,
+    EponaScreenDetail *detail
 ) {
     *out_has_loop = 0;
     if (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE |
                           CO_VARARGS | CO_VARKEYWORDS)) {
-        return 0;
+        return epona_screen_reject(detail, "function_flags", -1, NULL);
     }
     if (code->co_argcount > 8 || code->co_kwonlyargcount != 0) {
-        return 0;
+        return epona_screen_reject(detail, "signature", -1, NULL);
     }
     if (code->co_ncellvars != 0) {
-        return 0;
+        return epona_screen_reject(detail, "closure_cells", -1, NULL);
     }
     if (code->co_name && PyUnicode_Check(code->co_name)) {
         Py_ssize_t nlen = 0;
         const char *nm = PyUnicode_AsUTF8AndSize(code->co_name, &nlen);
         if (nm && nlen > 0 && nm[0] == '<') {
-            return 0;
+            return epona_screen_reject(detail, "internal_code_name", -1, NULL);
         }
     }
 
@@ -873,23 +886,23 @@ static inline int epona_code_static_screen(
 
         if (!has_exctab) {
             if (!supported_opcodes[op]) {
-                return 0;
+                return epona_screen_reject(detail, "opcode", op, NULL);
             }
 #ifdef LOAD_ATTR
             if (op == LOAD_ATTR) {
                 Py_ssize_t idx = EPONA_PY_311 ? (Py_ssize_t)full_arg : (Py_ssize_t)(full_arg >> 1);
-                if (idx < 0 || idx >= nnames ||
-                    !epona_is_supported_attr_name(PyTuple_GET_ITEM(names, idx))) {
-                    return 0;
+                PyObject *name = idx >= 0 && idx < nnames ? PyTuple_GET_ITEM(names, idx) : NULL;
+                if (!name || !epona_is_supported_attr_name(name)) {
+                    return epona_screen_reject(detail, "attribute", op, name);
                 }
             }
 #endif
 #ifdef LOAD_METHOD
             if (op == LOAD_METHOD) {
                 Py_ssize_t idx = (Py_ssize_t)full_arg;
-                if (idx < 0 || idx >= nnames ||
-                    !epona_is_supported_attr_name(PyTuple_GET_ITEM(names, idx))) {
-                    return 0;
+                PyObject *name = idx >= 0 && idx < nnames ? PyTuple_GET_ITEM(names, idx) : NULL;
+                if (!name || !epona_is_supported_attr_name(name)) {
+                    return epona_screen_reject(detail, "attribute", op, name);
                 }
             }
 #endif
@@ -899,10 +912,15 @@ static inline int epona_code_static_screen(
     }
 
     if (has_exctab && !has_list_append) {
-        return 0;
+        return epona_screen_reject(detail, "exception_table", -1, NULL);
     }
     *out_has_loop = has_loop;
     return 1;
+}
+
+static inline int epona_code_static_screen(PyCodeObject *code,
+                                          const uint8_t supported_opcodes[256], int *out_has_loop) {
+    return epona_code_static_screen_detail(code, supported_opcodes, out_has_loop, NULL);
 }
 
 static inline int epona_code_has_sum_name(PyCodeObject *code) {

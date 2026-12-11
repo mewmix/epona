@@ -48,6 +48,7 @@ class Tier3Pipeline:
         self._installed = False
         self._specialized_codes: dict[int, types.CodeType] = {}
         self._cold_compiles: int = 0
+        self._admission_records = {} if config.admission_diagnostics else None
 
     @cached_property
     def compiler(self):
@@ -492,6 +493,31 @@ class Tier3Pipeline:
             )
             hook.reject_signature(code, sample_args)
 
+    def _audit_compile_trigger(self, code, *args):
+        from weakref import ref
+
+        records = self.telemetry.tier3_compilations
+        before = len(records)
+        try:
+            self._on_compile_trigger(code, *args)
+        finally:
+            if len(records) > before:
+                saved = self._admission_records.get(id(code))
+                if saved is None or saved[0]() is not code:
+                    saved = (ref(code), [])
+                    self._admission_records[id(code)] = saved
+                saved[1].extend(records[before:])
+
+    def admission(self, code):
+        """Read native admission marks and lift/selection decisions for one code object."""
+        if self._admission_records is None or not self._installed or not hasattr(hook, "admission_status"):
+            raise RuntimeError("admission requires an active runtime with admission_diagnostics=True")
+        from epona.tier3.admission import report
+
+        saved = self._admission_records.get(id(code))
+        decisions = saved[1] if saved is not None and saved[0]() is code else ()
+        return report(hook.admission_status(code), decisions)
+
     def _attach_set_region(self, code, sample_args, namespace, builtin_namespace, full_name):
         from epona.tier3.prepared_sets import match_set_region, set_region_runner
 
@@ -549,8 +575,10 @@ class Tier3Pipeline:
         if self._installed or not HOOK_AVAILABLE:
             return False
         tlevel = 3 if self.config.measure_native_time else self.config.telemetry_level
+        audited = self._admission_records is not None and hasattr(hook, "admission_status")
+        callback = self._audit_compile_trigger if audited else self._on_compile_trigger
         hook.install(
-            compile_callback=None if self.config.profile_only else self._on_compile_trigger,
+            compile_callback=None if self.config.profile_only else callback,
             profile_callback=self._on_profile_sample if self.config.profile_only else None,
             fallback_sentinel=GUARD_FALLBACK,
             hot_threshold=self.config.hot_threshold,
@@ -564,6 +592,7 @@ class Tier3Pipeline:
                                 and sys.version_info[:2] == (3, 12)),
             **({"set_algebra": self.config.enable_set_algebra and sys.version_info >= (3, 12)}
                if hasattr(hook, "_set_provider") else {}),
+            **({"admission_diagnostics": True} if audited else {}),
         )
         self._installed = True
         return True
@@ -578,6 +607,8 @@ class Tier3Pipeline:
             except Exception:
                 pass
         self._specialized_codes.clear()
+        if self._admission_records is not None:
+            self._admission_records.clear()
         self._installed = False
 
     def analyze_callable(

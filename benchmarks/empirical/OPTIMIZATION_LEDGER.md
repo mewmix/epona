@@ -439,6 +439,10 @@ Complete mathematical and structural matches decide algorithmic precedence befor
 
 The installed-wheel smoke test runs the independent squares, bitwise, byte count and reduction fixtures with defaults, each experimental feature, and all features together. The paired Linux runs verified the desired native kernels and matching results. Longer follow-ups recorded 1.00× and 0.99× warm on the existing reduction and bitwise paths. The complete-process bitwise measurement remained lower and is documented with the startup control. The operation lab passed its subprocess, instruction-counting, and JIT disassembly checks. [Paired results and qualification](../../docs/research/OPTIMIZATION_PRECEDENCE.md)
 
+## Tier 3 admission census
+
+The guarded region branch from `e80997b` adds opt-in admission diagnostics. A separate stock CPU profile joined against native screening and actual compile decisions attributes the lack of native execution in local Pygments, Packaging, Babel and OpenPyXL diagnostics. Generator frames, argument representations, and call signatures dominate. The four cases retained exact output digests and recorded zero native hits. [Workloads and admission evidence](../../docs/research/GUARDED_REGION_ADMISSION.md)
+
 ## Adaptive set algebra on `perf/optimization-precedence`
 
 Baseline `ee4e25e930d64b546c1a33ff9ab18f52c17c2ede` retains the combined qualification. The independent M1 probe sampled the 128 largest top-level standard-library `.py` files, tokenized `NAME` identifiers and requested 8,128 distinct pairs over a 12,216-key universe. Its NEON path took 7.262 ms to prepare and 0.894 ms warm. Python sets took 37.654 ms and Python integer bitsets took 7.131 ms to prepare and 2.214 ms warm. The density sweep held the configured universe fixed and measured full costs at each density. [Original probe](../competitive/bitset_reference.py) · [Independent raw samples](../competitive/results/bitset-independent-m1.json)
