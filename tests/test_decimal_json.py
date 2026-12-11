@@ -35,6 +35,8 @@ def test_decimal_json_differential_and_restores_encoder():
             else:
                 assert type(row["value"]) is int and row["value"] == x
         assert json.loads('{"v":1.25}', parse_float=Decimal) == {"v": Decimal("1.25")}
+        if hasattr(decoder, "array_hook"):
+            assert json.loads("[[1.25], 2.5]", array_hook=tuple) == ((1.25,), 2.5)
         assert epona.compile_schema(Reading).try_validate_json('{"value":1.25}') == {"value": 1.25}
         cycle = [1.2]
         cycle.append(cycle)

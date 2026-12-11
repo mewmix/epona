@@ -29,16 +29,18 @@ class DecimalJson:
         decoder = json._default_decoder
         scanner = decoder.scan_once
         if (type(scanner) is _json.make_scanner and scanner.parse_float is float
-                and scanner.object_hook is None and scanner.object_pairs_hook is None):
+                and scanner.object_hook is None and scanner.object_pairs_hook is None
+                and getattr(scanner, "array_hook", None) is None):
             context = SimpleNamespace(
-                strict=scanner.strict, object_hook=None, object_pairs_hook=None,
+                strict=scanner.strict, object_hook=None, object_pairs_hook=None, array_hook=None,
                 parse_float=core.json_parse_decimal, parse_int=scanner.parse_int,
                 parse_constant=scanner.parse_constant,
             )
+            installed_scan = _json.make_scanner(context)
             self._decoder = decoder
             self._original_scan = scanner
-            self._installed_scan = _json.make_scanner(context)
-            decoder.scan_once = self._installed_scan
+            self._installed_scan = installed_scan
+            decoder.scan_once = installed_scan
 
         original = json.encoder.c_make_encoder
         if original is not _json.make_encoder:
