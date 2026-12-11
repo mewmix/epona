@@ -38,6 +38,11 @@
 #  include <internal/pycore_frame.h>
 #endif
 #include <internal/pycore_interp.h>
+#if PY_VERSION_HEX >= 0x030C0000 && PY_VERSION_HEX < 0x030D0000
+#  include <internal/pycore_dict.h>
+#  include <internal/pycore_object.h>
+#  include <structmember.h>
+#endif
 #undef Py_BUILD_CORE
 #undef Py_BUILD_CORE_MODULE
 
@@ -921,6 +926,37 @@ static inline int epona_code_static_screen_detail(
 static inline int epona_code_static_screen(PyCodeObject *code,
                                           const uint8_t supported_opcodes[256], int *out_has_loop) {
     return epona_code_static_screen_detail(code, supported_opcodes, out_has_loop, NULL);
+}
+
+/* A cheap admission filter. The typed frontend proves the rest of the path. */
+static inline int epona_object_lookup_candidate(PyCodeObject *code) {
+#if EPONA_PY_312
+    if (code->co_argcount != 2 || code->co_kwonlyargcount || code->co_ncellvars ||
+        code->co_nfreevars || code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
+                         CO_ITERABLE_COROUTINE | CO_VARARGS | CO_VARKEYWORDS) ||
+        PyBytes_GET_SIZE(code->co_exceptiontable) || Py_SIZE(code) > 256) return 0;
+
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    const int attribute = 2;
+    const int key = attribute + 1 + _PyOpcode_Caches[LOAD_ATTR];
+    if (Py_SIZE(code) <= key + 1 || _PyOpcode_Deopt[units[0].op.code] != RESUME ||
+        _PyOpcode_Deopt[units[1].op.code] != LOAD_FAST || units[1].op.arg != 0 ||
+        _PyOpcode_Deopt[units[attribute].op.code] != LOAD_ATTR || (units[attribute].op.arg & 1)) return 0;
+    uint8_t next = _PyOpcode_Deopt[units[key].op.code];
+    if (next == LOAD_FAST && units[key].op.arg == 1 &&
+        _PyOpcode_Deopt[units[key + 1].op.code] == BINARY_SUBSCR) return 1;
+    if (next == LOAD_ATTR && (units[key].op.arg & 1)) {
+        Py_ssize_t name_index = units[key].op.arg >> 1;
+        if (name_index >= PyTuple_GET_SIZE(code->co_names)) return 0;
+        PyObject *name = PyTuple_GET_ITEM(code->co_names, name_index);
+        return PyUnicode_CheckExact(name) && PyUnicode_IS_ASCII(name) &&
+               PyUnicode_GET_LENGTH(name) == 3 && memcmp(PyUnicode_1BYTE_DATA(name), "get", 3) == 0;
+    }
+    return 0;
+#else
+    (void)code;
+    return 0;
+#endif
 }
 
 static inline int epona_code_has_sum_name(PyCodeObject *code) {

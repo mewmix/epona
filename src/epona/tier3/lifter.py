@@ -416,6 +416,124 @@ def _inline_leaf(ir, block, fn, arguments):
     return _Reg(values[body.term.ret_reg], leaf.return_type)
 
 
+def _prove_lookup_return(raw, start):
+    """Prove that a subscript result is returned unchanged along one path."""
+    prefix = raw[start:start + 4]
+    if tuple(i.opname for i in prefix) != ("LOAD_FAST", "LOAD_ATTR", "LOAD_FAST", "BINARY_SUBSCR"):
+        return None
+    receiver, field, key, _ = prefix
+    if receiver.arg != 0 or field.push_null or type(field.argval) is not str or key.arg != 1:
+        return None
+    offsets = {ins.offset: i for i, ins in enumerate(raw) if ins.offset >= 0}
+    aliases: set[int] = set()
+    depth = 1
+    tests = []
+    i = start + 4
+    while i < len(raw):
+        ins = raw[i]
+        if ins.opname == "RETURN_VALUE" and depth == 1:
+            return field.argval, tests
+        if ins.opname == "NOP":
+            pass
+        elif ins.opname == "COPY" and 0 < ins.arg <= depth:
+            depth += 1
+        elif ins.opname == "STORE_FAST" and depth and ins.arg >= 2:
+            aliases.add(ins.arg)
+            depth -= 1
+        elif ins.opname == "LOAD_FAST" and ins.arg in aliases:
+            depth += 1
+        elif ins.opname == "IS_OP" and depth == 2 and ins.arg in (0, 1) and i + 1 < len(raw):
+            # Every operand on this stack is the identical boxed result.
+            branch = raw[i + 1]
+            if branch.opname not in ("POP_JUMP_IF_FALSE", "POP_JUMP_IF_TRUE"):
+                return None
+            take_jump = (ins.arg == 0) == (branch.opname == "POP_JUMP_IF_TRUE")
+            target = offsets.get(branch.argval, -1) if take_jump else i + 2
+            if target <= i + 1:
+                return None
+            i, depth = target, 0
+            continue
+        elif ins.opname == "LOAD_GLOBAL" and ins.argval == "isinstance" and ins.push_null and depth == 0:
+            sequence = raw[i + 1:i + 5]
+            if len(tests) >= 8 or tuple(part.opname for part in sequence) != (
+                    "LOAD_FAST", "LOAD_GLOBAL", "CALL", "POP_JUMP_IF_FALSE"):
+                return None
+            arg, cls, call, branch = sequence
+            target = offsets.get(branch.argval, -1)
+            if arg.arg not in aliases or cls.push_null or type(cls.argval) is not str or \
+                    call.arg != 2 or target <= i + 4:
+                return None
+            tests.append(cls.argval)
+            i = target
+            continue
+        else:
+            return None
+        i += 1
+    return None
+
+
+def lift_guarded_lookup(code: types.CodeType) -> IRFunction | None:
+    """Lift complete boxed lookup paths. Other paths exit before Python effects."""
+    raw = normalize_bytecode(code)
+    if len(raw) < 6 or raw[0].opname != "NOP":
+        return None
+    direct = _prove_lookup_return(raw, 1)
+    cache = None
+    if direct is None:
+        prefix = raw[1:14]
+        if tuple(ins.opname for ins in prefix) != (
+            "LOAD_FAST", "LOAD_ATTR", "LOAD_ATTR", "LOAD_FAST", "LOAD_GLOBAL", "CALL", "STORE_FAST",
+            "LOAD_FAST", "LOAD_GLOBAL", "IS_OP", "POP_JUMP_IF_FALSE", "LOAD_FAST", "RETURN_VALUE",
+        ):
+            return None
+        receiver, field, method, key, default, call, store, load, default_again, test, branch, returned, ret = prefix
+        if (receiver.arg != 0 or field.push_null or method.argval != "get" or not method.push_null or
+                key.arg != 1 or call.arg != 2 or default.push_null or default_again.push_null or
+                default.argval != default_again.argval or store.arg < 2 or load.arg != store.arg or
+                returned.arg != store.arg or test.arg != 1 or branch.argval <= ret.offset):
+            return None
+        cache = (field.argval, default.argval)
+        miss = next((i for i in range(14, len(raw)) if raw[i].offset == branch.argval), len(raw))
+        direct = _prove_lookup_return(raw, miss)
+
+    params = [IRSlot(i, code.co_varnames[i], TypeKind.OBJECT, is_param=True) for i in range(2)]
+    entry = IRBlock(0)
+    ir = IRFunction(code.co_name, code.co_qualname, params, {s.slot_id: s for s in params},
+                    {0: entry}, 0, TypeKind.OBJECT, can_release_gil=False)
+    receiver = ir.new_reg(TypeKind.OBJECT)
+    key = ir.new_reg(TypeKind.OBJECT)
+    entry.insts.extend((IRInst("load_slot", receiver, TypeKind.OBJECT, (0,)),
+                        IRInst("load_slot", key, TypeKind.OBJECT, (1,))))
+    tail = entry
+    if cache is not None:
+        field, sentinel = cache
+        container = ir.new_reg(TypeKind.OBJECT)
+        value = ir.new_reg(TypeKind.OBJECT)
+        found = ir.new_reg(TypeKind.BOOL)
+        entry.insts.extend((IRInst("guarded_field", container, TypeKind.OBJECT, (receiver, field)),
+                            IRInst("guarded_dict_get", value, TypeKind.OBJECT, (container, key, sentinel)),
+                            IRInst("dict_get_hit", found, TypeKind.BOOL, (value, sentinel))))
+        entry.term = IRTerminator("branch", (1, 2), cond_reg=found)
+        ir.blocks[1] = IRBlock(1, term=IRTerminator("return", ret_reg=value, ret_ty=TypeKind.OBJECT))
+        tail = ir.blocks[2] = IRBlock(2)
+        ir.watched_globals.add(sentinel)
+        ir.uses_builtins = True
+    if direct is None:
+        tail.term = IRTerminator("deopt")
+    else:
+        field, tests = direct
+        container = ir.new_reg(TypeKind.OBJECT)
+        value = ir.new_reg(TypeKind.OBJECT)
+        tail.insts.extend((IRInst("guarded_field", container, TypeKind.OBJECT, (receiver, field)),
+                           IRInst("guarded_subscript", value, TypeKind.OBJECT, (container, key))))
+        for name in tests:
+            tail.insts.append(IRInst("guard_not_instance", args=(value, name)))
+            ir.watched_globals.update(("isinstance", name))
+            ir.uses_builtins = True
+        tail.term = IRTerminator("return", ret_reg=value, ret_ty=TypeKind.OBJECT)
+    return ir
+
+
 def lift_code_to_ir(
     code: types.CodeType,
     arg_types: tuple[TypeKind, ...],
