@@ -1,4 +1,5 @@
 """Installed-wheel smoke test; runs outside the checkout without Zig."""
+import gc
 import importlib.util
 import sys
 import sysconfig
@@ -42,6 +43,10 @@ def unsupported_text_operation(value):
     return value.removeprefix("test:")
 
 
+def overlap(rows, pairs):
+    return [len(rows[i] & rows[j]) for i, j in pairs]
+
+
 # Even with the default JIT option enabled, unavailable Zig must not prevent
 # structural native dispatch or safe fallback for unmatched code.
 cache_dir = Path(__import__("tempfile").mkdtemp())
@@ -58,6 +63,17 @@ with patch("epona.tier3.compiler.find_zig_executable", return_value=None):
         assert hook.code_stats(triangle.__code__)["hits"] > 0
         assert hook.code_stats(bitwise_sum.__code__)["hits"] > 0
         assert (hook.code_stats(unsupported_text_operation.__code__) or {}).get("hits", 0) == 0
+        if sys.version_info >= (3, 12):
+            rows = [set(range(i, i + 100)) for i in range(24)]
+            pairs = [(i, j) for i in range(len(rows)) for j in range(i + 1, len(rows))]
+            expected = [100 - (j - i) for i, j in pairs]
+            gc.collect()
+            for _ in range(8):
+                assert overlap(rows, pairs) == expected
+            hits = hook.code_stats(overlap.__code__)["hits"]
+            assert hits > 0
+            assert overlap(rows, [(0, 1)]) == [99]
+            assert hook.code_stats(overlap.__code__)["hits"] == hits
         assert rt.stats()["tier3"]["zig_compiled"] == 0
     qualify(cache_dir)
 print("Installed native wheel: compiler-free native dispatch and fallback verified")

@@ -351,7 +351,9 @@ class ZigNativeCompiler:
             else:
                 cmd.extend(["-lc", "-fPIC"])
                 if sys.platform == "darwin":
-                    cmd.extend(["-undefined", "dynamic_lookup"])
+                    # Zig's Mach-O linker resolves these references against
+                    # the embedding CPython process when it loads the dylib.
+                    cmd.append("-fallow-shlib-undefined")
 
             env = dict(os.environ)
             env["ZIG_GLOBAL_CACHE_DIR"] = str(self._zig_global_cache)

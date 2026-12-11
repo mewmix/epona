@@ -79,6 +79,7 @@ jobs:
           "$py" -c 'from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE; assert CORE_AVAILABLE and HOOK_AVAILABLE'
           "$py" -m pytest -v
           "$py" -m ziglang test native/core_simd.zig
+          "$py" -m ziglang test native/set_algebra.zig
       - name: Compare full benchmark suite on the same runner
         run: |
           set -euo pipefail
@@ -130,6 +131,7 @@ jobs:
           python -m pip install setuptools -e ".[dev]" haversine utm
           python native/build_native.py
           python -m ziglang test native/core_simd.zig
+          python -m ziglang test native/set_algebra.zig
           python -c "from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE; print('WIN:', CORE_AVAILABLE, HOOK_AVAILABLE); assert CORE_AVAILABLE and HOOK_AVAILABLE"
           python -m pytest -v
       - name: Pair the independent Windows workloads against main

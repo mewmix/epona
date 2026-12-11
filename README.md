@@ -98,7 +98,11 @@ Use `--json` for paired samples and inspection, or `--args-factory` for argument
 
 ### Prepared set algebra
 
-On GIL-enabled CPython 3.12 and later, Tier 3 can prepare a shared set universe for repeated algebra in an inlined comprehension. It recognizes operations such as `[len(rows[i] & rows[j]) for i, j in pairs]` and chooses among stock execution and precompiled dense, sparse or mixed kernels. The native path accepts exact `set` and `frozenset` rows in a list or tuple, with one supported key family across all rows. Supported keys are exact `str`, exact `bytes` and signed 64-bit `int` including Python's Boolean equality rules. Each invocation validates its input and builds a fresh snapshot. `epona lab` reports the estimated preparation cost and selected representation for an eligible input.
+On GIL-enabled CPython 3.12 and later, Tier 3 can prepare a shared set universe for repeated algebra in an eligible comprehension or append loop. It recognizes operations such as `[len(rows[i] & rows[j]) for i, j in pairs]` and chooses among stock execution and precompiled dense, sparse, mixed or incidence-based kernels. The native path accepts exact `set` and `frozenset` rows in a list or tuple, with one supported key family across all rows. Supported keys are exact `str`, exact `bytes` and signed 64-bit `int` including Python's Boolean equality rules. Each invocation validates its input and builds a fresh snapshot. `epona lab` reports the estimated preparation cost, selected representation and native backend for an eligible input.
+
+```bash
+epona lab benchmarks/competitive/bitset_algebra.py:overlap --args-factory stdlib_inputs
+```
 
 Direct script and module execution are already implemented. Inline code (`-c`) and transparent installed console-entry-point execution are planned frontend improvements, not current capabilities.
 

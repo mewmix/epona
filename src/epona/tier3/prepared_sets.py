@@ -25,9 +25,14 @@ def _patterns():
     )
     result = []
     for op, expression in expressions:
-        exec(f"def region(rows, pairs):\n    return [{expression} for i, j in pairs]", namespace)
-        template = namespace["region"].__code__
-        result.append((_signature(template), op, "len" in template.co_names))
+        forms = [f"    return [{expression} for i, j in pairs]"]
+        if op < 4 and ".intersection" not in expression:
+            forms.append(f"    result = []\n    for i, j in pairs:\n"
+                         f"        result.append({expression})\n    return result")
+        for body in forms:
+            exec(f"def region(rows, pairs):\n{body}", namespace)
+            template = namespace["region"].__code__
+            result.append((_signature(template), op, "len" in template.co_names))
     return result
 
 
@@ -49,8 +54,8 @@ def match_set_region(code, args, namespace, builtin_namespace):
     if (type(rows) not in (list, tuple) or not rows or type(rows[0]) not in (set, frozenset)
             or type(pairs) not in (list, tuple)):
         return None
-    # Match the full instruction stream and exception table, including the
-    # PEP 709 restoration of comprehension locals on normal and error exits.
+    # Match the full instruction stream and exception table, including local
+    # restoration on normal and exceptional PEP 709 comprehension exits.
     signature = _signature(code)
     for expected, op, needs_len in _PATTERNS:
         if signature != expected:

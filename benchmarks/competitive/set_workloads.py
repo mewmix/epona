@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 import dis
+import functools
+import hashlib
 import importlib.metadata
 import itertools
 import json
@@ -69,6 +71,16 @@ def constraint_supports():
     constraints = [(i, len(jobs) + j) for i, j in itertools.product(range(len(jobs)), range(len(resources)))
                    if (i + j) % 5 != 0]
     return jobs + resources, constraints
+
+
+def fasta_kmer_overlap(path):
+    lines = path.read_bytes().splitlines()
+    if not lines or not lines[0].startswith(b'>') or any(line.startswith(b'>') for line in lines[1:]):
+        raise ValueError('expected a single FASTA record')
+    sequence = b''.join(lines[1:]).upper()
+    window, k = 1200, 8
+    return all_pairs([{sequence[i:i + k] for i in range(start, start + window - k + 1)}
+                      for start in range(0, len(sequence) - window + 1, window)])
 
 
 def code_objects(code):
@@ -166,11 +178,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repeats', type=int, default=5)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--fasta', type=Path, help='Optional single-record FASTA for exact 8-mer overlap')
     args = parser.parse_args()
     workloads = (stdlib_inputs, graph_neighborhoods, dependency_overlap,
                  text_incidence, constraint_supports, compiler_def_use)
     report = dict(machine=platform.machine(), python=sys.version,
                   workloads=[run_case(f, args.repeats) for f in workloads], dag=qualify_dag(args.repeats))
+    if args.fasta:
+        factory = functools.partial(fasta_kmer_overlap, args.fasta)
+        factory.__name__ = fasta_kmer_overlap.__name__
+        result = run_case(factory, args.repeats)
+        result.update(input=args.fasta.name, input_sha256=hashlib.sha256(args.fasta.read_bytes()).hexdigest())
+        report['workloads'].append(result)
     output = json.dumps(report, indent=2) + '\n'
     if args.output:
         args.output.write_text(output)

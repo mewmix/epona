@@ -89,9 +89,13 @@ static inline void epona_dlclose(void *handle) {
 #  include <time.h>
 
 static inline uint64_t epona_now_ns(void) {
+#ifdef __APPLE__
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#else
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+#endif
 }
 
 static inline void *epona_dlopen(const char *path, char *errbuf, size_t errbuf_sz) {

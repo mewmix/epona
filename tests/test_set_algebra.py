@@ -166,6 +166,13 @@ def overlap(sets, pairs):
     return [len(sets[i] & sets[j]) for i, j in pairs]
 
 
+def loop_overlap(sets, pairs):
+    result = []
+    for i, j in pairs:
+        result.append(len(sets[i] & sets[j]))
+    return result
+
+
 def union_sizes(sets, pairs):
     return [len(sets[i] | sets[j]) for i, j in pairs]
 
@@ -190,18 +197,32 @@ def hits(fn):
     return (hook.code_stats(fn.__code__) or {}).get("hits", 0)
 
 
+@pytest.fixture
+def isolated_gc_callbacks():
+    # Hypothesis installs a process-wide timing callback during its tests.
+    # Exercise the native path without third-party hooks, then check fallback
+    # with an explicitly installed callback and restore the original hooks.
+    original = gc.callbacks[:]
+    gc.callbacks.clear()
+    try:
+        yield
+    finally:
+        gc.callbacks[:] = original
+
+
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="requires inlined comprehensions")
-def test_transparent_set_regions_and_lab_inspection():
+def test_transparent_set_regions_and_lab_inspection(isolated_gc_callbacks):
     rows = [set(range(i, i + 100)) for i in range(12)]
     pairs = list(itertools.product(range(len(rows)), repeat=2)) * 24
-    functions = (overlap, union_sizes, intersection_sizes, disjoint, subsets)
+    functions = (overlap, loop_overlap, union_sizes, intersection_sizes, disjoint, subsets)
     expected = [fn(rows, pairs) for fn in functions]
     gc.collect()
     with epona.install(enable_zig_jit=False, enable_disk_cache=False) as runtime:
         for fn, reference in zip(functions, expected):
             for _ in range(8):
                 assert fn(rows, pairs) == reference
-            assert hits(fn) >= 1, fn.__name__
+            assert hits(fn) >= 1, (fn.__name__, hook.code_stats(fn.__code__), gc.get_count(),
+                                   runtime.stats()["tier3"]["functions"])
         inspection = runtime.tier3.analyze_callable(overlap, (rows, pairs))
         assert inspection["representation"] == "dense"
         assert inspection["estimated_preparation_ns"] > 0
@@ -212,15 +233,15 @@ def test_transparent_set_regions_and_lab_inspection():
 
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="requires inlined comprehensions")
-def test_transparent_set_region_guards_and_mutation():
+def test_transparent_set_region_guards_and_mutation(isolated_gc_callbacks):
     rows = [set(range(i, i + 100)) for i in range(16)]
     pairs = [(-1, 0), (True, False), [0, 1], (0, 1)] * 256
     gc.collect()
-    with epona.install(enable_zig_jit=False, enable_disk_cache=False):
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False) as runtime:
         for _ in range(8):
             assert overlap(rows, pairs) == [len(rows[i].intersection(rows[j])) for i, j in pairs]
         previous = hits(overlap)
-        assert previous > 0
+        assert previous > 0, (hook.code_stats(overlap.__code__), gc.get_count(), runtime.stats()["tier3"]["functions"])
         rows[0].clear()
         rows[0].update(range(16, 116))
         pairs[0] = (0, 0)
@@ -229,6 +250,13 @@ def test_transparent_set_region_guards_and_mutation():
         previous = hits(overlap)
         assert overlap(rows, [(0, 0)]) == [100]
         assert hits(overlap) == previous
+
+        gc.callbacks.append(lambda *_: None)
+        try:
+            assert overlap(rows, pairs)[0] == 100
+            assert hits(overlap) == previous
+        finally:
+            gc.callbacks.pop()
 
         class TrackingSet(set):
             def __and__(self, other):

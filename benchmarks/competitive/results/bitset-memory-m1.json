@@ -1,0 +1,78 @@
+{
+  "machine": "arm64",
+  "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+  "samples": [
+    {
+      "mode": "stock",
+      "profiled": false,
+      "parity": true,
+      "original_set_tables_bytes": 1694720,
+      "retained_result_list_bytes": 67224,
+      "retained_snapshot_payload_bytes": null,
+      "additional_traced_current_bytes": null,
+      "additional_traced_peak_bytes": null,
+      "process_peak_rss_before_bytes": 30916608,
+      "process_peak_rss_after_bytes": 30932992
+    },
+    {
+      "mode": "stock",
+      "profiled": true,
+      "parity": true,
+      "original_set_tables_bytes": 1694720,
+      "retained_result_list_bytes": 67224,
+      "retained_snapshot_payload_bytes": null,
+      "additional_traced_current_bytes": 67200,
+      "additional_traced_peak_bytes": 70184,
+      "process_peak_rss_before_bytes": 30621696,
+      "process_peak_rss_after_bytes": 30703616
+    },
+    {
+      "mode": "dense",
+      "profiled": false,
+      "parity": true,
+      "original_set_tables_bytes": 1694720,
+      "retained_result_list_bytes": 65080,
+      "retained_snapshot_payload_bytes": 197124,
+      "additional_traced_current_bytes": null,
+      "additional_traced_peak_bytes": null,
+      "process_peak_rss_before_bytes": 30703616,
+      "process_peak_rss_after_bytes": 32014336
+    },
+    {
+      "mode": "dense",
+      "profiled": true,
+      "parity": true,
+      "original_set_tables_bytes": 1694720,
+      "retained_result_list_bytes": 65080,
+      "retained_snapshot_payload_bytes": 197124,
+      "additional_traced_current_bytes": 262284,
+      "additional_traced_peak_bytes": 1692552,
+      "process_peak_rss_before_bytes": 30900224,
+      "process_peak_rss_after_bytes": 32210944
+    },
+    {
+      "mode": "adaptive",
+      "profiled": false,
+      "parity": true,
+      "original_set_tables_bytes": 1694720,
+      "retained_result_list_bytes": 65080,
+      "retained_snapshot_payload_bytes": null,
+      "additional_traced_current_bytes": null,
+      "additional_traced_peak_bytes": null,
+      "process_peak_rss_before_bytes": 30621696,
+      "process_peak_rss_after_bytes": 31948800
+    },
+    {
+      "mode": "adaptive",
+      "profiled": true,
+      "parity": true,
+      "original_set_tables_bytes": 1694720,
+      "retained_result_list_bytes": 65080,
+      "retained_snapshot_payload_bytes": null,
+      "additional_traced_current_bytes": 65128,
+      "additional_traced_peak_bytes": 1757760,
+      "process_peak_rss_before_bytes": 30654464,
+      "process_peak_rss_after_bytes": 31948800
+    }
+  ]
+}
