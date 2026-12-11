@@ -58,6 +58,12 @@ typedef struct {
     allocfunc html_escaper_alloc;
     uint64_t decimal_reads;
     uint64_t decimal_writes;
+    struct {
+        uint64_t encode_attempts, encode_hits, encode_fallbacks, encode_bytes, encode_decimals;
+        uint64_t decode_attempts, decode_hits, decode_fallbacks, decode_bytes;
+        uint64_t reasons[12];
+        int detailed;
+    } json_decimal;
     uint64_t prepared_batches;
     uint64_t prepared_rows;
 } ModuleState;
@@ -3144,6 +3150,9 @@ static PyMethodDef module_methods[] = {
     {"json_parse_decimal", py_json_parse_decimal, METH_O, NULL},
     {"try_json_decimal_dump", py_try_json_decimal_dump, METH_VARARGS, NULL},
     {"decimal_counts", py_decimal_counts, METH_NOARGS, NULL},
+    {"json_decimal_stats", py_json_decimal_stats, METH_NOARGS, NULL},
+    {"json_decimal_diagnostics", py_json_decimal_diagnostics, METH_O, NULL},
+    {"json_decimal_encode_skip", py_json_decimal_encode_skip, METH_O, NULL},
     {"vm_prepared_map", py_vm_prepared_map, METH_VARARGS, NULL},
     {"prepared_counts", py_prepared_counts, METH_NOARGS, NULL},
     {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},

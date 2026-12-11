@@ -55,3 +55,35 @@ def test_decimal_primitives_decline_other_syntax():
     assert struct.pack("d", epona.core.try_parse_decimal("-0")) == struct.pack("d", -0.0)
     assert epona.core.try_format_decimal(5e-324) == repr(5e-324)
     assert epona.core.try_format_decimal(float("inf")) is epona.GUARD_FALLBACK
+
+
+@pytest.mark.parametrize("level", [1, 2])
+def test_json_decimal_reports_real_native_work(level):
+    with epona.install(enable_decimal_json=True, enable_tier1=False, enable_tier3=False,
+                       telemetry_level=level) as rt:
+        document = [1.25, -0.0]
+        text = json.dumps(document)
+        assert text == "[1.25, -0.0]"
+        assert json.loads(text) == document
+        assert json.loads("1." + "0" * 70) == 1.0
+        assert json.dumps([]) == "[]"
+        assert json.dumps(["é", 1.0]) == '["\\u00e9", 1.0]'
+        assert json.dumps(5) == "5"
+        assert json.dumps(document, ensure_ascii=False) == text
+        tier2 = rt.stats()["tier2"]
+        stats = tier2["json_decimal"]
+        assert tier2["by_schema_hits"] == {"json_decimal_encode": 1, "json_decimal_decode": 2}
+        assert tier2["by_schema_fallbacks"] == {"json_decimal_encode": 2, "json_decimal_decode": 1}
+        assert stats["encode_attempts"] == stats["decode_attempts"] == 3
+        assert stats["encode_bytes"] == len(text) and stats["encode_decimals"] == 2
+        assert stats["decode_bytes"] == len("1.25-0.0")
+        if level == 2:
+            assert stats["reasons"] == {
+                "decode_lexeme_length": 1, "encode_no_float": 1, "encode_string_representation": 1,
+                "encode_root_representation": 1, "encode_options": 1,
+            }
+        else:
+            assert "reasons" not in stats
+        rt.reset_stats()
+        assert rt.stats()["tier2"]["json_decimal"]["encode_attempts"] == 0
+    assert rt.stats()["tier2"]["hits"] == 0
