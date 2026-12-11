@@ -21,11 +21,7 @@ static int set_pair_index(PyObject *obj, Py_ssize_t rows, uint32_t *out) {
     return 1;
 }
 
-static PyObject *py_set_pairs(PyObject *m, PyObject *args) {
-    (void)m;
-    PyObject *values;
-    Py_ssize_t rows;
-    if (!PyArg_ParseTuple(args, "On:_set_pairs", &values, &rows)) return NULL;
+static PyObject *make_set_pairs(PyObject *values, Py_ssize_t rows) {
     int list = PyList_CheckExact(values);
     if ((!list && !PyTuple_CheckExact(values)) || rows < 0 || rows > UINT32_MAX) Py_RETURN_NONE;
     Py_ssize_t count = list ? PyList_Size(values) : PyTuple_Size(values);
@@ -53,16 +49,20 @@ reject:
     Py_RETURN_NONE;
 }
 
+static PyObject *py_set_pairs(PyObject *m, PyObject *args) {
+    (void)m;
+    PyObject *values;
+    Py_ssize_t rows;
+    if (!PyArg_ParseTuple(args, "On:_set_pairs", &values, &rows)) return NULL;
+    return make_set_pairs(values, rows);
+}
+
 extern void epona_dense_set_batch(const uint64_t *, size_t, size_t, const uint32_t *,
                                   const SetPair *, size_t, uint32_t *, int, int);
 
 #include "set_adaptive.h"
 
-static PyObject *py_set_batch(PyObject *m, PyObject *args) {
-    (void)m;
-    PyObject *snapshot, *pairs;
-    int op = 0, vector = 1, mode = SET_AUTO;
-    if (!PyArg_ParseTuple(args, "OO|ipi:_set_batch", &snapshot, &pairs, &op, &vector, &mode)) return NULL;
+static PyObject *run_set_batch(PyObject *snapshot, PyObject *pairs, int op, int vector, int mode) {
     const EponaSetRows *rows = PyCapsule_GetPointer(snapshot, EPONA_SET_ROWS_CAPSULE);
     if (!rows) return NULL;
     const SetPairPlan *plan = PyCapsule_GetPointer(pairs, SET_PAIRS_CAPSULE);
@@ -96,5 +96,54 @@ static PyObject *py_set_batch(PyObject *m, PyObject *args) {
     }
 done:
     PyMem_Free(results);
+    return output;
+}
+
+static PyObject *py_set_batch(PyObject *m, PyObject *args) {
+    (void)m;
+    PyObject *snapshot, *pairs;
+    int op = 0, vector = 1, mode = SET_AUTO;
+    if (!PyArg_ParseTuple(args, "OO|ipi:_set_batch", &snapshot, &pairs, &op, &vector, &mode)) return NULL;
+    return run_set_batch(snapshot, pairs, op, vector, mode);
+}
+
+PyObject *za_return_fallback(PyObject *module);
+
+static PyObject *py_set_region(PyObject *m, PyObject *args) {
+    PyObject *capsule, *values, *pairs;
+    int op;
+    if (!PyArg_ParseTuple(args, "OOOi:_set_region", &capsule, &values, &pairs, &op)) return NULL;
+    const EponaSetProvider *provider = PyCapsule_GetPointer(capsule, EPONA_SET_PROVIDER_CAPSULE);
+    if (!provider) return NULL;
+    double preparation, stock;
+    int eligible = provider->estimate(values, pairs, op, &preparation, &stock);
+    if (eligible < 0) return NULL;
+    if (!eligible || preparation >= 0.65 * stock) return za_return_fallback(m);
+    Py_ssize_t count = PyList_CheckExact(values) ? PyList_Size(values) : PyTuple_Size(values);
+    PyObject *plan = make_set_pairs(pairs, count);
+    if (!plan) {
+        if (!PyErr_ExceptionMatches(PyExc_MemoryError)) return NULL;
+        PyErr_Clear();
+        return za_return_fallback(m);
+    }
+    if (plan == Py_None) {
+        Py_DECREF(plan);
+        return za_return_fallback(m);
+    }
+    PyObject *snapshot = provider->prepare(values, 0);
+    PyObject *output = NULL;
+    if (snapshot != NULL) {
+        output = snapshot == Py_None ? za_return_fallback(m) : run_set_batch(snapshot, plan, op, 1, SET_AUTO);
+        Py_DECREF(snapshot);
+    }
+    Py_DECREF(plan);
+    if (!output && PyErr_ExceptionMatches(PyExc_MemoryError)) {
+        PyErr_Clear();
+        return za_return_fallback(m);
+    }
+    if (output == Py_None) {
+        Py_DECREF(output);
+        return za_return_fallback(m);
+    }
     return output;
 }

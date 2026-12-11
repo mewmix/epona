@@ -8,6 +8,7 @@ Epona is an experimental accelerator, not a replacement interpreter. CPython rem
 - Prebuilt wheels and compatible cached native artifacts work without Zig. New Tier 3 JIT specializations require Zig 0.14.1. Cold compilation may outweigh savings for short-lived applications.
 - There is no on-stack replacement: a hot function must reach an eligible entry again before native dispatch can occur.
 - Tier 3 supports bounded leaf inlining and self-recursion, not unrestricted interprocedural compilation. General Python heap objects, arbitrary dictionaries, sets and custom class operations are not generally lowered; guarded Tier 1/2 paths may cover specific operations.
+- Tier 3 set algebra is limited to eligible repeated scalar-result comprehensions with exact built-in containers, supported homogeneous keys and integer pair indices. Escaping set results, custom protocols, mixed key families and insufficient reuse use CPython.
 - PEP 709 inlined list comprehensions require CPython 3.12 or later. CPython 3.11 can fall back for those shapes.
 - Direct scripts and Python modules are supported by the CLI; inline `-c` and installed console-entry-point forwarding are not implemented.
 

@@ -56,28 +56,22 @@ static Py_ssize_t sample_pair_index(PyObject *object, Py_ssize_t rows) {
     return (Py_ssize_t)(index < 0 ? index + rows : index);
 }
 
-static PyObject *py_set_admission(PyObject *self, PyObject *args) {
-    (void)self;
-    PyObject *outer, *pairs;
-    int op;
-    if (!PyArg_ParseTuple(args, "OOi:_set_admission", &outer, &pairs, &op)) return NULL;
+static int estimate_set_admission(PyObject *outer, PyObject *pairs, int op,
+                                  double *preparation, double *stock) {
     Py_ssize_t rows = exact_sequence_size(outer), count = exact_sequence_size(pairs);
     size_t members, slots;
     if (count < 16 || count > SET_MEMBER_LIMIT || op < 0 || op > 6 ||
-        !set_row_counts(outer, rows, &members, &slots)) Py_RETURN_NONE;
+        !set_row_counts(outer, rows, &members, &slots)) return 0;
     size_t work = 0;
     Py_ssize_t sample = count < 64 ? count : 64;
     int row_list = PyList_CheckExact(outer), pair_list = PyList_CheckExact(pairs);
     for (Py_ssize_t i = 0; i < sample; i++) {
         PyObject *pair = set_row_at(pairs, pair_list, i * count / sample);
-        if (exact_sequence_size(pair) != 2) Py_RETURN_NONE;
+        if (exact_sequence_size(pair) != 2) return 0;
         int item_list = PyList_CheckExact(pair);
         Py_ssize_t ai = sample_pair_index(set_row_at(pair, item_list, 0), rows);
         Py_ssize_t bi = sample_pair_index(set_row_at(pair, item_list, 1), rows);
-        if (ai < 0 || bi < 0) {
-            if (PyErr_Occurred()) return NULL;
-            Py_RETURN_NONE;
-        }
+        if (ai < 0 || bi < 0) return PyErr_Occurred() ? -1 : 0;
         size_t a = PySet_GET_SIZE(set_row_at(outer, row_list, ai));
         size_t b = PySet_GET_SIZE(set_row_at(outer, row_list, bi));
         size_t small = a < b ? a : b;
@@ -86,8 +80,20 @@ static PyObject *py_set_admission(PyObject *self, PyObject *args) {
         else if (op == 3) work += a;
         else work += small;
     }
-    double preparation = 5000.0 + 40.0 * members + 1.5 * slots + 20.0 * rows + 14.0 * count;
-    double stock = count * (60.0 + 23.0 * work / sample);
+    *preparation = 5000.0 + 40.0 * members + 1.5 * slots + 20.0 * rows + 14.0 * count;
+    *stock = count * (60.0 + 23.0 * work / sample);
+    return 1;
+}
+
+static PyObject *py_set_admission(PyObject *self, PyObject *args) {
+    (void)self;
+    PyObject *outer, *pairs;
+    int op;
+    if (!PyArg_ParseTuple(args, "OOi:_set_admission", &outer, &pairs, &op)) return NULL;
+    double preparation, stock;
+    int status = estimate_set_admission(outer, pairs, op, &preparation, &stock);
+    if (status < 0) return NULL;
+    if (!status) Py_RETURN_NONE;
     return Py_BuildValue("(dd)", preparation, stock);
 }
 
@@ -116,11 +122,7 @@ static int set_key_id(SetKey *table, size_t mask, PyObject *key, Py_hash_t hash,
 
 /* Returns None for guard misses. No Python objects are allocated or retained
  * during traversal, and exact key type checks rule out arbitrary Python calls. */
-static PyObject *py_prepare_set_rows(PyObject *self, PyObject *args) {
-    (void)self;
-    PyObject *outer;
-    int dense;
-    if (!PyArg_ParseTuple(args, "Op:_prepare_set_rows", &outer, &dense)) return NULL;
+static PyObject *prepare_set_rows(PyObject *outer, int dense) {
     int list = PyList_CheckExact(outer);
     Py_ssize_t count = exact_sequence_size(outer);
     size_t members = 0, slots = 0;
@@ -195,4 +197,19 @@ done:
     free_set_rows(rows);
     if (PyErr_Occurred()) return NULL;
     Py_RETURN_NONE;
+}
+
+static PyObject *py_prepare_set_rows(PyObject *self, PyObject *args) {
+    (void)self;
+    PyObject *outer;
+    int dense;
+    if (!PyArg_ParseTuple(args, "Op:_prepare_set_rows", &outer, &dense)) return NULL;
+    return prepare_set_rows(outer, dense);
+}
+
+static PyObject *py_set_provider(PyObject *self, PyObject *ignored) {
+    (void)self;
+    (void)ignored;
+    static EponaSetProvider provider = {prepare_set_rows, estimate_set_admission};
+    return PyCapsule_New(&provider, EPONA_SET_PROVIDER_CAPSULE, NULL);
 }

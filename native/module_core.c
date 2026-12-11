@@ -3179,6 +3179,7 @@ static PyMethodDef module_methods[] = {
     {"_set_pairs", py_set_pairs, METH_VARARGS, NULL},
     {"_set_batch", py_set_batch, METH_VARARGS, NULL},
     {"_set_choice", py_set_choice, METH_VARARGS, NULL},
+    {"_set_region", py_set_region, METH_VARARGS, NULL},
     {"prepared_counts", py_prepared_counts, METH_NOARGS, NULL},
     {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
     {"make_html_escape_capsule", py_make_html_escape_capsule, METH_VARARGS, "Create direct C-ABI SIMD HTML escape kernel capsule."},

@@ -1,10 +1,12 @@
 import itertools
+import gc
 import random
 import struct
 import sys
 
 import pytest
 
+import epona
 from epona.native_loader import core, hook
 
 
@@ -128,3 +130,99 @@ def test_admission_accounts_for_work_and_rejects_single_use():
     prep, stock = hook._set_admission(rows, pairs, 0)
     assert prep < stock * 0.65
     assert hook._set_admission(rows, [(-len(rows) - 1, 1)] * 16, 0) is None
+
+
+def overlap(sets, pairs):
+    return [len(sets[i] & sets[j]) for i, j in pairs]
+
+
+def union_sizes(sets, pairs):
+    return [len(sets[i] | sets[j]) for i, j in pairs]
+
+
+def intersection_sizes(sets, pairs):
+    return [len(sets[i].intersection(sets[j])) for i, j in pairs]
+
+
+def disjoint(sets, pairs):
+    return [sets[i].isdisjoint(sets[j]) for i, j in pairs]
+
+
+def subsets(sets, pairs):
+    return [sets[i].issubset(sets[j]) for i, j in pairs]
+
+
+def escaping(sets, pairs):
+    return [sets[i] & sets[j] for i, j in pairs]
+
+
+def hits(fn):
+    return (hook.code_stats(fn.__code__) or {}).get("hits", 0)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires inlined comprehensions")
+def test_transparent_set_regions_and_lab_inspection():
+    rows = [set(range(i, i + 100)) for i in range(12)]
+    pairs = list(itertools.product(range(len(rows)), repeat=2)) * 24
+    functions = (overlap, union_sizes, intersection_sizes, disjoint, subsets)
+    expected = [fn(rows, pairs) for fn in functions]
+    gc.collect()
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False) as runtime:
+        for fn, reference in zip(functions, expected):
+            for _ in range(8):
+                assert fn(rows, pairs) == reference
+            assert hits(fn) >= 1, fn.__name__
+        inspection = runtime.tier3.analyze_callable(overlap, (rows, pairs))
+        assert inspection["representation"] == "dense"
+        assert inspection["estimated_preparation_ns"] > 0
+        assert inspection["native_backend"].startswith("Zig")
+        for _ in range(4):
+            assert type(escaping(rows, pairs)[0]) is set
+        assert hits(escaping) == 0
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires inlined comprehensions")
+def test_transparent_set_region_guards_and_mutation():
+    rows = [set(range(i, i + 100)) for i in range(16)]
+    pairs = [(-1, 0), (True, False), [0, 1], (0, 1)] * 256
+    gc.collect()
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False):
+        for _ in range(8):
+            assert overlap(rows, pairs) == [len(rows[i].intersection(rows[j])) for i, j in pairs]
+        previous = hits(overlap)
+        assert previous > 0
+        rows[0].clear()
+        rows[0].update(range(16, 116))
+        pairs[0] = (0, 0)
+        assert overlap(rows, pairs)[0] == 100
+        assert hits(overlap) > previous
+        previous = hits(overlap)
+        assert overlap(rows, [(0, 0)]) == [100]
+        assert hits(overlap) == previous
+
+        class TrackingSet(set):
+            def __and__(self, other):
+                events.append("and")
+                return {None}
+
+        events = []
+        rows[0] = TrackingSet(rows[0])
+        assert overlap(rows, pairs)[0] == 1
+        assert events and hits(overlap) == previous
+        rows[0] = set(rows[0])
+        broken = list(pairs)
+        broken[55] = (16, 0)
+        with pytest.raises(IndexError, match="list index out of range"):
+            overlap(rows, broken)
+        assert hits(overlap) == previous
+
+        expected = [91] * len(pairs)
+        original = overlap.__globals__.get("len")
+        overlap.__globals__["len"] = lambda _: 91
+        try:
+            assert overlap(rows, pairs) == expected
+        finally:
+            if original is None:
+                del overlap.__globals__["len"]
+            else:
+                overlap.__globals__["len"] = original

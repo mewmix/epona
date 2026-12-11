@@ -12,7 +12,13 @@ from pathlib import Path
 
 from bitset_reference import real_sets
 
-from epona.native_loader import core, hook
+def stdlib_inputs():
+    rows = real_sets()
+    return rows, list(itertools.combinations(range(len(rows)), 2))
+
+
+def overlap(rows, pairs):
+    return [len(rows[i] & rows[j]) for i, j in pairs]
 
 
 def measure(tasks, repeats):
@@ -44,6 +50,8 @@ def python_ints(rows):
 
 
 def sweep(repeats, source):
+    from epona.native_loader import core, hook
+
     rng = random.Random(1729)
     cases = [('stdlib source', source),
              ('small', [set(rng.sample(range(512), 4)) for _ in range(48)]),
@@ -88,6 +96,8 @@ def sweep(repeats, source):
 
 
 def main():
+    from epona.native_loader import core, hook
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repeats', type=int, default=7)
     parser.add_argument('--output', type=Path)

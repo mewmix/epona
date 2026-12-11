@@ -124,6 +124,13 @@ class Tier3Pipeline:
 
         from epona.tier3.types import TypeKind, observe_value_type
 
+        if (self.config.enable_set_algebra and hasattr(hook, "_set_provider")
+                and sys.version_info >= (3, 12) and len(sample_args) == 2
+                and type(sample_args[0]) in (list, tuple) and sample_args[0]
+                and type(sample_args[0][0]) in (set, frozenset)
+                and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         if (self.config.enable_prepared_sequences and self.config.enable_ir_vm
                 and len(sample_args) == 2 and type(sample_args[0]) is types.FunctionType
                 and self._attach_prepared(code, sample_args, f_globals, f_builtins, full_name)):
@@ -485,6 +492,27 @@ class Tier3Pipeline:
             )
             hook.reject_signature(code, sample_args)
 
+    def _attach_set_region(self, code, sample_args, namespace, builtin_namespace, full_name):
+        from epona.tier3.prepared_sets import match_set_region, set_region_runner
+
+        started = time.perf_counter()
+        plan = match_set_region(code, sample_args, namespace, builtin_namespace)
+        if plan is None:
+            return False
+        watches_len = plan[1] is not None
+        run = set_region_runner(plan, namespace, builtin_namespace)
+        hook.attach_callable(code, run, namespace, builtin_namespace,
+                             watched_global_keys=("len",) if watches_len else (), watch_builtins=watches_len)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=("set rows", "index pairs"), compile_ms=elapsed,
+            optimizations=("set:prepared-batch",), reason="Complete prepared set-algebra region",
+        ))
+        return True
+
     def _attach_prepared(self, code, sample_args, namespace, builtin_namespace, full_name):
         from epona.tier3.prepared import try_prepare
 
@@ -534,6 +562,8 @@ class Tier3Pipeline:
             compiler_free=not self.config.enable_zig_jit,
             prepared_sequences=(self.config.enable_prepared_sequences and self.config.enable_ir_vm
                                 and sys.version_info[:2] == (3, 12)),
+            **({"set_algebra": self.config.enable_set_algebra and sys.version_info >= (3, 12)}
+               if hasattr(hook, "_set_provider") else {}),
         )
         self._installed = True
         return True
@@ -564,6 +594,12 @@ class Tier3Pipeline:
         code = getattr(fn, "__code__", None)
         if code is None:
             return {"eligible": False, "reason": "not a Python function"}
+        if self.config.enable_set_algebra and hasattr(hook, "_set_provider") and sys.version_info >= (3, 12):
+            from epona.tier3.prepared_sets import describe_set_region, match_set_region
+
+            plan = match_set_region(code, sample_args, fn.__globals__, fn.__builtins__) if type(fn) is types.FunctionType else None
+            if plan is not None:
+                return {"eligible": True, "qualname": code.co_qualname, **describe_set_region(plan, sample_args)}
         observed = tuple(observe_value_type(a) for a in sample_args)
         try:
             ir = lift_code_to_ir(

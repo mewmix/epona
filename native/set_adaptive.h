@@ -148,7 +148,18 @@ static PyObject *py_set_choice(PyObject *m, PyObject *args) {
     }
     const SetChoice choice = choose_set_representation(rows, pairs);
     const char *label = choice.selected == SET_DENSE ? "dense" : choice.selected == SET_MIXED ? "mixed" : "sparse";
-    return Py_BuildValue("{s:s,s:d,s:d,s:d,s:n,s:n}", "representation", rows->dense ? "dense" : label,
+    const char *backend = "Zig sparse merge/gallop";
+    if (rows->dense || choice.selected != SET_SPARSE) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+        backend = "Zig ARM64 NEON";
+#elif defined(__x86_64__) || defined(_M_X64)
+        backend = "Zig x86-64 SSE2";
+#else
+        backend = "Zig portable word operations";
+#endif
+    }
+    return Py_BuildValue("{s:s,s:s,s:d,s:d,s:d,s:n,s:n}", "representation", rows->dense ? "dense" : label,
+                         "native_backend", backend,
                          "dense_estimated_ns", choice.dense_cost, "sparse_estimated_ns", choice.sparse_cost,
                          "mixed_estimated_ns", choice.mixed_cost, "dense_bytes", (Py_ssize_t)choice.dense_bytes,
                          "mixed_bytes", (Py_ssize_t)choice.mixed_bytes);
