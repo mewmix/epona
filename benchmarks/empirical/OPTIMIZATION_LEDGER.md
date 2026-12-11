@@ -434,3 +434,7 @@ The native decimal bridge reports successful documents on encode and successful 
 ## Backend selection diagnostics
 
 Complete mathematical and structural matches decide algorithmic precedence before local lowering. The cold JIT heuristic accounts for estimated allocation sites, output boxing and dependency guards alongside existing operation, unboxing and specialization costs. These estimates explain the admission decision and are not measurements of individual machine instructions. The verified VM uses the existing compiler-free path. Focused kernel, VM, JIT, cached manifest and prepared sequence tests passed. The combined regression suite supplies the application performance gate. [Pipeline](../../docs/ARCHITECTURE.md#tier-3-compilation-pipeline-srceponatier3)
+
+## Combined optimization qualification
+
+The installed-wheel smoke test runs the independent squares, bitwise, byte count and reduction fixtures with defaults, each experimental feature, and all features together. The paired Linux runs verified the desired native kernels and matching results. Longer follow-ups recorded 1.00× and 0.99× warm on the existing reduction and bitwise paths. The complete-process bitwise measurement remained lower and is documented with the startup control. The operation lab passed its subprocess, instruction-counting, and JIT disassembly checks. [Paired results and qualification](../../docs/research/OPTIMIZATION_PRECEDENCE.md)
