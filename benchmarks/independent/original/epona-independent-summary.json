@@ -1,0 +1,1094 @@
+[
+  {
+    "case": "json_medical_roundtrip",
+    "med": {
+      "stock": {
+        "wall_ms": 6.5771274,
+        "cpu_ms": 6.5771404,
+        "process_ms": 767.477496,
+        "first_ms": 8.408673,
+        "rss_kib": 98832,
+        "install_ms": 0.00042
+      },
+      "default": {
+        "wall_ms": 7.2170817,
+        "cpu_ms": 7.217098099999999,
+        "process_ms": 818.508367,
+        "first_ms": 6.884263,
+        "rss_kib": 99656,
+        "install_ms": 20.749968
+      },
+      "experimental": {
+        "wall_ms": 4.2002664,
+        "cpu_ms": 4.1986451,
+        "process_ms": 736.201808,
+        "first_ms": 5.572024,
+        "rss_kib": 99904,
+        "install_ms": 23.172271
+      }
+    },
+    "warm": {
+      "default": 0.9113278293634948,
+      "experimental": 1.5658833925391018
+    },
+    "process": {
+      "default": 0.9376538187544269,
+      "experimental": 1.0424824927895313
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "json_survey_roundtrip",
+    "med": {
+      "stock": {
+        "wall_ms": 16.9340076,
+        "cpu_ms": 16.905599000000002,
+        "process_ms": 783.444078,
+        "first_ms": 25.847997,
+        "rss_kib": 105244,
+        "install_ms": 0.000361
+      },
+      "default": {
+        "wall_ms": 24.3561104,
+        "cpu_ms": 24.356000599999998,
+        "process_ms": 790.464338,
+        "first_ms": 16.514469,
+        "rss_kib": 105624,
+        "install_ms": 22.205933
+      },
+      "experimental": {
+        "wall_ms": 21.4112948,
+        "cpu_ms": 21.4114272,
+        "process_ms": 780.490044,
+        "first_ms": 13.566262,
+        "rss_kib": 106732,
+        "install_ms": 22.17747
+      }
+    },
+    "warm": {
+      "default": 0.6952673198590856,
+      "experimental": 0.7908913383416682
+    },
+    "process": {
+      "default": 0.9911188150274276,
+      "experimental": 1.0037848452042522
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "requests_inventory",
+    "med": {
+      "stock": {
+        "wall_ms": 0.871771875,
+        "cpu_ms": 0.871642125,
+        "process_ms": 685.860595,
+        "first_ms": 1.552522,
+        "rss_kib": 97296,
+        "install_ms": 0.00034
+      },
+      "default": {
+        "wall_ms": 0.86627175,
+        "cpu_ms": 0.866119,
+        "process_ms": 743.484635,
+        "first_ms": 1.365757,
+        "rss_kib": 99140,
+        "install_ms": 24.580319
+      },
+      "experimental": {
+        "wall_ms": 0.893855875,
+        "cpu_ms": 0.894006625,
+        "process_ms": 695.904137,
+        "first_ms": 1.48628,
+        "rss_kib": 99140,
+        "install_ms": 25.245624
+      }
+    },
+    "warm": {
+      "default": 1.0063491912324278,
+      "experimental": 0.9752935561339796
+    },
+    "process": {
+      "default": 0.922494645770319,
+      "experimental": 0.9855676357331383
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "jsonschema_medical",
+    "med": {
+      "stock": {
+        "wall_ms": 61.193729,
+        "cpu_ms": 61.193061,
+        "process_ms": 1826.631965,
+        "first_ms": 59.661375,
+        "rss_kib": 118292,
+        "install_ms": 0.000791
+      },
+      "default": {
+        "wall_ms": 0.30361,
+        "cpu_ms": 0.301918,
+        "process_ms": 1664.006111,
+        "first_ms": 0.494426,
+        "rss_kib": 120896,
+        "install_ms": 38.655257
+      },
+      "experimental": {
+        "wall_ms": 0.318941,
+        "cpu_ms": 0.317151,
+        "process_ms": 1615.094532,
+        "first_ms": 0.484071,
+        "rss_kib": 120900,
+        "install_ms": 46.064991
+      }
+    },
+    "warm": {
+      "default": 201.5537334079905,
+      "experimental": 191.8653575426176
+    },
+    "process": {
+      "default": 1.0977315244967871,
+      "experimental": 1.130975264177292
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 1,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 1,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 1,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 1,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 1,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 1,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "pydantic_survey",
+    "med": {
+      "stock": {
+        "wall_ms": 19.6778265,
+        "cpu_ms": 19.67745575,
+        "process_ms": 818.13217,
+        "first_ms": 21.585813,
+        "rss_kib": 112956,
+        "install_ms": 0.000721
+      },
+      "default": {
+        "wall_ms": 23.43841175,
+        "cpu_ms": 23.4360805,
+        "process_ms": 818.296812,
+        "first_ms": 20.906538,
+        "rss_kib": 113860,
+        "install_ms": 22.432822
+      },
+      "experimental": {
+        "wall_ms": 19.6758815,
+        "cpu_ms": 19.67607625,
+        "process_ms": 854.171688,
+        "first_ms": 26.043187,
+        "rss_kib": 114032,
+        "install_ms": 23.598193
+      }
+    },
+    "warm": {
+      "default": 0.8395546042064902,
+      "experimental": 1.000098851987902
+    },
+    "process": {
+      "default": 0.9997987991672634,
+      "experimental": 0.9578076415944144
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "jinja_inventory",
+    "med": {
+      "stock": {
+        "wall_ms": 3.872511,
+        "cpu_ms": 3.87246375,
+        "process_ms": 732.765676,
+        "first_ms": 4.6395,
+        "rss_kib": 102292,
+        "install_ms": 0.000431
+      },
+      "default": {
+        "wall_ms": 2.80283825,
+        "cpu_ms": 2.80299675,
+        "process_ms": 767.435024,
+        "first_ms": 3.762724,
+        "rss_kib": 103136,
+        "install_ms": 31.334181
+      },
+      "experimental": {
+        "wall_ms": 2.81111175,
+        "cpu_ms": 2.81118125,
+        "process_ms": 768.528863,
+        "first_ms": 3.465609,
+        "rss_kib": 103244,
+        "install_ms": 29.770532
+      }
+    },
+    "warm": {
+      "default": 1.3816391295501977,
+      "experimental": 1.3775727699192322
+    },
+    "process": {
+      "default": 0.9548243865398565,
+      "experimental": 0.9534653950921294
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 26512
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 26512
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 26512
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 26512
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 26512
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 26512
+        }
+      ]
+    }
+  },
+  {
+    "case": "networkx_digits",
+    "med": {
+      "stock": {
+        "wall_ms": 178.648894,
+        "cpu_ms": 178.60334,
+        "process_ms": 1611.736979,
+        "first_ms": 170.120916,
+        "rss_kib": 113172,
+        "install_ms": 0.001171
+      },
+      "default": {
+        "wall_ms": 10.491096,
+        "cpu_ms": 10.491058,
+        "process_ms": 1009.359763,
+        "first_ms": 12.133974,
+        "rss_kib": 113992,
+        "install_ms": 31.512995
+      },
+      "experimental": {
+        "wall_ms": 10.336281,
+        "cpu_ms": 10.336348,
+        "process_ms": 1090.720433,
+        "first_ms": 14.044752,
+        "rss_kib": 114096,
+        "install_ms": 33.982588
+      }
+    },
+    "warm": {
+      "default": 17.028620651264653,
+      "experimental": 17.283672338242354
+    },
+    "process": {
+      "default": 1.596791390028889,
+      "experimental": 1.477681108959293
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 3,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 3,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 3,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 3,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 3,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 3,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "pandas_report",
+    "med": {
+      "stock": {
+        "wall_ms": 29.1063866,
+        "cpu_ms": 29.1019788,
+        "process_ms": 894.256041,
+        "first_ms": 26.694923,
+        "rss_kib": 111692,
+        "install_ms": 0.000351
+      },
+      "default": {
+        "wall_ms": 29.746440999999997,
+        "cpu_ms": 29.74576,
+        "process_ms": 952.776435,
+        "first_ms": 28.1296,
+        "rss_kib": 112872,
+        "install_ms": 23.329571
+      },
+      "experimental": {
+        "wall_ms": 32.380499,
+        "cpu_ms": 32.379953,
+        "process_ms": 963.640617,
+        "first_ms": 35.879221,
+        "rss_kib": 114116,
+        "install_ms": 24.073114
+      }
+    },
+    "warm": {
+      "default": 0.9784829923014993,
+      "experimental": 0.8988862895534747
+    },
+    "process": {
+      "default": 0.9385790917467433,
+      "experimental": 0.9279974559229273
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "sqlalchemy_report",
+    "med": {
+      "stock": {
+        "wall_ms": 2.86744025,
+        "cpu_ms": 2.86713175,
+        "process_ms": 971.736806,
+        "first_ms": 4.66203,
+        "rss_kib": 117268,
+        "install_ms": 0.001231
+      },
+      "default": {
+        "wall_ms": 3.0937495,
+        "cpu_ms": 3.09375325,
+        "process_ms": 1049.896922,
+        "first_ms": 4.985889,
+        "rss_kib": 117268,
+        "install_ms": 25.191847
+      },
+      "experimental": {
+        "wall_ms": 3.0091195,
+        "cpu_ms": 3.00893225,
+        "process_ms": 1003.369443,
+        "first_ms": 4.554478,
+        "rss_kib": 117392,
+        "install_ms": 26.776836
+      }
+    },
+    "warm": {
+      "default": 0.9268495235312362,
+      "experimental": 0.9529167086916953
+    },
+    "process": {
+      "default": 0.9255544860050557,
+      "experimental": 0.9684735894433651
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "pygments_source",
+    "med": {
+      "stock": {
+        "wall_ms": 42.74055,
+        "cpu_ms": 42.739359,
+        "process_ms": 897.633692,
+        "first_ms": 48.519306,
+        "rss_kib": 98964,
+        "install_ms": 0.000731
+      },
+      "default": {
+        "wall_ms": 42.763692,
+        "cpu_ms": 42.762743,
+        "process_ms": 877.446065,
+        "first_ms": 43.568697,
+        "rss_kib": 99880,
+        "install_ms": 22.300269
+      },
+      "experimental": {
+        "wall_ms": 46.335939,
+        "cpu_ms": 46.336126,
+        "process_ms": 919.163615,
+        "first_ms": 43.775201,
+        "rss_kib": 100016,
+        "install_ms": 25.293875
+      }
+    },
+    "warm": {
+      "default": 0.9994588399897745,
+      "experimental": 0.9224060399423436
+    },
+    "process": {
+      "default": 1.023007256861993,
+      "experimental": 0.9765766152525521
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "sklearn_digits",
+    "med": {
+      "stock": {
+        "wall_ms": 12.8943105,
+        "cpu_ms": 12.895039,
+        "process_ms": 1542.456855,
+        "first_ms": 14.354545,
+        "rss_kib": 161588,
+        "install_ms": 0.000811
+      },
+      "default": {
+        "wall_ms": 12.994293,
+        "cpu_ms": 12.993826,
+        "process_ms": 1590.424809,
+        "first_ms": 16.219412,
+        "rss_kib": 164008,
+        "install_ms": 45.076958
+      },
+      "experimental": {
+        "wall_ms": 12.524752,
+        "cpu_ms": 12.524299,
+        "process_ms": 1592.816917,
+        "first_ms": 14.047815,
+        "rss_kib": 164152,
+        "install_ms": 38.037711
+      }
+    },
+    "warm": {
+      "default": 0.9923056606465622,
+      "experimental": 1.029506252898261
+    },
+    "process": {
+      "default": 0.9698395336085328,
+      "experimental": 0.9683830191263594
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  },
+  {
+    "case": "html_extract",
+    "med": {
+      "stock": {
+        "wall_ms": 109.685891,
+        "cpu_ms": 109.683601,
+        "process_ms": 1421.509596,
+        "first_ms": 106.373401,
+        "rss_kib": 142108,
+        "install_ms": 0.000962
+      },
+      "default": {
+        "wall_ms": 105.2133775,
+        "cpu_ms": 105.2073415,
+        "process_ms": 1666.169545,
+        "first_ms": 130.24686,
+        "rss_kib": 143676,
+        "install_ms": 39.865883
+      },
+      "experimental": {
+        "wall_ms": 111.084031,
+        "cpu_ms": 110.5979755,
+        "process_ms": 1494.984073,
+        "first_ms": 106.561377,
+        "rss_kib": 143808,
+        "install_ms": 33.240215
+      }
+    },
+    "warm": {
+      "default": 1.0425089813317703,
+      "experimental": 0.9874136724476626
+    },
+    "process": {
+      "default": 0.8531602322619576,
+      "experimental": 0.9508526690504749
+    },
+    "parity": true,
+    "hits": {
+      "stock": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "default": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ],
+      "experimental": [
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        },
+        {
+          "tier1": 0,
+          "tier2": 0,
+          "tier3": 0
+        }
+      ]
+    }
+  }
+]
