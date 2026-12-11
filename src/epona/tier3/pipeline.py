@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import os
+import sys
 import time
 import types
 
@@ -95,6 +96,11 @@ class Tier3Pipeline:
 
         from epona.tier3.types import TypeKind, observe_value_type
 
+        if (self.config.enable_prepared_sequences and self.config.enable_ir_vm
+                and len(sample_args) == 2 and type(sample_args[0]) is types.FunctionType
+                and self._attach_prepared(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         observed = tuple(observe_value_type(a) for a in sample_args)
         arg_type_names = tuple(t.value for t in observed)
 
@@ -118,6 +124,7 @@ class Tier3Pipeline:
         elem_kinds = tuple(t.elem_guard_code for t in observed)
         manifest = None
         cached = None
+        try_evolution = self.config.enable_scalar_evolution and self.config.enable_ir_vm
         use_manifest = self.config.enable_disk_cache and self.config.enable_zig_jit
         if use_manifest:
             manifest = self.compiler.manifest_path(code, arg_type_names, f_globals, f_builtins)
@@ -166,7 +173,7 @@ class Tier3Pipeline:
                 funcobj=funcobj,
             )
             from epona.tier3.optimizer import optimize_ir
-            optimize_ir(ir)
+            optimize_ir(ir, enable_scalar_evolution=try_evolution)
         except LiftError as err:
             if getattr(err, "stable", True) and manifest is not None:
                 try:
@@ -295,7 +302,8 @@ class Tier3Pipeline:
         # Fast path 1b: Compiler-free unboxed Zig Typed-IR VM inside `_epona_core.abi3.so`!
         # Used whenever Zig JIT is disabled or unavailable, delivering <0.2 ms specialization
         # with zero external compiler and full dependency/closure guard safety.
-        if (not self.config.enable_zig_jit or not self.compiler.available) and self.config.enable_ir_vm:
+        evolved = any(opt.startswith("strength:") for opt in ir.optimizations_applied)
+        if self.config.enable_ir_vm and (evolved or not self.config.enable_zig_jit or not self.compiler.available):
             if (ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16) and hasattr(
                 hook, "attach_native_capsule"
             ):
@@ -335,6 +343,11 @@ class Tier3Pipeline:
                         )
                     )
                     return
+
+        if evolved:
+            # The transformation is qualified for the checked precompiled VM.
+            hook.reject_signature(code, sample_args)
+            return
 
         # Profitability admission gate (active for production thresholds; explicit low-threshold
         # unit tests with hot_threshold < 16 bypass the minimum-work floor so small test kernels run).
@@ -435,6 +448,31 @@ class Tier3Pipeline:
             )
             hook.reject_signature(code, sample_args)
 
+    def _attach_prepared(self, code, sample_args, namespace, builtin_namespace, full_name):
+        from epona.tier3.prepared import try_prepare
+
+        started = time.perf_counter()
+        plan = try_prepare(code, sample_args, namespace, builtin_namespace,
+                           scalar_evolution=self.config.enable_scalar_evolution)
+        if plan is None:
+            return False
+        run, ir, kind = plan
+        sequence = kind.tup2_seq_type
+        hook.attach_callable(
+            code, run, namespace, builtin_namespace,
+            arg_types=(types.FunctionType, sequence.py_guard_type),
+            elem_kinds=(0, sequence.elem_guard_code),
+        )
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-vm", arg_types=("function", sequence.value), compile_ms=elapsed,
+            cache_hit=True, optimizations=tuple(ir.optimizations_applied) + ("vm:prepared-sequence",),
+        ))
+        return True
+
     def install(self) -> bool:
         if self._installed or not HOOK_AVAILABLE:
             return False
@@ -450,6 +488,8 @@ class Tier3Pipeline:
             telemetry_level=tlevel,
             excluded_prefixes=self.config.excluded_module_prefixes,
             compiler_free=not self.config.enable_zig_jit,
+            prepared_sequences=(self.config.enable_prepared_sequences and self.config.enable_ir_vm
+                                and sys.version_info[:2] == (3, 12)),
         )
         self._installed = True
         return True

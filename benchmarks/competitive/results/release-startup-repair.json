@@ -1,0 +1,167 @@
+[
+  {
+    "pair": 0,
+    "mode": "bare",
+    "ms": 16.327394
+  },
+  {
+    "pair": 0,
+    "mode": "candidate",
+    "ms": 34.185678
+  },
+  {
+    "pair": 0,
+    "mode": "parent",
+    "ms": 61.031612
+  },
+  {
+    "pair": 1,
+    "mode": "bare",
+    "ms": 15.301636
+  },
+  {
+    "pair": 1,
+    "mode": "candidate",
+    "ms": 28.294192
+  },
+  {
+    "pair": 1,
+    "mode": "parent",
+    "ms": 32.430212
+  },
+  {
+    "pair": 2,
+    "mode": "bare",
+    "ms": 47.146969
+  },
+  {
+    "pair": 2,
+    "mode": "candidate",
+    "ms": 21.366265
+  },
+  {
+    "pair": 2,
+    "mode": "parent",
+    "ms": 44.891212
+  },
+  {
+    "pair": 3,
+    "mode": "candidate",
+    "ms": 29.145544
+  },
+  {
+    "pair": 3,
+    "mode": "parent",
+    "ms": 40.431444
+  },
+  {
+    "pair": 3,
+    "mode": "bare",
+    "ms": 15.496237
+  },
+  {
+    "pair": 4,
+    "mode": "candidate",
+    "ms": 23.228761
+  },
+  {
+    "pair": 4,
+    "mode": "parent",
+    "ms": 32.374764
+  },
+  {
+    "pair": 4,
+    "mode": "bare",
+    "ms": 20.618044
+  },
+  {
+    "pair": 5,
+    "mode": "candidate",
+    "ms": 26.499547
+  },
+  {
+    "pair": 5,
+    "mode": "bare",
+    "ms": 14.655211
+  },
+  {
+    "pair": 5,
+    "mode": "parent",
+    "ms": 43.64195
+  },
+  {
+    "pair": 6,
+    "mode": "candidate",
+    "ms": 26.082746
+  },
+  {
+    "pair": 6,
+    "mode": "parent",
+    "ms": 37.978588
+  },
+  {
+    "pair": 6,
+    "mode": "bare",
+    "ms": 18.319135
+  },
+  {
+    "pair": 7,
+    "mode": "parent",
+    "ms": 62.191658
+  },
+  {
+    "pair": 7,
+    "mode": "candidate",
+    "ms": 27.883514
+  },
+  {
+    "pair": 7,
+    "mode": "bare",
+    "ms": 14.691471
+  },
+  {
+    "pair": 8,
+    "mode": "candidate",
+    "ms": 63.11794
+  },
+  {
+    "pair": 8,
+    "mode": "parent",
+    "ms": 110.938813
+  },
+  {
+    "pair": 8,
+    "mode": "bare",
+    "ms": 22.652883
+  },
+  {
+    "pair": 9,
+    "mode": "parent",
+    "ms": 31.520424
+  },
+  {
+    "pair": 9,
+    "mode": "candidate",
+    "ms": 28.086353
+  },
+  {
+    "pair": 9,
+    "mode": "bare",
+    "ms": 16.54108
+  },
+  {
+    "pair": 10,
+    "mode": "parent",
+    "ms": 59.61972
+  },
+  {
+    "pair": 10,
+    "mode": "candidate",
+    "ms": 23.84347
+  },
+  {
+    "pair": 10,
+    "mode": "bare",
+    "ms": 20.622047
+  }
+]

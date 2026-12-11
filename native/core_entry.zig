@@ -7,6 +7,7 @@ comptime {
     _ = @import("ir_vm.zig");
     _ = @import("math_wide.zig");
     _ = @import("text_kernels.zig");
+    _ = @import("decimal.zig");
     _ = @import("graph_kernels.zig");
 }
 

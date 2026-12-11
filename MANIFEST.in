@@ -1,2 +1,2 @@
-recursive-include native *.c *.zig *.py
+recursive-include native *.c *.h *.zig *.py
 include README.md

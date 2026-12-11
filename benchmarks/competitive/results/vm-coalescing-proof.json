@@ -1,0 +1,5 @@
+{
+  "no_interfering_slot_write": "unsat",
+  "overwritten_slot_can_change_snapshot": "sat",
+  "same_instruction_reads_before_writing": "unsat"
+}

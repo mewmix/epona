@@ -37,6 +37,10 @@ def bitwise_sum(n):
     return total
 
 
+def unsupported_text_operation(value):
+    return value.removeprefix("test:")
+
+
 # Even with the default JIT option enabled, unavailable Zig must not prevent
 # structural native dispatch or safe fallback for unmatched code.
 with patch("epona.tier3.compiler.find_zig_executable", return_value=None):
@@ -47,8 +51,10 @@ with patch("epona.tier3.compiler.find_zig_executable", return_value=None):
             assert sum_loop(xs) == 499500
             assert triangle(101) == 5050
             assert bitwise_sum(101) == 5051
+            assert unsupported_text_operation("test:fallback") == "fallback"
         assert hook.code_stats(sum_loop.__code__)["hits"] > 0
         assert hook.code_stats(triangle.__code__)["hits"] > 0
-        assert hook.code_stats(bitwise_sum.__code__)["hits"] == 0
+        assert hook.code_stats(bitwise_sum.__code__)["hits"] > 0
+        assert (hook.code_stats(unsupported_text_operation.__code__) or {}).get("hits", 0) == 0
         assert rt.stats()["tier3"]["zig_compiled"] == 0
 print("Installed native wheel: compiler-free native dispatch and fallback verified")

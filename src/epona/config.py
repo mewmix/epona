@@ -50,6 +50,7 @@ class AccelConfig:
         "enable_tier2",
         "enable_tier3",
         "enable_pydantic_override",
+        "enable_decimal_json",
         "hot_threshold",
         "loop_threshold",
         "_cache_dir",
@@ -60,6 +61,8 @@ class AccelConfig:
         "enable_disk_cache",
         "enable_zig_jit",
         "enable_ir_vm",
+        "enable_scalar_evolution",
+        "enable_prepared_sequences",
         "enable_gil_release",
         "gil_release_min_work",
         "measure_native_time",
@@ -77,6 +80,7 @@ class AccelConfig:
         enable_tier2: bool = True,
         enable_tier3: bool = True,
         enable_pydantic_override: bool = False,
+        enable_decimal_json: bool = False,
         hot_threshold: int = 16,
         loop_threshold: int = 2,
         cache_dir: Any = None,
@@ -87,6 +91,8 @@ class AccelConfig:
         enable_disk_cache: bool = True,
         enable_zig_jit: bool = True,
         enable_ir_vm: bool = True,
+        enable_scalar_evolution: bool = False,
+        enable_prepared_sequences: bool = False,
         enable_gil_release: bool = True,
         gil_release_min_work: int = 2048,
         measure_native_time: bool = False,
@@ -102,6 +108,7 @@ class AccelConfig:
         # Empirically, Rust pydantic_core outperforms abi3 single-item BaseModel construction on trivial
         # models without Python validators; keep opt-in while jsonschema/batch/fused schemas run by default.
         self.enable_pydantic_override = enable_pydantic_override
+        self.enable_decimal_json = enable_decimal_json
         self.hot_threshold = hot_threshold
         self.loop_threshold = loop_threshold
         self._cache_dir = cache_dir
@@ -112,6 +119,8 @@ class AccelConfig:
         self.enable_disk_cache = enable_disk_cache
         self.enable_zig_jit = enable_zig_jit
         self.enable_ir_vm = enable_ir_vm
+        self.enable_scalar_evolution = enable_scalar_evolution
+        self.enable_prepared_sequences = enable_prepared_sequences
         self.enable_gil_release = enable_gil_release
         self.gil_release_min_work = gil_release_min_work
         self.measure_native_time = measure_native_time

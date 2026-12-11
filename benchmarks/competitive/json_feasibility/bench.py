@@ -14,15 +14,23 @@ import subprocess
 import sys
 import time
 
-from lab import experiment
+from lab import DECODER_PROBES, NUMERIC, experiment
 from workloads import APPLICATIONS, CONTROLS, setup
 
 
-EQUIVALENT = ('orjson', 'msgspec', 'simdjson', 'yyjson')
-TRANSPARENT = ('stock', 'frontier', 'control', 'candidate')
+EQUIVALENT = ('orjson', 'msgspec', 'simdjson', 'fastsimdjson', 'yyjson')
+PROBES = ('control', 'candidate', *DECODER_PROBES, *NUMERIC)
+EPONA = ('frontier', 'integrated_numeric', *PROBES)
+TRANSPARENT = ('stock', *EPONA)
 
 
-def make_function(case, engine, contract):
+def make_function(case, engine, contract, module=None):
+    if case.startswith('numeric-'):
+        if contract != 'transparent':
+            raise ValueError('Use the paired numeric component contract')
+        from numeric_workloads import numeric_setup
+
+        return numeric_setup(case, module)
     fn, args, units, size = setup(case)
     if contract == 'transparent':
         return fn, args, units, size
@@ -46,6 +54,10 @@ def make_function(case, engine, contract):
 
             def fn(text):
                 return parser.parse(text, recursive=True)
+        elif engine == 'fastsimdjson':
+            import fastsimdjson
+
+            fn = fastsimdjson.loads
         elif engine == 'yyjson':
             import yyjson_bridge
 
@@ -92,20 +104,37 @@ def worker(engine, case, contract, warm_calls):
     started = time.perf_counter_ns()
     with ExitStack() as stack:
         runtime = None
-        if engine in ('frontier', 'control', 'candidate'):
+        if engine in EPONA:
             import epona
 
             assert epona.CORE_AVAILABLE and epona.HOOK_AVAILABLE
-            runtime = stack.enter_context(epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2))
-        if engine in ('control', 'candidate'):
-            stack.enter_context(experiment(engine))
-        fn, args, units, size = make_function(case, engine, contract)
+            runtime = stack.enter_context(epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2,
+                                                       enable_decimal_json=engine == 'integrated_numeric'))
+        stats = None
+        scan_stats = None
+        module = None
+        if engine in PROBES:
+            module = stack.enter_context(experiment(engine))
+            stats = getattr(module, '_epona_shape_stats', None)
+            scan_stats = getattr(module, '_epona_scan_stats', None)
+        fn, args, units, size = make_function(case, engine, contract, module)
+        decimal_before = epona.core.decimal_counts() if engine == 'integrated_numeric' else None
+        before = stats() if stats else ()
+        scan_before = scan_stats() if scan_stats else ()
         first, first_ns, first_cpu = timed(fn, args, 1)
         del first
         result, warm_ns, warm_cpu = timed(fn, args, warm_calls)
         ready_ns = time.perf_counter_ns() - started
         rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         telemetry = runtime.stats()['tier3'] if runtime else {}
+        counters = dict(zip(('shape_hits', 'shape_misses', 'shape_disabled', 'raw_hits'),
+                            (after - start for start, after in zip(before, stats())))) if stats else {}
+        if scan_stats:
+            counters.update(zip(('scan_spans', 'scan_units_skipped', 'scan_avx2_spans'),
+                                (after - start for start, after in zip(scan_before, scan_stats()))))
+        if decimal_before is not None:
+            counters.update(zip(('decimal_reads', 'decimal_writes'),
+                                (end - start for start, end in zip(decimal_before, epona.core.decimal_counts()))))
         if size is None and isinstance(result, (str, bytes)):
             size = len(result.encode('utf-8', 'surrogatepass')) if isinstance(result, str) else len(result)
         if case.startswith('requests-dump-'):
@@ -121,6 +150,7 @@ def worker(engine, case, contract, warm_calls):
             'bytes_per_call': size, 'native_hits': telemetry.get('native_hits', 0),
             'compile_triggers': telemetry.get('compile_triggers', 0),
             'result_sha256': result_digest(result, case, contract),
+            **counters,
             'text_sha256': (hashlib.sha256(result.encode('utf-8', 'surrogatepass')).hexdigest()
                             if isinstance(result, str) else None),
         }
@@ -141,7 +171,7 @@ def runs_per_worker(case):
 def run(args):
     os.sched_setaffinity(0, {args.cpu})
     modules = {}
-    for name in ('orjson', 'msgspec', 'pysimdjson', 'requests', 'Django', 'web3', 'pyperformance'):
+    for name in ('orjson', 'msgspec', 'pysimdjson', 'fastsimdjson', 'requests', 'Django', 'web3', 'pyperformance'):
         try:
             modules[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
@@ -153,16 +183,20 @@ def run(args):
         if args.contract != 'transparent' and case in (*APPLICATIONS, *CONTROLS):
             raise ValueError('Use the transparent contract for application and fallback cases')
         for engine in args.engine:
-            if case.startswith('dump-') and engine in ('simdjson', 'yyjson-parse'):
-                exclusions.append({'case': case, 'engine': engine, 'reason': 'no native encoding API for Python objects'})
-                continue
+            if case.startswith('dump-'):
+                if engine in ('simdjson', 'yyjson-parse'):
+                    exclusions.append({'case': case, 'engine': engine, 'reason': 'no native encoding API for Python objects'})
+                    continue
+                if engine == 'fastsimdjson':
+                    exclusions.append({'case': case, 'engine': engine, 'reason': 'only decoding is compared for this engine'})
+                    continue
             jobs.append((case, engine))
     for block in range(args.samples):
         rng.shuffle(jobs)
         for case, engine in jobs:
             env = dict(os.environ, PYTHONHASHSEED='0')
             paths = [env['EPONA_JSON_LAB']]
-            if engine in ('frontier', 'control', 'candidate'):
+            if engine in EPONA:
                 paths.append(env['EPONA_JSON_FRONTIER'])
                 env['PATH'] = '/nonexistent'
             env['PYTHONPATH'] = os.pathsep.join(paths)

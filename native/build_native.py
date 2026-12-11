@@ -104,6 +104,9 @@ def _build_windows(
             "-mcpu=baseline",
             "-target",
             zig_target,
+            # MSVC links this object directly and does not supply Zig's wide
+            # integer division/remainder helpers.
+            "-fcompiler-rt",
             "-lc",
             include,
             f"-femit-bin={core_obj}",

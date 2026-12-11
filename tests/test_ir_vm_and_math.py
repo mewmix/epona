@@ -165,7 +165,35 @@ def test_ir_vm_deopt_overflow_divzero_bounds_and_invalidation():
         assert uses_helper(10) == sum(i * 3 + 5 for i in range(10))
 
 
-# =========================================================================
+def test_ir_vm_coalescing_keeps_snapshots_and_branch_values():
+    def update(xs, a, b):
+        total = 0
+        for x in xs:
+            a, b = b, a
+            if x > 0:
+                a += x
+            else:
+                b -= x
+            total += a - b
+        return a, b, total
+
+    rng = random.Random(51320)
+    samples = [
+        ([rng.randint(-12, 12) for _ in range(length)], rng.randint(-200, 200), rng.randint(-200, 200))
+        for length in range(1, 50)
+    ]
+    samples += [([], 10, 20), ([2 ** 63 - 1, 20], 25, 42), ([2 ** 70], 0, 0)]
+    expected = [update(*args) for args in samples]
+    with epona.install(enable_tier1=False, enable_tier2=False, enable_zig_jit=False,
+                       enable_ir_vm=True, hot_threshold=4, loop_threshold=2) as runtime:
+        for _ in range(5):
+            assert update(*samples[0]) == expected[0]
+        assert runtime.stats()["tier3"]["vm_compiled"] >= 1
+        assert epona.hook.code_stats(update.__code__)["hits"] >= 2
+        assert [update(*args) for args in samples] == expected
+
+
+# ============================================================================
 # 2. P1.3 Faulhaber Polynomial Range Sums
 # =========================================================================
 
@@ -413,6 +441,8 @@ def test_vm_bytecode_verifier_rejects_malformed_programs():
     for code_b, consts_b, pk, ps, fk, rt, nslots, nregs, rkind, epc in bad_cases:
         with pytest.raises(ValueError):
             core.make_vm_kernel(code_b, consts_b, pk, ps, fk, rt, nslots, nregs, rkind, epc, False, False, False)
+    with pytest.raises(ValueError, match="VM program dimensions"):
+        core.make_vm_kernel(deopt, b"", b"", b"", b"", b"", 2, 1, 1, 0, False, False, False, True)
 
 
 def test_vm_deep_recursion_safe_deopt():

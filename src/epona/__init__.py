@@ -141,6 +141,11 @@ class AcceleratorRuntime:
                 finder = _LazyModuleHookFinder("jsonschema", self._activate_jsonschema)
                 self._tier2_finder = finder
                 sys.meta_path.insert(0, finder)
+        if self.config.enable_tier2 and self.config.enable_decimal_json:
+            from epona.tier2.decimal_json import DecimalJson
+
+            self._decimal_json = DecimalJson()
+            self._decimal_json.install()
         if self.config.enable_tier3:
             self.tier3.install()
         if self.config.enable_tier1:
@@ -159,7 +164,7 @@ class AcceleratorRuntime:
             except ValueError:
                 pass
             self._tier2_finder = None
-        for name in ("tier3", "tier2_jsonschema", "tier2_pydantic", "tier1"):
+        for name in ("tier3", "_decimal_json", "tier2_jsonschema", "tier2_pydantic", "tier1"):
             adapter = self.__dict__.get(name)
             if adapter is not None:
                 adapter.uninstall()

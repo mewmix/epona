@@ -13,7 +13,7 @@ def paired_interval(values, rng):
     return [medians[100], medians[3899]]
 
 
-def summarize(measurements):
+def summarize(measurements, candidate_engine='candidate', references=('stock', 'frontier', 'control')):
     if measurements['errors'] or measurements['mismatches']:
         raise ValueError('Paired summary requires successful workers and matching outputs')
     rng = random.Random(59064)
@@ -37,9 +37,9 @@ def summarize(measurements):
                 stats[engine]['warm_mib_s'] = statistics.median(
                     r['bytes_per_call'] * r['warm_calls'] * 1e9 / (r['warm_ns'] * 2**20) for r in rows
                 )
-        candidate = engines['candidate']
+        candidate = engines[candidate_engine]
         paired = {}
-        for base in ('stock', 'frontier', 'control'):
+        for base in references:
             reference = engines[base]
             if reference.keys() != candidate.keys():
                 raise ValueError(f'Unpaired comparison for {case}')
@@ -56,10 +56,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('samples', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--candidate', default='candidate')
+    parser.add_argument('--reference', action='append')
     args = parser.parse_args()
     read = gzip.open if args.samples.suffix == '.gz' else open
     with read(args.samples, 'rt', encoding='utf-8') as raw:
-        report = summarize(json.load(raw))
+        report = summarize(json.load(raw), args.candidate, args.reference or ('stock', 'frontier', 'control'))
     args.output.write_text(json.dumps(report, indent=2) + '\n')
 
 

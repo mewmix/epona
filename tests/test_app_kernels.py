@@ -121,6 +121,7 @@ def test_html_escape_capsule_direct_attach():
         assert str(r) == "a&lt;b&amp;c&#39;d&#34;e"
         # Non-str deopts cleanly to Python body
         assert my_escape(99) == "PY:99"
+        assert my_escape("\ud800<&\udfff") == "PY:\ud800<&\udfff"
         assert hook.code_stats(my_escape.__code__)["hits"] >= 1
 
 
@@ -174,6 +175,7 @@ def test_jinja2_markupsafe_differential_and_uninstall():
         "plain",
         "a & b < c > d \"e\" 'f'",
         "émoji 🚀 <script>alert('x')</script>",
+        "\ud800<&\udfff",
         markupsafe.Markup("<b>already</b>"),
         _CustomHtml(),
         42,
@@ -212,7 +214,7 @@ def test_django_html_escape_differential_and_uninstall():
     from django.utils.safestring import SafeString, mark_safe
 
     tpl = Template("{% for x in xs %}[{{ x|escape }}]{% endfor %}")
-    items = ["plain", "a&b<c>d\"e'f", mark_safe("<b>safe</b>"), "日本語<tag>", 123]
+    items = ["plain", "a&b<c>d\"e'f", mark_safe("<b>safe</b>"), "日本語<tag>", "\ud800<&\udfff", 123]
     exp_render = tpl.render(Context({"xs": items}))
     orig_cond = dhtml.conditional_escape
     orig_esc = dhtml.escape

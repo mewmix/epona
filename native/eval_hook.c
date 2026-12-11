@@ -203,6 +203,7 @@ static uint32_t g_hot_threshold = 16;
 static uint32_t g_loop_threshold = 2;
 static int g_profile_only = 0;
 static int g_compiler_free = 0;
+static int g_prepared_sequences = 0;
 static int g_telemetry_level = TELEMETRY_COUNTERS;
 static uint8_t g_supported_opcode[256];
 
@@ -586,6 +587,7 @@ static int args_can_be_observed(PyObject *const *args, int nargs) {
         PyObject *v = args[a];
         if (v == NULL) return 0;
         PyTypeObject *tp = Py_TYPE(v);
+        if (g_prepared_sequences && tp == &PyFunction_Type) continue;
         if (tp == &PyBool_Type || tp == &PyFloat_Type ||
             tp == &PyBytes_Type || tp == &PyByteArray_Type ||
             tp == &PyRange_Type || v == Py_None) {
@@ -2412,7 +2414,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     static char *kwlist[] = {
         "compile_callback", "profile_callback", "fallback_sentinel",
         "hot_threshold", "loop_threshold", "profile_only", "measure_time",
-        "telemetry_level", "excluded_prefixes", "compiler_free", NULL
+        "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", NULL
     };
     PyObject *compile_cb = Py_None;
     PyObject *profile_cb = Py_None;
@@ -2424,12 +2426,13 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     int telemetry_level = -1;
     PyObject *excluded_prefixes = Py_None;
     int compiler_free = 0;
+    int prepared_sequences = 0;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "|OOOIIppiOp", kwlist,
+            args, kwargs, "|OOOIIppiOpp", kwlist,
             &compile_cb, &profile_cb, &fb_sentinel,
             &hot_thresh, &loop_thresh, &profile_only, &measure_time,
-            &telemetry_level, &excluded_prefixes, &compiler_free)) {
+            &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences)) {
         return NULL;
     }
 
@@ -2478,6 +2481,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     g_loop_threshold = loop_thresh;
     g_profile_only = profile_only;
     g_compiler_free = compiler_free;
+    g_prepared_sequences = prepared_sequences;
     if (telemetry_level >= TELEMETRY_OFF && telemetry_level <= TELEMETRY_DETAILED) {
         g_telemetry_level = telemetry_level;
     } else {

@@ -1,0 +1,19 @@
+{
+  "samples": 121206,
+  "zig": {
+    "format_failures": 0,
+    "examples": [],
+    "parse_failures": 0,
+    "declines": 0,
+    "fmt_s": 0.25916310800039355,
+    "parse_s": 0.10417754399986734
+  },
+  "reference": {
+    "format_failures": 0,
+    "examples": [],
+    "parse_failures": 0,
+    "declines": 0,
+    "fmt_s": 0.23465340300026583,
+    "parse_s": 0.1016244700003881
+  }
+}

@@ -364,3 +364,53 @@ Randomized 7-round medians (`benchmarks/run_benchmarks.py`):
 ## Transparent JSON feasibility follow-up
 
 The branch from `perf/mathematical-frontier` at `e533920` profiled the stock native JSON paths and tried direct ASCII encoding into CPython's existing Unicode writer. It kept the private-API probe in the experiment harness after it missed the representative performance gate. Raw native profiles, full materialization comparisons, application timings, negative results and differential contracts were preserved. [Feasibility report](../../docs/research/TRANSPARENT_JSON_FEASIBILITY.md)
+
+## Repeated-schema JSON decoding
+
+The mathematical program transformation branch from `badc6e5` reused the pinned JSON profiles and workloads. A bounded document-local name plan improved warm Django signing deserialization by 1.27× against the identical-source scanner. The same comparison was 1.03× for Requests and 0.95× for the numeric Canada control. The decoder passed differential tests and ASan/UBSan at the pinned version. Runtime adoption remains gated on unrelated application gains and portability. [Structural JSON implementation, measurements, and qualification](../../docs/research/STRUCTURAL_JSON_DECODING.md)
+
+An optional mixed-layout cache reused 6,739 additional canonical key objects per Twitter decode. The follow-up measured 1.11× warm improvement against the identical-source control for Twitter and an inconclusive 1.05× for Requests. Incremental confidence intervals against the ordered plan crossed parity. Both prototypes and the targeted negative results remain in the harness. [Mixed-layout cache](../../docs/research/STRUCTURAL_JSON_DECODING.md#mixed-layout-follow-up)
+
+## Compiler-free VM register coalescing
+
+The committed dynamic instruction census guided a shared slot/register frame and bounded block-local liveness. Snapshot guards, single-use producer forwarding, and copy propagation reduced physical copies. The final ten-case warm geomean was 1.337× against `badc6e5` and 1.298× against the same-source separate-slot VM. Earlier variants missed the 1.30× target. Same-source controls, cold performance, memory, native hits, offline proof, compiler-free installation, and sanitizer qualification are recorded in the checkpoint. [Coalescing implementation and results](../../docs/research/VM_REGISTER_COALESCING.md)
+
+## Newton differences and additional mathematical gates
+
+A guarded scalar-evolution probe recognizes a triangular induction expression in the unchanged spectral norm workload. The finite-difference variant adds a paired 1.28× warm speedup over the coalesced VM and passed the offline parity and induction identities, differential tests, and sanitizer checks. Runtime adoption is deferred with one application exposure. The checkpoint records applicability and acceptance decisions for other recurrence algorithms, monoid aggregation, symbolic automata, polyhedral scheduling, offline simplification, and recursion. [Mathematical program transformation decisions](../../docs/research/MATHEMATICAL_PROGRAM_TRANSFORMATION.md)
+
+## Exact numeric conversion probes
+
+The pinned JSON source harness independently measured Eisel–Lemire, Dragonbox, reciprocal integer extraction and the Champagne Gareau–Lemire IFMA method. Eisel–Lemire was 2.57× warm on Canada. The structural and numeric paths combined to 2.53× on repeated numeric records. Dragonbox was 2.48× on numeric JSON encode, and the stand-alone integer gains were smaller. Exact text and bitwise parse contracts passed. The checkpoints retain the prototypes and paired samples without changing the packaged codec. [Exact numeric conversion](../../docs/research/EXACT_NUMERIC_CONVERSION.md)
+
+## Generalized scalar evolution
+
+A bounded typed-IR pass generalized the triangular experiment to degree-two and degree-three expressions, constant strides, shared Newton differences and guarded invariants. A separate CFG lowering uses affine-map composition for logarithmic affine recurrences and progression accumulation. Spectral norm measured 1.44× warm and 1.16× process speedup over the coalesced VM in the final paired run. Offline identities, 876 differential inputs and ASan/UBSan passed. [Generalized scalar evolution](../../docs/research/GENERALIZED_SCALAR_EVOLUTION.md)
+
+## Invocation-scoped prepared VM sequences
+
+The spectral norm census guided an isolated prepared-map build that unboxes a sequence once per 130-row pass. The same-source batched control still unboxes each row, isolating the effect of reuse. Warm unboxing fell 130-fold and the paired warm speedup was 1.36× over that control and 1.47× over the transparent generalized VM. PyPy's paired warm lead was 2.05× in the final run. Exact results, mutation and dependency guards, and sanitizer checks passed. [Prepared VM sequence results](../../docs/research/VM_PREPARED_SEQUENCE.md)
+
+## Native decimal conversion integration
+
+The experimental `enable_decimal_json` flag shares Zig's binary64 primitives between the default JSON paths and Tier 2 schema ingestion. On the paired Canada corpus, decode improved 1.73× and encode 5.66× versus flag-off Epona. The portable decoder retained 65% of the source-probe throughput while the integrated writer was 1.85× faster than the Dragonbox source probe. [Integration results and parity boundaries](../../docs/research/NUMERIC_INTEGRATION.md)
+
+## Experimental scalar evolution integration
+
+`enable_scalar_evolution` enables Newton and affine lowering in the ordinary Tier 3 optimizer with its own manifest namespace. Spectral norm was 1.46× over flag-off Epona, and the warm recurrence and cubic results tracked the research path. First-use compilation adds cold import cost, so the default remains off. [Integrated scalar evolution](../../docs/research/GENERALIZED_SCALAR_EVOLUTION.md#runtime-integration)
+
+## Transparent prepared sequence integration
+
+The CPython 3.12 experimental `enable_prepared_sequences` flag automatically recognizes a checked repeated-call comprehension and attaches a guarded Tier 3 specialization. Unmodified spectral norm gained 1.56× versus generalized scalar evolution alone and tracked the explicit prepared research adapter. The four warm calls each sample recorded 160 native prepared invocations and 20,800 row evaluations total. [Transparent integration](../../docs/research/VM_PREPARED_SEQUENCE.md#transparent-integration)
+
+## Release build repair
+
+Existing main CI reported missing Windows compiler-rt division helpers, a stale compiler-free bitwise smoke assertion, and cold installation above the startup gate. The Windows build now bundles the helpers, the smoke test exercises both supported VM bitwise execution and genuinely unsupported text fallback, and Tier 1 avoids loading annotation-only typing or Ape-only weak references during startup. The release gates retain their thresholds. [CI evidence and local verification](../../docs/research/RELEASE_BUILD_REPAIR.md)
+
+## Shared SIMD string classification
+
+The native byte-class search was tested as a guarded scan of the remaining code units in the pinned JSON decoder, with baseline SIMD and runtime AVX2 dispatch. The long-string fixture improved 2.25× over the identical-source control and 1.20× for the complete process. The 12-case JSON median was 1.00× with or without the mixed-layout decoder. Preserve the kernel and raw measurements in research and reject runtime integration on this evidence. The checked bridge passed differential and sanitizer tests, and the AArch64 classifier passed its Zig tests under emulation. The fully materialized comparison includes fastsimdjson 2.2.0. [Implementation and paired results](../../docs/research/SIMD_STRING_SCANNING.md)
+
+## Single-pass HTML escaping of short strings
+
+The shared HTML writer used the existing stack buffer for strings at most 64 UTF-8 bytes, avoiding sizing on strings that needed escaping. The paired warm speedups over current Epona were 1.06× for Jinja2 and 1.01× for Django, with both intervals spanning parity. No clear complete-process gain justified adopting the candidate. The separate Unicode fallback repair preserves lone surrogates through the ordinary HTML path. [Candidate and results](../../docs/research/SHORT_HTML_ESCAPE.md)
