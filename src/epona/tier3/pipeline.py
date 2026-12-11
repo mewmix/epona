@@ -16,6 +16,29 @@ from functools import cached_property
 _PKG_ROOT_PREFIX = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
 
+def _select_precompiled(ir, *, allow_kernel, try_evolution):
+    from epona.tier3.kernel_matcher import match_precompiled_kernel
+
+    matched = match_precompiled_kernel(ir) if allow_kernel else None
+    if matched is not None or not try_evolution or not ir.has_loop:
+        return matched
+
+    from epona.tier3.scalar_evolution import reduce_evolution
+
+    if reduce_evolution(ir) and allow_kernel:
+        return match_precompiled_kernel(ir)
+    return None
+
+
+def _kernel_reason(name):
+    family = name.rsplit(".", 1)[-1]
+    if family in {"poly_range_sum", "affine_range_sum", "range_sum_0"}:
+        return "Closed-form kernel with constant work in the trip count"
+    if family in {"linear_recurrence2", "affine_floor_sum"}:
+        return "Complete mathematical kernel avoids iteration over the input range"
+    return "Complete structural kernel runs without loop lowering or runtime compilation"
+
+
 class Tier3Pipeline:
     """Manages PEP 523 hot-path profiling, lifting, optimization, Zig codegen, and guarded dispatch."""
 
@@ -39,6 +62,11 @@ class Tier3Pipeline:
         if fn.startswith(_PKG_ROOT_PREFIX):
             return True
         return False
+
+    def _can_try_vm(self, ir, evolved):
+        return (self.config.enable_ir_vm and (ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16)
+                and hasattr(hook, "attach_native_capsule")
+                and (evolved or not self.config.enable_zig_jit or not self.compiler.available))
 
     def _on_profile_sample(self, code: types.CodeType, arg_types_tup: tuple[Any, ...], f_globals: Any) -> None:
         if self._is_excluded(code, f_globals):
@@ -96,6 +124,13 @@ class Tier3Pipeline:
 
         from epona.tier3.types import TypeKind, observe_value_type
 
+        if (self.config.enable_set_algebra and hasattr(hook, "_set_provider")
+                and sys.version_info >= (3, 12) and len(sample_args) == 2
+                and type(sample_args[0]) in (list, tuple) and sample_args[0]
+                and type(sample_args[0][0]) in (set, frozenset)
+                and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         if (self.config.enable_prepared_sequences and self.config.enable_ir_vm
                 and len(sample_args) == 2 and type(sample_args[0]) is types.FunctionType
                 and self._attach_prepared(code, sample_args, f_globals, f_builtins, full_name)):
@@ -130,7 +165,7 @@ class Tier3Pipeline:
             manifest = self.compiler.manifest_path(code, arg_type_names, f_globals, f_builtins)
             cached = self.compiler.read_manifest(manifest)
 
-        def attach(path, keys, uses_builtins, opts, hit, dependencies=()):
+        def attach(path, keys, uses_builtins, opts, hit, dependencies=(), reason=""):
             hook.attach_native(code, str(path), "epona_entry", f_globals, f_builtins,
                                arg_types=guard_types, watched_global_keys=keys,
                                watch_builtins=uses_builtins,
@@ -145,7 +180,7 @@ class Tier3Pipeline:
             self.telemetry.tier3_compilations.append(CompilationRecord(
                 qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
                 tier="tier3-zig", arg_types=arg_type_names, compile_ms=elapsed,
-                cache_hit=hit, optimizations=tuple(opts), so_path=str(path)))
+                cache_hit=hit, optimizations=tuple(opts), so_path=str(path), reason=reason))
 
         if cached is not None:
             if "rejection" in cached:
@@ -158,7 +193,8 @@ class Tier3Pipeline:
                 return
             try:
                 attach(manifest.parent / cached["artifact"], cached["keys"],
-                       cached["builtins"], cached["optimizations"], True)
+                       cached["builtins"], cached["optimizations"], True,
+                       reason="Validated cached specialization avoids new compilation")
                 return
             except (KeyError, TypeError, RuntimeError, OSError):
                 pass
@@ -173,7 +209,9 @@ class Tier3Pipeline:
                 funcobj=funcobj,
             )
             from epona.tier3.optimizer import optimize_ir
-            optimize_ir(ir, enable_scalar_evolution=try_evolution)
+            optimize_ir(ir)
+            matched = _select_precompiled(ir, allow_kernel=not code.co_freevars,
+                                          try_evolution=try_evolution)
         except LiftError as err:
             if getattr(err, "stable", True) and manifest is not None:
                 try:
@@ -250,9 +288,7 @@ class Tier3Pipeline:
                         return False
             return True
 
-        # Fast path 1: Zero-compile-time match to precompiled `_epona_core.abi3.so` kernel!
-        from epona.tier3.kernel_matcher import match_precompiled_kernel
-        matched = match_precompiled_kernel(ir) if not code.co_freevars else None
+        # Attach a complete precompiled kernel before lowering any residual IR.
         if matched is not None:
             if not assumptions_still_valid():
                 return
@@ -295,6 +331,7 @@ class Tier3Pipeline:
                     compile_ms=elapsed_ms,
                     cache_hit=True,
                     optimizations=tuple(ir.optimizations_applied) + (f"kernel:{kname}",),
+                    reason=_kernel_reason(kname),
                 )
             )
             return
@@ -303,54 +340,58 @@ class Tier3Pipeline:
         # Used whenever Zig JIT is disabled or unavailable, delivering <0.2 ms specialization
         # with zero external compiler and full dependency/closure guard safety.
         evolved = any(opt.startswith("strength:") for opt in ir.optimizations_applied)
-        if self.config.enable_ir_vm and (evolved or not self.config.enable_zig_jit or not self.compiler.available):
-            if (ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16) and hasattr(
-                hook, "attach_native_capsule"
-            ):
-                from epona.tier3.vm_compiler import compile_ir_to_vm_capsule
+        if self._can_try_vm(ir, evolved):
+            from epona.tier3.vm_compiler import compile_ir_to_vm_capsule
 
-                vm_cap = compile_ir_to_vm_capsule(ir)
-                if vm_cap is not None:
-                    if not assumptions_still_valid():
-                        return
-                    fg = f_globals if isinstance(f_globals, dict) else {}
-                    fb = f_builtins if isinstance(f_builtins, dict) else builtins.__dict__
-                    hook.attach_native_capsule(
-                        code,
-                        vm_cap,
-                        fg,
-                        fb,
-                        arg_types=guard_types,
-                        watched_global_keys=watched_globals,
-                        watch_builtins=ir.uses_builtins,
-                        elem_kinds=elem_kinds,
-                        closure_func=funcobj if code.co_freevars else None,
-                        dependencies=tuple(ir.dependencies),
-                    )
-                    self._specialized_codes[id(code)] = code
-                    elapsed_ms = (time.perf_counter() - t0) * 1000.0
-                    self.telemetry.tier3_total_compile_ms += elapsed_ms
-                    self.telemetry.tier3_compilations.append(
-                        CompilationRecord(
-                            qualname=full_name,
-                            filename=code.co_filename,
-                            lineno=code.co_firstlineno,
-                            tier="tier3-vm",
-                            arg_types=arg_type_names,
-                            compile_ms=elapsed_ms,
-                            cache_hit=True,
-                            optimizations=tuple(ir.optimizations_applied) + ("ir-vm",),
-                        )
-                    )
+            vm_cap = compile_ir_to_vm_capsule(ir)
+            if vm_cap is not None:
+                if not assumptions_still_valid():
                     return
+                fg = f_globals if isinstance(f_globals, dict) else {}
+                fb = f_builtins if isinstance(f_builtins, dict) else builtins.__dict__
+                hook.attach_native_capsule(
+                    code,
+                    vm_cap,
+                    fg,
+                    fb,
+                    arg_types=guard_types,
+                    watched_global_keys=watched_globals,
+                    watch_builtins=ir.uses_builtins,
+                    elem_kinds=elem_kinds,
+                    closure_func=funcobj if code.co_freevars else None,
+                    dependencies=tuple(ir.dependencies),
+                )
+                self._specialized_codes[id(code)] = code
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                self.telemetry.tier3_total_compile_ms += elapsed_ms
+                self.telemetry.tier3_compilations.append(
+                    CompilationRecord(
+                        qualname=full_name,
+                        filename=code.co_filename,
+                        lineno=code.co_firstlineno,
+                        tier="tier3-vm",
+                        arg_types=arg_type_names,
+                        compile_ms=elapsed_ms,
+                        cache_hit=True,
+                        optimizations=tuple(ir.optimizations_applied) + ("ir-vm",),
+                        reason=self._vm_reason(evolved),
+                    )
+                )
+                return
 
         if evolved:
-            # The transformation is qualified for the checked precompiled VM.
+            self.telemetry.tier3_rejected += 1
+            self.telemetry.tier3_compilations.append(CompilationRecord(
+                qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+                tier="rejected", arg_types=arg_type_names,
+                reason="[vm_unsupported] scalar evolution requires verified VM lowering",
+            ))
             hook.reject_signature(code, sample_args)
             return
 
         # Profitability admission gate (active for production thresholds; explicit low-threshold
         # unit tests with hot_threshold < 16 bypass the minimum-work floor so small test kernels run).
+        jit_reason = "Zig JIT selected under explicit configuration"
         if self.config.enable_profitability_model and self.config.hot_threshold >= 16:
             from epona.tier3.profitability import evaluate_profitability
 
@@ -378,6 +419,9 @@ class Tier3Pipeline:
                 )
                 hook.reject_signature(code, sample_args)
                 return
+            jit_reason = (f"Estimated saving {decision.saving_ns:.0f} ns/call across "
+                          f"{decision.expected_calls} future calls; estimated net utility "
+                          f"{decision.utility_ns / 1e6:.2f} ms after specialization")
 
         # Enforce per-process compilation count and cumulative compile-time budgets
         if (
@@ -429,7 +473,7 @@ class Tier3Pipeline:
                     code, arg_type_names, f_globals, f_builtins):
                 return
             attach(cres.so_path, watched_globals, ir.uses_builtins,
-                   ir.optimizations_applied, cres.cache_hit, ir.dependencies)
+                   ir.optimizations_applied, cres.cache_hit, ir.dependencies, jit_reason)
             if not ir.dependencies:
                 self.compiler.save_manifest(manifest, cres, watched_globals, ir.uses_builtins,
                                             ir.optimizations_applied)
@@ -447,6 +491,27 @@ class Tier3Pipeline:
                 )
             )
             hook.reject_signature(code, sample_args)
+
+    def _attach_set_region(self, code, sample_args, namespace, builtin_namespace, full_name):
+        from epona.tier3.prepared_sets import match_set_region, set_region_runner
+
+        started = time.perf_counter()
+        plan = match_set_region(code, sample_args, namespace, builtin_namespace)
+        if plan is None:
+            return False
+        watches_len = plan[1] is not None
+        run = set_region_runner(plan, namespace, builtin_namespace)
+        hook.attach_callable(code, run, namespace, builtin_namespace,
+                             watched_global_keys=("len",) if watches_len else (), watch_builtins=watches_len)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=("set rows", "index pairs"), compile_ms=elapsed,
+            optimizations=("set:prepared-batch",), reason="Complete prepared set-algebra region",
+        ))
+        return True
 
     def _attach_prepared(self, code, sample_args, namespace, builtin_namespace, full_name):
         from epona.tier3.prepared import try_prepare
@@ -470,8 +535,15 @@ class Tier3Pipeline:
             qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
             tier="tier3-vm", arg_types=("function", sequence.value), compile_ms=elapsed,
             cache_hit=True, optimizations=tuple(ir.optimizations_applied) + ("vm:prepared-sequence",),
+            reason="Prepared sequence shares unboxing across independent rows",
         ))
         return True
+
+    @staticmethod
+    def _vm_reason(evolved):
+        if evolved:
+            return "Residual scalar evolution lowers to the checked VM after complete-kernel matching"
+        return "Verified IR runs in the VM without runtime compilation"
 
     def install(self) -> bool:
         if self._installed or not HOOK_AVAILABLE:
@@ -490,6 +562,8 @@ class Tier3Pipeline:
             compiler_free=not self.config.enable_zig_jit,
             prepared_sequences=(self.config.enable_prepared_sequences and self.config.enable_ir_vm
                                 and sys.version_info[:2] == (3, 12)),
+            **({"set_algebra": self.config.enable_set_algebra and sys.version_info >= (3, 12)}
+               if hasattr(hook, "_set_provider") else {}),
         )
         self._installed = True
         return True
@@ -510,9 +584,9 @@ class Tier3Pipeline:
         self,
         fn: Callable[..., Any],
         sample_args: tuple[Any, ...],
+        *, inspect_vm: bool = False,
     ) -> dict[str, Any]:
         """Static + type-observed eligibility report for a Python function without executing Zig."""
-        from epona.tier3.kernel_matcher import match_precompiled_kernel
         from epona.tier3.lifter import LiftError, lift_code_to_ir
         from epona.tier3.optimizer import optimize_ir
         from epona.tier3.types import TypeKind, observe_value_type
@@ -520,22 +594,50 @@ class Tier3Pipeline:
         code = getattr(fn, "__code__", None)
         if code is None:
             return {"eligible": False, "reason": "not a Python function"}
+        if self.config.enable_set_algebra and hasattr(hook, "_set_provider") and sys.version_info >= (3, 12):
+            from epona.tier3.prepared_sets import describe_set_region, match_set_region
+
+            plan = match_set_region(code, sample_args, fn.__globals__, fn.__builtins__) if type(fn) is types.FunctionType else None
+            if plan is not None:
+                return {"eligible": True, "qualname": code.co_qualname, **describe_set_region(plan, sample_args)}
         observed = tuple(observe_value_type(a) for a in sample_args)
         try:
             ir = lift_code_to_ir(
                 code,
                 observed,
                 f_globals=getattr(fn, "__globals__", {}),
-                f_builtins=builtins.__dict__,
+                f_builtins=getattr(fn, "__builtins__", builtins.__dict__),
+                funcobj=fn if type(fn) is types.FunctionType else None,
             )
             optimize_ir(ir)
-            matched = match_precompiled_kernel(ir)
+            matched = _select_precompiled(ir, allow_kernel=not code.co_freevars,
+                                          try_evolution=self.config.enable_scalar_evolution and self.config.enable_ir_vm)
+            evolved = any(opt.startswith("strength:") for opt in ir.optimizations_applied)
+            vm = {} if inspect_vm else None
+            if matched:
+                backend = f"precompiled:{matched[0]}"
+                reason = _kernel_reason(matched[0])
+            elif self._can_try_vm(ir, evolved):
+                from epona.tier3.vm_compiler import compile_ir_to_vm_capsule
+
+                if compile_ir_to_vm_capsule(ir, inspection=vm) is not None:
+                    backend, reason = "ir-vm", self._vm_reason(evolved)
+                elif self.config.enable_zig_jit and self.compiler.available and not evolved:
+                    backend, reason = "zig-jit", "VM lowering unavailable; JIT admission is checked at runtime"
+                else:
+                    backend, reason = "python", "VM verifier or lowering rejected the IR"
+            elif self.config.enable_zig_jit and self.compiler.available and not evolved:
+                backend, reason = "zig-jit", "Eligible for JIT admission after runtime hotness and guard checks"
+            else:
+                backend, reason = "python", "No eligible native backend under this configuration"
             return {
                 "eligible": True,
                 "qualname": ir.qualname,
                 "arg_types": [t.value for t in observed],
                 "return_type": ir.return_type.value,
-                "dispatch_mode": f"precompiled:{matched[0]}" if matched else "zig-jit",
+                "dispatch_mode": backend,
+                "reason": reason,
+                **({"vm": vm} if vm else {}),
                 "optimizations": list(ir.optimizations_applied),
                 "watched_globals": sorted(ir.watched_globals),
                 "uses_builtins": ir.uses_builtins,

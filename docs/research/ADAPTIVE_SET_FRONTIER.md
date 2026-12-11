@@ -1,0 +1,37 @@
+# Adaptive set algebra and the next mathematical frontier
+
+Branch `perf/optimization-precedence` began this campaign at `ee4e25e930d64b546c1a33ff9ab18f52c17c2ede`.
+
+The 128-file CPython source workload established that conversion dominates the original native bitset route. Native preparation with cached set hashes reduced dense construction from the independent probe's 7.262 ms to about 0.9 ms. The checked SIMD batch took 0.264 ms warm. A fresh-process lab run measured the unchanged comprehension at 1.288 ms per warm call including a new snapshot, versus 37.716 ms for stock. Exact integer bitsets took 9.339 ms including conversion in the explicit comparison. These measurements isolate workload timing from the tracing allocation runs and describe the measured Apple Silicon host. [Empirical ledger and samples](../../benchmarks/empirical/OPTIMIZATION_LEDGER.md#adaptive-set-algebra-on-perfoptimization-precedence)
+
+The native Gram planner exposed two different wins. Rare keys favored postings. Highly frequent keys favored putting only those keys in dense rows. The source workload tied the dense baseline after conversion. The same prepared region accelerated graph-neighborhood overlap, document incidence, compiler def/use screening and domain compatibility counts. The separate CSR DAG probe computed exact descendant counts in reverse topological order. These fixtures establish recognizer coverage for batch shapes and leave arbitrary graph traversal, compiler dataflow and solver programs as open compiler problems.
+
+## Ranked experiments
+
+### 1. Semiring regions and sparse frontiers
+
+Start from a graph or CFG whose adjacency is already validated and compressed. Recognize a whole Boolean frontier step with an exact bitwise union of outgoing neighbors and a visited mask, or a DAG recurrence where the same topological order is reused across queries. The closest existing reference points are the shared CSR builder, reverse-topological DAG counts and incidence Gram planner. For sparse reachability, compare push versus pull and set versus bitmap frontiers at the same materialization boundary. For cycles, first preserve the caller's visited-set and self-reachability semantics, then compare a worklist with SCC condensation and propagation on its DAG. Test directed graphs, multiple sources, isolated nodes and SCCs with self-loops.
+
+Boolean OR/AND is the lowest-risk native semiring. Exact integer plus/times extends the incidence path after proving a bound on the number and magnitude of summands. Min/plus and max/plus can cover exact-integer DAG path and scheduling recurrences if each sentinel, comparison and overflow proof survives lowering. In Python, look for checked patterns like `out[v] = min(out[v], out[u] + weight)` over exact buffers or closed, unaliased temporaries. Benchmark against the existing native CSR implementation where applicable and against a sparse GraphBLAS implementation with equivalent identities, domain, requested indices and output shape. [GraphBLAS mathematical foundations](https://arxiv.org/abs/1606.05790) · [GraphBLAS C API](https://graphblas.org/)
+
+### 2. Associative windows and segmented scans
+
+Look for overlapping exact reductions where stock recomputes each window from scratch. Integer sums may use prefix differences when input validation and arbitrary-precision bounds allow them. General associative operations can use a two-stack sliding-window aggregate with amortized constant combine work, or DABA when a worst-case update bound matters. Segmented scans need exact segment boundary and empty-aggregate behavior. Preserve operand order for noncommutative monoids and preserve Python's floating-point evaluation order. Whole-workload checks should vary width, bursty eviction and output cardinality, and time the guard and input conversion. [DABA paper](https://arxiv.org/abs/2009.13768)
+
+### 3. Abstract interpretation for guards and coverage
+
+Extend verified IR facts with intervals, congruences and known bits before adding complex numeric kernels. An interval proves arithmetic bounds, a congruence can justify stride or tile alignment, and known bits can bound bitset IDs or bit widths. Add cardinality bounds and capture affine relations where a later pass consumes them. Use a separate mutation and alias analysis to prove snapshot validity within a region and distinguish escaping results from scalar reductions. Widen monotonically at loop headers and differential-test exceptional paths and pre-existing integer values near every bound. Measure newly attained native hits and eliminated guards, plus analysis cost on code that still falls back. [Cousot and Cousot's lattice model](https://www.di.ens.fr/~cousot/publications.www/CousotCousot-POPL-77-ACM-p238--252-1977.pdf)
+
+### 4. Bit-parallel matching and finite domains
+
+Start with bounded exact byte or Unicode-code-point matching and a reviewed Shift-And matcher. Benchmark against CPython's built-in text search and a comparable native algorithm. For Myers-style edit distance, require equality of the complete scoring contract, including global versus substring mode, costs, empty-pattern behavior and Unicode granularity. Measure compile, first call and reuse separately for one-word and multiword patterns. Natural corpora include source tokens and publicly archived sequence reads. For constraints, compare bitset support masks and watched supports on a bounded arc-consistency step, with identical elimination order where that order is observable. [Myers's bit-vector algorithm](https://www.gersteinlab.org/courses/452/09-spring/pdf/Myers.pdf)
+
+### 5. Offline algebraic rewrite discovery
+
+Use a bounded e-graph offline on qualified operator domains to find small rewrites that remove intermediate allocations or computation. Example candidates include `(A & B) & C` ordering with proven snapshot boundaries, `(A - B) & B` over numeric membership sets, and exact integer reductions with explicit overflow guards. Verify rules over small domains exhaustively and use integer proofs plus differential exception tests for the implementation domains. Admit a compact guarded rule to the existing optimizer only after showing its effect on native dispatch or complete latency. Keep unbounded search out of the runtime. [Equality saturation with egg](https://popl21.sigplan.org/details/POPL-2021-research-papers/23/egg-Fast-and-Extensible-Equality-Saturation)
+
+## Representation decisions
+
+Dense SIMD handles the source corpus efficiently because the shared universe is compact and row reuse is high. More than 64 requested operations were needed for the measured source conversion to amortize. Sorted sparse wins in a wider universe, while scalar galloping and bitmap membership handle imbalance. A SIMD sorted-array probe should vary overlap and skew independently and include sorting costs. Chunked bitmaps are most likely to pay for wide, clustered universes with reusable rows. The available results favor continued calibration before adding a new chunked runtime representation. [SIMD postings](https://arxiv.org/abs/1401.6399) · [Roaring implementation](https://arxiv.org/abs/1709.07821)
+
+The next compiler gates are broader ordinary loop recognition, compact lifetime and mutation proofs, guarded set result materialization, and comparable cold and end-to-end measurements. AVX2 and AVX-512 are hardware-specific research candidates. The platform wheel qualification should come before dispatch decisions based on either instruction set.

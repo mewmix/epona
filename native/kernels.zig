@@ -1056,6 +1056,10 @@ export fn za_try_minmax_f64_seq(module: Object, seq_obj: Object, is_max: c_int) 
 
 export fn za_try_count_byte_exact(module: Object, data_obj: Object, needle_obj: Object, init_val: i64) Object {
     const needle = extractExactI64(needle_obj) orelse return za_return_fallback(module);
+    return za_try_count_byte_i64(module, data_obj, needle, init_val);
+}
+
+export fn za_try_count_byte_i64(module: Object, data_obj: Object, needle: i64, init_val: i64) Object {
     var ptr: [*]const u8 = undefined;
     var len: usize = 0;
     var view: py.Py_buffer = undefined;

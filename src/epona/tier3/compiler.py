@@ -178,7 +178,7 @@ class ZigNativeCompiler:
                     return None
                 bindings.append((name, "builtin"))
         # Bump the format when changing the lifter, optimizer, codegen or native ABI.
-        identity = ("manifest-5", BYTECODE_FRONTEND_FINGERPRINT,
+        identity = ("manifest-5-kernel-selection-v2", BYTECODE_FRONTEND_FINGERPRINT,
                     code.co_code, code.co_consts, code.co_names,
                     code.co_varnames, code.co_flags, code.co_argcount, code.co_kwonlyargcount,
                     code.co_exceptiontable, arg_types, bindings,
@@ -187,7 +187,7 @@ class ZigNativeCompiler:
                     "zig-0.14.1-ReleaseFast-baseline", self.config.enable_gil_release,
                     self.config.gil_release_min_work)
         if self.config.enable_ir_vm and self.config.enable_scalar_evolution:
-            identity += ("experimental-scalar-evolution-v1",)
+            identity += ("experimental-scalar-evolution-v2",)
         # Marshal version 2 does not encode reference counts or object sharing.
         try:
             digest = hashlib.sha256(marshal.dumps(identity, 2)).hexdigest()
@@ -351,7 +351,9 @@ class ZigNativeCompiler:
             else:
                 cmd.extend(["-lc", "-fPIC"])
                 if sys.platform == "darwin":
-                    cmd.extend(["-undefined", "dynamic_lookup"])
+                    # Zig's Mach-O linker resolves these references against
+                    # the embedding CPython process when it loads the dylib.
+                    cmd.append("-fallow-shlib-undefined")
 
             env = dict(os.environ)
             env["ZIG_GLOBAL_CACHE_DIR"] = str(self._zig_global_cache)

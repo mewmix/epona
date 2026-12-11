@@ -1,5 +1,6 @@
 #define EPONA_DEFINE_OPCODE_TABLES
 #include "py_frame_adapter.h"
+#include "set_snapshot.h"
 
 /* =========================================================================
  * Native compiled function ABI (shared with Zig Tier 3 codegen)
@@ -204,6 +205,7 @@ static uint32_t g_loop_threshold = 2;
 static int g_profile_only = 0;
 static int g_compiler_free = 0;
 static int g_prepared_sequences = 0;
+static int g_set_algebra = 0;
 static int g_telemetry_level = TELEMETRY_COUNTERS;
 static uint8_t g_supported_opcode[256];
 
@@ -583,6 +585,9 @@ static int is_excluded_module(PyObject *mod_obj) {
 }
 
 static int args_can_be_observed(PyObject *const *args, int nargs) {
+    if (g_set_algebra && nargs == 2 && args[0] && args[1] &&
+        exact_sequence_size(args[0]) > 0 && exact_sequence_size(args[1]) >= 16 &&
+        PyAnySet_CheckExact(set_row_at(args[0], PyList_CheckExact(args[0]), 0))) return 1;
     for (int a = 0; a < nargs; a++) {
         PyObject *v = args[a];
         if (v == NULL) return 0;
@@ -2414,7 +2419,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     static char *kwlist[] = {
         "compile_callback", "profile_callback", "fallback_sentinel",
         "hot_threshold", "loop_threshold", "profile_only", "measure_time",
-        "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", NULL
+        "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", "set_algebra", NULL
     };
     PyObject *compile_cb = Py_None;
     PyObject *profile_cb = Py_None;
@@ -2427,12 +2432,13 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     PyObject *excluded_prefixes = Py_None;
     int compiler_free = 0;
     int prepared_sequences = 0;
+    int set_algebra = 0;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "|OOOIIppiOpp", kwlist,
+            args, kwargs, "|OOOIIppiOppp", kwlist,
             &compile_cb, &profile_cb, &fb_sentinel,
             &hot_thresh, &loop_thresh, &profile_only, &measure_time,
-            &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences)) {
+            &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences, &set_algebra)) {
         return NULL;
     }
 
@@ -2482,6 +2488,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     g_profile_only = profile_only;
     g_compiler_free = compiler_free;
     g_prepared_sequences = prepared_sequences;
+    g_set_algebra = set_algebra;
     if (telemetry_level >= TELEMETRY_OFF && telemetry_level <= TELEMETRY_DETAILED) {
         g_telemetry_level = telemetry_level;
     } else {
@@ -3144,6 +3151,9 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
 }
 
 static PyMethodDef hook_methods[] = {
+    {"_prepare_set_rows", py_prepare_set_rows, METH_VARARGS, NULL},
+    {"_set_admission", py_set_admission, METH_VARARGS, NULL},
+    {"_set_provider", py_set_provider, METH_NOARGS, NULL},
     {"install", (PyCFunction)py_install, METH_VARARGS | METH_KEYWORDS, "Install PEP 523 eval-frame hook."},
     {"uninstall", py_uninstall, METH_NOARGS, "Uninstall PEP 523 eval-frame hook."},
     {"set_enabled", py_set_enabled, METH_O, "Enable or pause eval-frame hook."},

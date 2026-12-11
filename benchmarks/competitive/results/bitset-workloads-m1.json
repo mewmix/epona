@@ -1,0 +1,620 @@
+{
+  "machine": "arm64",
+  "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+  "workloads": [
+    {
+      "workload": "stdlib_inputs",
+      "rows": 128,
+      "pairs": 8128,
+      "calls_per_sample": 5,
+      "parity": true,
+      "samples_ms": {
+        "stock": [
+          37.4182666,
+          37.455125,
+          37.7077332,
+          37.451166799999996,
+          38.112041600000005
+        ],
+        "existing_epona": [
+          37.630175,
+          37.7366084,
+          38.7979334,
+          37.9691834,
+          37.7542584
+        ],
+        "adaptive": [
+          1.245125,
+          1.2491166,
+          1.2349582,
+          1.211475,
+          1.2052666
+        ]
+      },
+      "medians_ms": {
+        "stock": 37.455125,
+        "existing_epona": 37.7542584,
+        "adaptive": 1.2349582
+      },
+      "telemetry": {
+        "adaptive": [
+          {
+            "hits": 5,
+            "guard_fails": 0
+          },
+          {
+            "hits": 5,
+            "guard_fails": 0
+          },
+          {
+            "hits": 5,
+            "guard_fails": 0
+          },
+          {
+            "hits": 5,
+            "guard_fails": 0
+          },
+          {
+            "hits": 5,
+            "guard_fails": 0
+          }
+        ],
+        "existing_epona": [
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          }
+        ]
+      },
+      "analysis": {
+        "eligible": true,
+        "qualname": "overlap",
+        "dispatch_mode": "precompiled:prepared-set-algebra",
+        "operation": "intersection_cardinality",
+        "representation": "hybrid",
+        "estimated_preparation_ns": 1468812.0,
+        "estimated_stock_ns": 33944814.0,
+        "native_backend": "Zig ARM64 NEON",
+        "dense_estimated_ns": 423947.32,
+        "sparse_estimated_ns": 8041411.0,
+        "mixed_estimated_ns": 487750.99999999977,
+        "dense_bytes": 196608,
+        "mixed_bytes": 193536,
+        "transformation": "exact requested entries of the binary incidence Gram matrix",
+        "reason": "Complete set batch uses the precompiled Zig algebra kernel"
+      }
+    },
+    {
+      "workload": "graph_neighborhoods",
+      "rows": 77,
+      "pairs": 2926,
+      "calls_per_sample": 14,
+      "parity": true,
+      "samples_ms": {
+        "stock": [
+          0.30623214285714284,
+          0.30552085714285715,
+          0.30739285714285713,
+          0.31741664285714283,
+          0.31215478571428573
+        ],
+        "existing_epona": [
+          0.3226071428571428,
+          0.30526185714285714,
+          0.3034345,
+          0.30428864285714285,
+          0.31953571428571426
+        ],
+        "adaptive": [
+          0.047476142857142856,
+          0.048398857142857146,
+          0.04642857142857143,
+          0.04646128571428572,
+          0.04661014285714286
+        ]
+      },
+      "medians_ms": {
+        "stock": 0.30739285714285713,
+        "existing_epona": 0.30526185714285714,
+        "adaptive": 0.04661014285714286
+      },
+      "telemetry": {
+        "adaptive": [
+          {
+            "hits": 14,
+            "guard_fails": 0
+          },
+          {
+            "hits": 14,
+            "guard_fails": 0
+          },
+          {
+            "hits": 14,
+            "guard_fails": 0
+          },
+          {
+            "hits": 14,
+            "guard_fails": 0
+          },
+          {
+            "hits": 14,
+            "guard_fails": 0
+          }
+        ],
+        "existing_epona": [
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          }
+        ]
+      },
+      "analysis": {
+        "eligible": true,
+        "qualname": "overlap",
+        "dispatch_mode": "precompiled:prepared-set-algebra",
+        "operation": "intersection_cardinality",
+        "representation": "dense",
+        "estimated_preparation_ns": 70656.0,
+        "estimated_stock_ns": 441597.40625,
+        "native_backend": "Zig ARM64 NEON",
+        "dense_estimated_ns": 36771.92,
+        "sparse_estimated_ns": 104769.09375,
+        "mixed_estimated_ns": 107817.66687500001,
+        "dense_bytes": 1232,
+        "mixed_bytes": 80,
+        "transformation": "invocation-local shared identifiers and fused pairwise algebra",
+        "reason": "Complete set batch uses the precompiled Zig algebra kernel"
+      }
+    },
+    {
+      "workload": "dependency_overlap",
+      "rows": 24,
+      "pairs": 276,
+      "calls_per_sample": 50,
+      "parity": true,
+      "samples_ms": {
+        "stock": [
+          0.01663,
+          0.01662334,
+          0.01665918,
+          0.01662668,
+          0.01664666
+        ],
+        "existing_epona": [
+          0.0163975,
+          0.0166725,
+          0.016655,
+          0.01662584,
+          0.016635
+        ],
+        "adaptive": [
+          0.00554916,
+          0.00553834,
+          0.00555834,
+          0.005795,
+          0.0055475
+        ]
+      },
+      "medians_ms": {
+        "stock": 0.01663,
+        "existing_epona": 0.016635,
+        "adaptive": 0.00554916
+      },
+      "telemetry": {
+        "adaptive": [
+          {
+            "hits": 50,
+            "guard_fails": 0
+          },
+          {
+            "hits": 50,
+            "guard_fails": 0
+          },
+          {
+            "hits": 50,
+            "guard_fails": 0
+          },
+          {
+            "hits": 50,
+            "guard_fails": 0
+          },
+          {
+            "hits": 50,
+            "guard_fails": 0
+          }
+        ],
+        "existing_epona": [
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          }
+        ]
+      },
+      "analysis": {
+        "eligible": true,
+        "qualname": "overlap",
+        "dispatch_mode": "precompiled:prepared-set-algebra",
+        "operation": "intersection_cardinality",
+        "representation": "dense",
+        "estimated_preparation_ns": 10304.0,
+        "estimated_stock_ns": 18543.75,
+        "native_backend": "Zig ARM64 NEON",
+        "dense_estimated_ns": 3463.08,
+        "sparse_estimated_ns": 3831.75,
+        "mixed_estimated_ns": 5502.45,
+        "dense_bytes": 384,
+        "mixed_bytes": 0,
+        "transformation": "invocation-local shared identifiers and fused pairwise algebra",
+        "reason": "Complete set batch uses the precompiled Zig algebra kernel"
+      }
+    },
+    {
+      "workload": "text_incidence",
+      "rows": 22,
+      "pairs": 231,
+      "calls_per_sample": 50,
+      "parity": true,
+      "samples_ms": {
+        "stock": [
+          3.1216291600000003,
+          3.2347983399999998,
+          3.15973,
+          3.1181083199999997,
+          3.14191084
+        ],
+        "existing_epona": [
+          3.10721668,
+          3.16713084,
+          3.1438141600000002,
+          3.12534332,
+          3.0973025
+        ],
+        "adaptive": [
+          0.34697417999999997,
+          0.35995415999999997,
+          0.34923584,
+          0.34714918,
+          0.34573666
+        ]
+      },
+      "medians_ms": {
+        "stock": 3.14191084,
+        "existing_epona": 3.12534332,
+        "adaptive": 0.34714918
+      },
+      "telemetry": {
+        "adaptive": [
+          {
+            "hits": 50,
+            "guard_fails": 0
+          },
+          {
+            "hits": 50,
+            "guard_fails": 0
+          },
+          {
+            "hits": 50,
+            "guard_fails": 0
+          },
+          {
+            "hits": 50,
+            "guard_fails": 0
+          },
+          {
+            "hits": 50,
+            "guard_fails": 0
+          }
+        ],
+        "existing_epona": [
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          }
+        ]
+      },
+      "analysis": {
+        "eligible": true,
+        "qualname": "overlap",
+        "dispatch_mode": "precompiled:prepared-set-algebra",
+        "operation": "intersection_cardinality",
+        "representation": "dense",
+        "estimated_preparation_ns": 513442.0,
+        "estimated_stock_ns": 2139226.03125,
+        "native_backend": "Zig ARM64 NEON",
+        "dense_estimated_ns": 17160.28,
+        "sparse_estimated_ns": 665017.34375,
+        "mixed_estimated_ns": 26358.280000000006,
+        "dense_bytes": 10208,
+        "mixed_bytes": 10208,
+        "transformation": "invocation-local shared identifiers and fused pairwise algebra",
+        "reason": "Complete set batch uses the precompiled Zig algebra kernel"
+      }
+    },
+    {
+      "workload": "constraint_supports",
+      "rows": 160,
+      "pairs": 4915,
+      "calls_per_sample": 9,
+      "parity": true,
+      "samples_ms": {
+        "stock": [
+          8.548351888888888,
+          8.443351888888888,
+          8.826865777777778,
+          8.551657333333335,
+          8.499944444444443
+        ],
+        "existing_epona": [
+          8.439722222222223,
+          9.102708333333334,
+          8.738157444444443,
+          8.862398111111112,
+          8.445088
+        ],
+        "adaptive": [
+          8.521824111111112,
+          0.27968988888888885,
+          0.29183333333333333,
+          0.29250455555555555,
+          0.27688888888888885
+        ]
+      },
+      "medians_ms": {
+        "stock": 8.548351888888888,
+        "existing_epona": 8.738157444444443,
+        "adaptive": 0.29183333333333333
+      },
+      "telemetry": {
+        "adaptive": [
+          {
+            "hits": 0,
+            "guard_fails": 9
+          },
+          {
+            "hits": 9,
+            "guard_fails": 0
+          },
+          {
+            "hits": 9,
+            "guard_fails": 0
+          },
+          {
+            "hits": 9,
+            "guard_fails": 0
+          },
+          {
+            "hits": 9,
+            "guard_fails": 0
+          }
+        ],
+        "existing_epona": [
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          }
+        ]
+      },
+      "analysis": {
+        "eligible": true,
+        "qualname": "overlap",
+        "dispatch_mode": "precompiled:prepared-set-algebra",
+        "operation": "intersection_cardinality",
+        "representation": "dense",
+        "estimated_preparation_ns": 617554.0,
+        "estimated_stock_ns": 8282235.78125,
+        "native_backend": "Zig ARM64 NEON",
+        "dense_estimated_ns": 76726.6,
+        "sparse_estimated_ns": 1690448.90625,
+        "mixed_estimated_ns": 114493.40000000001,
+        "dense_bytes": 7680,
+        "mixed_bytes": 7680,
+        "transformation": "invocation-local shared identifiers and fused pairwise algebra",
+        "reason": "Complete set batch uses the precompiled Zig algebra kernel"
+      }
+    },
+    {
+      "workload": "compiler_def_use",
+      "rows": 3094,
+      "pairs": 192841,
+      "calls_per_sample": 1,
+      "parity": true,
+      "samples_ms": {
+        "stock": [
+          12.740416,
+          12.845292,
+          12.678292,
+          13.392875,
+          12.919791
+        ],
+        "existing_epona": [
+          13.303625,
+          12.611167,
+          12.604708,
+          12.717875,
+          12.789291
+        ],
+        "adaptive": [
+          3.508167,
+          3.4645,
+          3.542833,
+          3.510208,
+          3.539542
+        ]
+      },
+      "medians_ms": {
+        "stock": 12.845292,
+        "existing_epona": 12.717875,
+        "adaptive": 3.510208
+      },
+      "telemetry": {
+        "adaptive": [
+          {
+            "hits": 1,
+            "guard_fails": 0
+          },
+          {
+            "hits": 1,
+            "guard_fails": 0
+          },
+          {
+            "hits": 1,
+            "guard_fails": 0
+          },
+          {
+            "hits": 1,
+            "guard_fails": 0
+          },
+          {
+            "hits": 1,
+            "guard_fails": 0
+          }
+        ],
+        "existing_epona": [
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          },
+          {
+            "hits": 0,
+            "guard_fails": 0
+          }
+        ]
+      },
+      "analysis": {
+        "eligible": true,
+        "qualname": "overlap",
+        "dispatch_mode": "precompiled:prepared-set-algebra",
+        "operation": "intersection_cardinality",
+        "representation": "dense",
+        "estimated_preparation_ns": 2972210.0,
+        "estimated_stock_ns": 13996038.203125,
+        "native_backend": "Zig ARM64 NEON",
+        "dense_estimated_ns": 2685413.4,
+        "sparse_estimated_ns": 2925668.984375,
+        "mixed_estimated_ns": 4085799.184375,
+        "dense_bytes": 247520,
+        "mixed_bytes": 0,
+        "transformation": "invocation-local shared identifiers and fused pairwise algebra",
+        "reason": "Complete set batch uses the precompiled Zig algebra kernel"
+      }
+    }
+  ],
+  "dag": {
+    "workload": "installed dependency components",
+    "vertices": 26,
+    "edges": 21,
+    "parity": true,
+    "samples_ms": {
+      "stock": [
+        0.04030458999750408,
+        0.04029374999845459,
+        0.03995000000031723,
+        0.03995916999883775,
+        0.040009169997574645
+      ],
+      "native_csr": [
+        0.0017920800019055605,
+        0.0017037499992511584,
+        0.0016970900014712242,
+        0.0017079200006264728,
+        0.0016954100010480033
+      ]
+    },
+    "medians_ms": {
+      "stock": 0.040009169997574645,
+      "native_csr": 0.0017037499992511584
+    }
+  }
+}

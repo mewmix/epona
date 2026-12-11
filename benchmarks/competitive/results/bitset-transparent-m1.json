@@ -1,0 +1,245 @@
+{
+  "target": "benchmarks/competitive/bitset_algebra.py:overlap",
+  "samples": [
+    {
+      "mode": "stock",
+      "calls": 24,
+      "first_ns": 38539167,
+      "warmup_ns": 189353500,
+      "warm_ns_per_call": 37818001.75,
+      "warm_cpu_ns_per_call": 37545000.0,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "process_ns": 1474600833,
+      "block": 0
+    },
+    {
+      "mode": "accelerated",
+      "calls": 24,
+      "first_ns": 37555459,
+      "warmup_ns": 8346833,
+      "warm_ns_per_call": 1227595.4583333333,
+      "warm_cpu_ns_per_call": 1227791.6666666667,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "warm_native_hits": 24,
+      "warm_guard_fails": 0,
+      "target_specializations": [
+        {
+          "qualname": "_epona_lab_subject.overlap",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "set rows",
+            "index pairs"
+          ],
+          "compile_ms": 0.01,
+          "cache_hit": false,
+          "optimizations": [
+            "set:prepared-batch"
+          ],
+          "reason": "Complete prepared set-algebra region"
+        }
+      ],
+      "tier2_json_decimal": {},
+      "fast_kernel_matches": 0,
+      "process_ns": 398700833,
+      "block": 0
+    },
+    {
+      "mode": "accelerated",
+      "calls": 24,
+      "first_ns": 37747917,
+      "warmup_ns": 8161209,
+      "warm_ns_per_call": 1443461.7916666667,
+      "warm_cpu_ns_per_call": 1300833.3333333333,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "warm_native_hits": 24,
+      "warm_guard_fails": 0,
+      "target_specializations": [
+        {
+          "qualname": "_epona_lab_subject.overlap",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "set rows",
+            "index pairs"
+          ],
+          "compile_ms": 0.01,
+          "cache_hit": false,
+          "optimizations": [
+            "set:prepared-batch"
+          ],
+          "reason": "Complete prepared set-algebra region"
+        }
+      ],
+      "tier2_json_decimal": {},
+      "fast_kernel_matches": 0,
+      "process_ns": 399871125,
+      "block": 1
+    },
+    {
+      "mode": "stock",
+      "calls": 24,
+      "first_ns": 37294709,
+      "warmup_ns": 187289167,
+      "warm_ns_per_call": 37716385.416666664,
+      "warm_cpu_ns_per_call": 37571000.0,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "process_ns": 1445712042,
+      "block": 1
+    },
+    {
+      "mode": "stock",
+      "calls": 24,
+      "first_ns": 37343416,
+      "warmup_ns": 188396000,
+      "warm_ns_per_call": 39273842.041666664,
+      "warm_cpu_ns_per_call": 37713000.0,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "process_ns": 1486643958,
+      "block": 2
+    },
+    {
+      "mode": "accelerated",
+      "calls": 24,
+      "first_ns": 37397209,
+      "warmup_ns": 8154416,
+      "warm_ns_per_call": 1310996.5416666667,
+      "warm_cpu_ns_per_call": 1284250.0,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "warm_native_hits": 24,
+      "warm_guard_fails": 0,
+      "target_specializations": [
+        {
+          "qualname": "_epona_lab_subject.overlap",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "set rows",
+            "index pairs"
+          ],
+          "compile_ms": 0.01,
+          "cache_hit": false,
+          "optimizations": [
+            "set:prepared-batch"
+          ],
+          "reason": "Complete prepared set-algebra region"
+        }
+      ],
+      "tier2_json_decimal": {},
+      "fast_kernel_matches": 0,
+      "process_ns": 399104875,
+      "block": 2
+    },
+    {
+      "mode": "accelerated",
+      "calls": 24,
+      "first_ns": 37334709,
+      "warmup_ns": 8131334,
+      "warm_ns_per_call": 1231027.7916666667,
+      "warm_cpu_ns_per_call": 1229416.6666666667,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "warm_native_hits": 24,
+      "warm_guard_fails": 0,
+      "target_specializations": [
+        {
+          "qualname": "_epona_lab_subject.overlap",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "set rows",
+            "index pairs"
+          ],
+          "compile_ms": 0.01,
+          "cache_hit": false,
+          "optimizations": [
+            "set:prepared-batch"
+          ],
+          "reason": "Complete prepared set-algebra region"
+        }
+      ],
+      "tier2_json_decimal": {},
+      "fast_kernel_matches": 0,
+      "process_ns": 394724625,
+      "block": 3
+    },
+    {
+      "mode": "stock",
+      "calls": 24,
+      "first_ns": 37366875,
+      "warmup_ns": 187286500,
+      "warm_ns_per_call": 37636821.166666664,
+      "warm_cpu_ns_per_call": 37489083.333333336,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "process_ns": 1446632250,
+      "block": 3
+    },
+    {
+      "mode": "stock",
+      "calls": 24,
+      "first_ns": 37741542,
+      "warmup_ns": 188383541,
+      "warm_ns_per_call": 37598690.958333336,
+      "warm_cpu_ns_per_call": 37468375.0,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "process_ns": 1445359959,
+      "block": 4
+    },
+    {
+      "mode": "accelerated",
+      "calls": 24,
+      "first_ns": 37565458,
+      "warmup_ns": 8003000,
+      "warm_ns_per_call": 1287868.0416666667,
+      "warm_cpu_ns_per_call": 1268583.3333333333,
+      "first_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "last_digest": "05fd79b583cf7d1b44b4a2f5e0a7bf18947bf148a32a17bcb753771308488151",
+      "warm_native_hits": 24,
+      "warm_guard_fails": 0,
+      "target_specializations": [
+        {
+          "qualname": "_epona_lab_subject.overlap",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "set rows",
+            "index pairs"
+          ],
+          "compile_ms": 0.01,
+          "cache_hit": false,
+          "optimizations": [
+            "set:prepared-batch"
+          ],
+          "reason": "Complete prepared set-algebra region"
+        }
+      ],
+      "tier2_json_decimal": {},
+      "fast_kernel_matches": 0,
+      "process_ns": 396452583,
+      "block": 4
+    }
+  ],
+  "bytecode": " 20           0 RESUME                   0\n\n 21           2 LOAD_FAST                1 (pairs)\n              4 GET_ITER\n              6 LOAD_FAST_AND_CLEAR      2 (i)\n              8 LOAD_FAST_AND_CLEAR      3 (j)\n             10 SWAP                     3\n             12 BUILD_LIST               0\n             14 SWAP                     2\n        >>   16 FOR_ITER                25 (to 70)\n             20 UNPACK_SEQUENCE          2\n             24 STORE_FAST               2 (i)\n             26 STORE_FAST               3 (j)\n             28 LOAD_GLOBAL              1 (NULL + len)\n             38 LOAD_FAST                0 (rows)\n             40 LOAD_FAST                2 (i)\n             42 BINARY_SUBSCR\n             46 LOAD_FAST                0 (rows)\n             48 LOAD_FAST                3 (j)\n             50 BINARY_SUBSCR\n             54 BINARY_OP                1 (&)\n             58 CALL                     1\n             66 LIST_APPEND              2\n             68 JUMP_BACKWARD           27 (to 16)\n        >>   70 END_FOR\n             72 SWAP                     3\n             74 STORE_FAST               3 (j)\n             76 STORE_FAST               2 (i)\n             78 RETURN_VALUE\n        >>   80 SWAP                     2\n             82 POP_TOP\n             84 SWAP                     3\n             86 STORE_FAST               3 (j)\n             88 STORE_FAST               2 (i)\n             90 RERAISE                  0\nExceptionTable:\n  12 to 70 -> 80 [3]\n",
+  "analysis": {
+    "eligible": true,
+    "qualname": "overlap",
+    "dispatch_mode": "precompiled:prepared-set-algebra",
+    "operation": "intersection_cardinality",
+    "representation": "dense",
+    "estimated_preparation_ns": 1468812.0,
+    "estimated_stock_ns": 33944814.0,
+    "native_backend": "Zig ARM64 NEON",
+    "dense_estimated_ns": 423947.32,
+    "sparse_estimated_ns": 8041411.0,
+    "mixed_estimated_ns": 487750.99999999977,
+    "dense_bytes": 196608,
+    "mixed_bytes": 193536,
+    "transformation": "invocation-local shared identifiers and fused pairwise algebra",
+    "reason": "Complete set batch uses the precompiled Zig algebra kernel"
+  },
+  "process_ns": 321548959,
+  "parity": true
+}

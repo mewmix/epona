@@ -27,6 +27,7 @@ All listed wheel combinations target **ordinary GIL-enabled CPython** (`cp311`�
 - **Subinterpreters**: `_epona_hook` guards against non-installing interpreter states and falls back safely to CPython; per-interpreter isolated state is not yet supported.
 - **Alternative interpreters (PyPy, GraalPy)** and **CPython < 3.11**: Unsupported.
 - **Note on CPython 3.11**: CPython 3.11 lacks `PyDict_Watch` (uses `ma_version_tag` dict-version guards), lacks `sys.monitoring` (uses `sys.settrace`), and predates PEP 709 inlined list comprehensions (`collection_fused_comp_int_50k` runs in CPython on 3.11; fused loops execute natively on 3.12–3.15).
+- **Prepared set regions**: Automatic dispatch covers eligible two-argument functions on CPython 3.12–3.15 and uses precompiled kernels. On CPython 3.11 those set regions execute through the interpreter.
 
 ## Tier 1: Native Kernels & Compositions
 

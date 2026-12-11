@@ -63,6 +63,7 @@ class AccelConfig:
         "enable_ir_vm",
         "enable_scalar_evolution",
         "enable_prepared_sequences",
+        "enable_set_algebra",
         "enable_gil_release",
         "gil_release_min_work",
         "measure_native_time",
@@ -93,6 +94,7 @@ class AccelConfig:
         enable_ir_vm: bool = True,
         enable_scalar_evolution: bool = False,
         enable_prepared_sequences: bool = False,
+        enable_set_algebra: bool = True,
         enable_gil_release: bool = True,
         gil_release_min_work: int = 2048,
         measure_native_time: bool = False,
@@ -121,6 +123,7 @@ class AccelConfig:
         self.enable_ir_vm = enable_ir_vm
         self.enable_scalar_evolution = enable_scalar_evolution
         self.enable_prepared_sequences = enable_prepared_sequences
+        self.enable_set_algebra = enable_set_algebra
         self.enable_gil_release = enable_gil_release
         self.gil_release_min_work = gil_release_min_work
         self.measure_native_time = measure_native_time

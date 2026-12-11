@@ -14,3 +14,9 @@ Five paired fresh-process blocks compared the runtime flag, current Epona with t
 | Numeric records encode | 3.84× | 1.60× |
 
 The Stable ABI decoder preserves grammar and platform portability, but goes through CPython's parse callback boundary and trails the source-patched scanner. The writer avoids many individual Python output pieces. Its ASCII and default-format guards limit where the measured gain applies. Keep both paths opt-in pending broader serializer contracts and qualification. The bridge uses no new runtime dependencies. [Paired reads](../../benchmarks/competitive/results/integration-numeric-read.json.gz) · [Paired writes](../../benchmarks/competitive/results/integration-numeric-write.json.gz)
+
+## Runtime counters and dispatch
+
+`epona.stats()["tier2"]["json_decimal"]` reports native encoder attempts, successful documents, fallbacks, bytes emitted, and converted floats. Decode counts refer to individual float lexemes presented by CPython's scanner. Decode bytes count the successfully converted lexemes. The scanner owns document decoding, so original input encoding and documents that never call `parse_float` are outside those counts. Tier 2 also reports successful encoder documents and successful float conversions by provider. `reset_stats()` resets the runtime's measurement window.
+
+Set `telemetry_level=2` to add guard reasons, including encoder options and unsupported root or nested representations. Keep level 1 for ordinary timing. Supported empty containers now decline before allocating an output buffer. The measured numeric inputs justify retaining the opt-in path. Warm observations for float counts and failed encoding guards can inform a future dispatch rule. A document-length cutoff alone cannot distinguish a numeric document from text with similar length, and an advance walk would duplicate work in the encoder.

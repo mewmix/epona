@@ -144,7 +144,7 @@ class AcceleratorRuntime:
         if self.config.enable_tier2 and self.config.enable_decimal_json:
             from epona.tier2.decimal_json import DecimalJson
 
-            self._decimal_json = DecimalJson()
+            self._decimal_json = DecimalJson(detailed=self.config.telemetry_level >= 2)
             self._decimal_json.install()
         if self.config.enable_tier3:
             self.tier3.install()
@@ -180,11 +180,15 @@ class AcceleratorRuntime:
             hs["fast_kernel_matches"] = max(0, int(hs.get("fast_kernel_matches", 0)) - base)
         else:
             hs["fast_kernel_matches"] = 0
-        return self.telemetry.snapshot(hook_stats=hs)
+        decimal_json = self.__dict__.get("_decimal_json")
+        return self.telemetry.snapshot(hook_stats=hs, json_decimal=decimal_json.stats() if decimal_json else None)
 
     def reset_stats(self) -> None:
         from epona.native_loader import HOOK_AVAILABLE, hook
         self.telemetry.reset()
+        decimal_json = self.__dict__.get("_decimal_json")
+        if decimal_json is not None:
+            decimal_json.reset_stats()
         if HOOK_AVAILABLE:
             hook.reset_stats()
         self._fast_kernel_base = 0

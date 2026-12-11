@@ -91,7 +91,8 @@ class Telemetry:
         self.tier3_total_compile_ms = 0.0
         self.profiled_functions.clear()
 
-    def snapshot(self, hook_stats: dict[str, Any] | None = None) -> dict[str, Any]:
+    def snapshot(self, hook_stats: dict[str, Any] | None = None,
+                 json_decimal: dict[str, Any] | None = None) -> dict[str, Any]:
         hs = hook_stats or {}
         by_t1_h = Counter(self.tier1_hits)
         by_t1_f = Counter(self.tier1_fallbacks)
@@ -106,8 +107,17 @@ class Telemetry:
                 by_t1_f[name] += pf
         t1_h = sum(by_t1_h.values())
         t1_f = sum(by_t1_f.values())
-        t2_h = sum(self.tier2_hits.values())
-        t2_f = sum(self.tier2_fallbacks.values())
+        by_t2_h = dict(self.tier2_hits)
+        by_t2_f = dict(self.tier2_fallbacks)
+        if json_decimal:
+            for direction in ("encode", "decode"):
+                provider = f"json_decimal_{direction}"
+                if hits := json_decimal[f"{direction}_hits"]:
+                    by_t2_h[provider] = hits
+                if fallbacks := json_decimal[f"{direction}_fallbacks"]:
+                    by_t2_f[provider] = fallbacks
+        t2_h = sum(by_t2_h.values())
+        t2_f = sum(by_t2_f.values())
         t3_h = int(hs.get("native_hits", 0))
         t3_f = int(hs.get("guard_fails", 0))
         total_eval = int(hs.get("eval_calls", 0))
@@ -129,8 +139,9 @@ class Telemetry:
                 "hits": t2_h,
                 "fallbacks": t2_f,
                 "schemas_compiled": self.tier2_schemas_compiled,
-                "by_schema_hits": dict(self.tier2_hits),
-                "by_schema_fallbacks": dict(self.tier2_fallbacks),
+                "by_schema_hits": by_t2_h,
+                "by_schema_fallbacks": by_t2_f,
+                **({"json_decimal": json_decimal} if json_decimal else {}),
             },
             "tier3": {
                 "eval_calls": total_eval,
@@ -157,6 +168,7 @@ class Telemetry:
                         "cache_hit": r.cache_hit,
                         "optimizations": list(r.optimizations),
                         "reason": r.reason,
+                        **({"native_artifact": r.so_path} if r.so_path else {}),
                     }
                     for r in self.tier3_compilations
                 ],

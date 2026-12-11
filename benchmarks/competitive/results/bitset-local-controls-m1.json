@@ -1,0 +1,137 @@
+{
+  "machine": "arm64",
+  "python": "3.12.12 (main, Oct 28 2025, 11:52:25) [Clang 20.1.4 ]",
+  "paired_samples": {
+    "baseline": [
+      {
+        "import_ms": 2.931416,
+        "install_ms": 337.282792,
+        "unsupported_format": 194.13917,
+        "unsupported_dict": 84.81875
+      },
+      {
+        "import_ms": 0.661958,
+        "install_ms": 2.520834,
+        "unsupported_format": 100.72834,
+        "unsupported_dict": 53.31375
+      },
+      {
+        "import_ms": 0.60775,
+        "install_ms": 2.390166,
+        "unsupported_format": 100.77042,
+        "unsupported_dict": 54.65125
+      },
+      {
+        "import_ms": 0.605917,
+        "install_ms": 2.43425,
+        "unsupported_format": 100.9075,
+        "unsupported_dict": 53.34708
+      },
+      {
+        "import_ms": 0.670625,
+        "install_ms": 2.915792,
+        "unsupported_format": 101.08209,
+        "unsupported_dict": 53.43458
+      },
+      {
+        "import_ms": 0.60775,
+        "install_ms": 2.400541,
+        "unsupported_format": 101.44458,
+        "unsupported_dict": 53.395
+      },
+      {
+        "import_ms": 0.625042,
+        "install_ms": 2.437875,
+        "unsupported_format": 101.38209,
+        "unsupported_dict": 55.16792
+      }
+    ],
+    "candidate": [
+      {
+        "import_ms": 1.715625,
+        "install_ms": 5.141708,
+        "unsupported_format": 108.7925,
+        "unsupported_dict": 55.96916
+      },
+      {
+        "import_ms": 0.594958,
+        "install_ms": 2.370917,
+        "unsupported_format": 100.56708,
+        "unsupported_dict": 53.77417
+      },
+      {
+        "import_ms": 0.602375,
+        "install_ms": 2.379959,
+        "unsupported_format": 101.87209,
+        "unsupported_dict": 55.79916
+      },
+      {
+        "import_ms": 0.595167,
+        "install_ms": 2.434458,
+        "unsupported_format": 102.53667,
+        "unsupported_dict": 54.20209
+      },
+      {
+        "import_ms": 0.600792,
+        "install_ms": 2.438917,
+        "unsupported_format": 101.41209,
+        "unsupported_dict": 54.14667
+      },
+      {
+        "import_ms": 0.600709,
+        "install_ms": 2.428625,
+        "unsupported_format": 103.505,
+        "unsupported_dict": 53.78875
+      },
+      {
+        "import_ms": 0.617958,
+        "install_ms": 2.384375,
+        "unsupported_format": 102.015,
+        "unsupported_dict": 54.76167
+      }
+    ]
+  },
+  "medians": {
+    "baseline": {
+      "import_ms": 0.625042,
+      "install_ms": 2.437875,
+      "unsupported_format": 101.08209,
+      "unsupported_dict": 53.43458
+    },
+    "candidate": {
+      "import_ms": 0.600792,
+      "install_ms": 2.428625,
+      "unsupported_format": 102.015,
+      "unsupported_dict": 54.20209
+    }
+  },
+  "candidate_lifecycle": {
+    "cold_toolchain_cold_spec_ms": 1709.331,
+    "warm_toolchain_cold_spec_ms": {
+      "min": 238.048,
+      "median": 241.719,
+      "iqr": 7.358,
+      "p95": 241.719
+    },
+    "warm_toolchain_cold_spec_raw_ms": [
+      241.719,
+      245.406,
+      238.048
+    ],
+    "warm_attach_new_process_ms": {
+      "min": 1.191,
+      "median": 1.2,
+      "iqr": 0.028,
+      "p95": 1.223
+    },
+    "warm_attach_new_process_raw_ms": [
+      1.362,
+      1.195,
+      1.191,
+      1.223,
+      1.2,
+      1.195,
+      1.208
+    ]
+  }
+}

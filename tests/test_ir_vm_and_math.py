@@ -215,7 +215,8 @@ if HAS_HYPOTHESIS:
         assert got == expected
 
 
-def test_poly_range_sum_structural_matching_and_fallback():
+@pytest.mark.parametrize("scalar_evolution", [False, True])
+def test_poly_range_sum_structural_matching_and_fallback(scalar_evolution):
     def sum_squares(n):
         s = 0
         for i in range(n):
@@ -238,7 +239,7 @@ def test_poly_range_sum_structural_matching_and_fallback():
         enable_tier1=False,
         enable_tier2=False,
         enable_zig_jit=False,
-        enable_ir_vm=False,
+        enable_scalar_evolution=scalar_evolution,
         loop_threshold=2,
         hot_threshold=4,
     ) as rt:
@@ -249,8 +250,10 @@ def test_poly_range_sum_structural_matching_and_fallback():
 
         st_t3 = rt.stats()["tier3"]
         assert st_t3["zig_compiled"] == 0
-        assert st_t3["kernel_matches"] >= 3
         for fn in (sum_squares, sum_poly_param, sum_cubic_pow):
+            records = [r for r in st_t3["functions"] if r["qualname"].endswith("." + fn.__qualname__)]
+            assert records and all(r["tier"] == "tier3-kernel" for r in records)
+            assert any("kernel:core.direct.poly_range_sum" in r["optimizations"] for r in records)
             assert epona.hook.code_stats(fn.__code__)["hits"] >= 2
 
         # Exact i256 result beyond 64-bit: n = 10^8 => sum(i^2) ~ 3.33e23 > 2^64!
@@ -289,7 +292,8 @@ if HAS_HYPOTHESIS:
             assert got == expected
 
 
-def test_linear_recurrence2_structural_matching_and_bigint_fallback():
+@pytest.mark.parametrize("scalar_evolution", [False, True])
+def test_linear_recurrence2_structural_matching_and_bigint_fallback(scalar_evolution):
     def fib_iter(n):
         a = 0
         b = 1
@@ -308,7 +312,7 @@ def test_linear_recurrence2_structural_matching_and_bigint_fallback():
         enable_tier1=False,
         enable_tier2=False,
         enable_zig_jit=False,
-        enable_ir_vm=False,
+        enable_scalar_evolution=scalar_evolution,
         loop_threshold=2,
         hot_threshold=4,
     ) as rt:
@@ -321,6 +325,10 @@ def test_linear_recurrence2_structural_matching_and_bigint_fallback():
         for _ in range(30):
             a, b = b, (a + 2 * b) % 1_000_000_007
         assert pell_mod(30, 1_000_000_007) == b
+        records = rt.stats()["tier3"]["functions"]
+        for fn in (fib_iter, pell_mod):
+            assert any(r["qualname"].endswith("." + fn.__qualname__)
+                       and "kernel:core.direct.linear_recurrence2" in r["optimizations"] for r in records)
         assert epona.hook.code_stats(fib_iter.__code__)["hits"] >= 2
         assert epona.hook.code_stats(pell_mod.__code__)["hits"] >= 2
 

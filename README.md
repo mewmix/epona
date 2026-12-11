@@ -88,6 +88,22 @@ uv run epona verify app.py
 
 The `verify` command executes the workload twice (stock CPython and Epona); use it only with workloads safe to repeat. It compares stdout and exit status, not all observable behavior.
 
+For a repeatable function, `epona lab` compares stock and accelerated execution in fresh subprocesses and reports first-call time, warm nanoseconds per call, backend selection, guard failures, bytecode and typed IR.
+
+```bash
+uv run epona lab app.py:squares --args '[100000]' --experimental scalar-evolution
+```
+
+Use `--json` for paired samples and inspection, or `--args-factory` for arguments such as bytes and prepared sequences. VM instruction listings count the verified static program. To get dynamic counts in a separate worker, build an instrumented core with `benchmarks/competitive/vm_efficiency/count_instructions.py --build DIR` and pass `--vm-counter-root DIR/src`. `--zig-jit --disassemble` can display generated native code when `objdump` or `llvm-objdump` is available. The lab compares first and last result digests and measures whole function calls.
+
+### Prepared set algebra
+
+On GIL-enabled CPython 3.12 and later, Tier 3 can prepare a shared set universe for repeated algebra in an eligible comprehension or append loop. It recognizes operations such as `[len(rows[i] & rows[j]) for i, j in pairs]` and chooses among stock execution and precompiled dense, sparse, mixed or incidence-based kernels. The native path accepts exact `set` and `frozenset` rows in a list or tuple, with one supported key family across all rows. Supported keys are exact `str`, exact `bytes` and signed 64-bit `int` including Python's Boolean equality rules. Each invocation validates its input and builds a fresh snapshot. `epona lab` reports the estimated preparation cost, selected representation and native backend for an eligible input.
+
+```bash
+epona lab benchmarks/competitive/bitset_algebra.py:overlap --args-factory stdlib_inputs
+```
+
 Direct script and module execution are already implemented. Inline code (`-c`) and transparent installed console-entry-point execution are planned frontend improvements, not current capabilities.
 
 ## Architecture

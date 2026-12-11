@@ -98,7 +98,8 @@ def test_cli_run_profile_analyze_verify_and_module(tmp_path):
         check=True,
     )
     ana_data = json.loads(p_ana.stdout)
-    assert any(item["function"].endswith("compute") for item in ana_data["eligible"])
+    compute = next(item for item in ana_data["eligible"] if item["function"].endswith("compute"))
+    assert compute["dispatch_mode"].startswith("precompiled:")
 
     # 5. epona profile --json
     p_prof = subprocess.run(
@@ -135,3 +136,25 @@ epona.uninstall()
 assert 'epona.tier2.descriptors' not in sys.modules
 from epona import BinaryLayout, Tier3Pipeline
 """], check=True)
+
+
+def test_lab_subprocess_timing_and_backend(tmp_path):
+    script = tmp_path / "lab_fixture.py"
+    script.write_text(
+        "def bitwise(n):\n"
+        "    total = 0\n"
+        "    for i in range(n):\n"
+        "        total += (i * 3) ^ (i >> 2)\n"
+        "    return total\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run([sys.executable, "-m", "epona", "lab", f"{script}:bitwise",
+                             "--json", "--args", "[100]", "--blocks", "1", "--calls", "8"],
+                            capture_output=True, text=True, check=True)
+    report = json.loads(result.stdout)
+    assert report["parity"]
+    assert "FOR_ITER" in report["bytecode"]
+    assert report["analysis"]["dispatch_mode"] == "ir-vm"
+    assert report["analysis"]["vm"]["static_instructions"] > 0
+    assert report["samples"][1]["warm_native_hits"] == 8
+    assert report["samples"][1]["warm_guard_fails"] == 0

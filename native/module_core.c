@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "set_rows.h"
+#include "set_batch.h"
 
 /* =========================================================================
  * Shared ABI structs matching native/schema_engine.zig
@@ -58,6 +60,12 @@ typedef struct {
     allocfunc html_escaper_alloc;
     uint64_t decimal_reads;
     uint64_t decimal_writes;
+    struct {
+        uint64_t encode_attempts, encode_hits, encode_fallbacks, encode_bytes, encode_decimals;
+        uint64_t decode_attempts, decode_hits, decode_fallbacks, decode_bytes;
+        uint64_t reasons[12];
+        int detailed;
+    } json_decimal;
     uint64_t prepared_batches;
     uint64_t prepared_rows;
 } ModuleState;
@@ -398,6 +406,7 @@ extern PyObject *za_try_count_cmp_f64(PyObject *, PyObject *, int, double, int64
 extern PyObject *za_try_minmax_i64_seq(PyObject *, PyObject *, int);
 extern PyObject *za_try_minmax_f64_seq(PyObject *, PyObject *, int);
 extern PyObject *za_try_count_byte_exact(PyObject *, PyObject *, PyObject *, int64_t);
+extern PyObject *za_try_count_byte_i64(PyObject *, PyObject *, int64_t, int64_t);
 extern void za_deinit_pools(void);
 
 extern PyObject *za_schema_check(
@@ -1625,6 +1634,49 @@ static void release_ctx_kernel_capsule(PyObject *cap) {
     Py_XDECREF(ctx);
 }
 
+typedef struct {
+    ZaCtxKernel header;
+    int64_t needle;
+} ZaLiteralByteCount;
+
+static PyObject *abi_count_byte_literal(const void *ctx, PyObject *const *args,
+                                       Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref ||
+            (!PyBytes_CheckExact(args[0]) && !PyByteArray_CheckExact(args[0]))) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    const int64_t needle = *(const int64_t *)ctx;
+    return abi_finish(za_try_count_byte_i64(g_core_module_ref, args[0], needle, 0), guard_failed);
+}
+
+static PyObject *py_make_literal_byte_count_kernel(PyObject *m, PyObject *arg) {
+    if (!PyLong_CheckExact(arg)) Py_RETURN_NONE;
+    int overflow = 0;
+    long long needle = PyLong_AsLongLongAndOverflow(arg, &overflow);
+    if (PyErr_Occurred()) return NULL;
+    if (overflow) Py_RETURN_NONE;
+
+    ZaLiteralByteCount *obj = malloc(sizeof(*obj));
+    if (!obj) return PyErr_NoMemory();
+    obj->needle = (int64_t)needle;
+    obj->header.fn = abi_count_byte_literal;
+    obj->header.ctx = &obj->needle;
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) {
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
 static PyObject *py_make_affine_kernel(PyObject *m, PyObject *plan_obj) {
     if (!PyTuple_CheckExact(plan_obj)) {
         PyErr_SetString(PyExc_TypeError, "plan must be a tuple");
@@ -2032,6 +2084,25 @@ static const char *validate_vm_program(
 
 extern PyObject *za_vm_prepared_map(const ZaVmProgram *, PyObject *, int);
 
+static PyObject *py_set_rows_layout(PyObject *m, PyObject *capsule) {
+    (void)m;
+    const EponaSetRows *rows = PyCapsule_GetPointer(capsule, EPONA_SET_ROWS_CAPSULE);
+    if (!rows) return NULL;
+    const void *data = rows->dense ? (const void *)rows->dense : (const void *)rows->ids;
+    size_t size = rows->dense ? rows->rows * rows->words * sizeof(*rows->dense)
+                              : rows->members * sizeof(*rows->ids);
+    PyObject *offsets = PyBytes_FromStringAndSize((const char *)rows->offsets,
+        (Py_ssize_t)((rows->rows + 1) * sizeof(*rows->offsets)));
+    if (!offsets) return NULL;
+    PyObject *bits = PyBytes_FromStringAndSize(data, (Py_ssize_t)size);
+    if (!bits) {
+        Py_DECREF(offsets);
+        return NULL;
+    }
+    return Py_BuildValue("(nnnNN)", (Py_ssize_t)rows->universe, (Py_ssize_t)rows->rows,
+                         (Py_ssize_t)rows->words, offsets, bits);
+}
+
 static PyObject *py_vm_prepared_map(PyObject *m, PyObject *args) {
     PyObject *capsule, *sequence;
     int reuse;
@@ -2344,6 +2415,8 @@ extern int za_graph_triangles(
     uint64_t *out_tri
 );
 
+extern int za_graph_dag_descendant_counts(uint32_t, const uint32_t *, const uint32_t *, uint32_t *);
+
 extern int za_graph_dijkstra_length(
     uint32_t n,
     const uint32_t *offsets,
@@ -2623,22 +2696,32 @@ static void csr_free(CsrGraph *g) {
 }
 
 /* Returns: 1 = ok, 0 = guard fallback (no exception), -1 = Python error */
+static int exact_graph_key(PyObject *key) {
+    return PyLong_CheckExact(key) || PyBool_Check(key) || PyUnicode_CheckExact(key) || PyBytes_CheckExact(key);
+}
+
 static int build_csr_from_adj(
     PyObject *adj,
     int need_weights,
     PyObject *weight_key,
+    int exact_keys,
     CsrGraph *out
 ) {
     memset(out, 0, sizeof(*out));
     if (!PyDict_CheckExact(adj)) return 0;
+    /* Allocate the GC-tracked owner before taking measurements or borrowing
+     * references from the mutable adjacency dictionaries. */
+    out->node_to_idx = PyDict_New();
+    if (!out->node_to_idx) return -1;
     Py_ssize_t n_ss = PyDict_Size(adj);
-    if (n_ss < 0) return -1;
-    if ((uint64_t)n_ss > 0x7FFFFFFFu) return 0;
+    if (n_ss < 0 || (uint64_t)n_ss > 0x7FFFFFFFu || (exact_keys && n_ss > 4096)) {
+        csr_free(out);
+        return n_ss < 0 ? -1 : 0;
+    }
     uint32_t n = (uint32_t)n_ss;
     out->n = n;
     out->all_int_weights = 1;
 
-    out->node_to_idx = PyDict_New();
     out->idx_to_node = (PyObject **)malloc((size_t)(n > 0 ? n : 1) * sizeof(PyObject *));
     out->offsets = (uint32_t *)malloc((size_t)(n + 1) * sizeof(uint32_t));
     if (!out->node_to_idx || !out->idx_to_node || !out->offsets) {
@@ -2652,7 +2735,7 @@ static int build_csr_from_adj(
     uint32_t idx = 0;
     uint64_t total_edges = 0;
     while (PyDict_Next(adj, &pos, &key, &val)) {
-        if (!PyDict_CheckExact(val)) {
+        if (!PyDict_CheckExact(val) || (exact_keys && !exact_graph_key(key))) {
             csr_free(out);
             return 0;
         }
@@ -2676,7 +2759,7 @@ static int build_csr_from_adj(
         total_edges += (uint64_t)deg;
         idx++;
     }
-    if (total_edges > 0x7FFFFFFFu) {
+    if (total_edges > 0x7FFFFFFFu || (exact_keys && total_edges > 1024 * 1024)) {
         csr_free(out);
         return 0;
     }
@@ -2704,6 +2787,10 @@ static int build_csr_from_adj(
         Py_ssize_t npos = 0;
         PyObject *nbr = NULL, *ed = NULL;
         while (PyDict_Next(val, &npos, &nbr, &ed)) {
+            if (exact_keys && !exact_graph_key(nbr)) {
+                csr_free(out);
+                return 0;
+            }
             PyObject *nbr_idx_obj = PyDict_GetItemWithError(out->node_to_idx, nbr);
             if (!nbr_idx_obj) {
                 if (PyErr_Occurred()) {
@@ -2766,6 +2853,29 @@ static int build_csr_from_adj(
     return 1;
 }
 
+static PyObject *py_dag_descendant_counts(PyObject *m, PyObject *adj) {
+    CsrGraph graph;
+    int status = build_csr_from_adj(adj, 0, NULL, 1, &graph);
+    if (status <= 0) return status == 0 ? za_return_fallback(m) : NULL;
+    uint32_t *counts = PyMem_Malloc(((size_t)graph.n + 1) * sizeof(*counts));
+    PyObject *result = NULL;
+    if (!counts) {
+        PyErr_NoMemory();
+    } else if (za_graph_dag_descendant_counts(graph.n, graph.offsets, graph.neighbors, counts) != 0) {
+        result = za_return_fallback(m);
+    } else {
+        result = PyDict_New();
+        for (uint32_t i = 0; result && i < graph.n; i++) {
+            PyObject *count = PyLong_FromUnsignedLong(counts[i]);
+            if (!count || PyDict_SetItem(result, graph.idx_to_node[i], count) < 0) Py_CLEAR(result);
+            Py_XDECREF(count);
+        }
+    }
+    PyMem_Free(counts);
+    csr_free(&graph);
+    return result;
+}
+
 static PyObject *py_try_nx_betweenness_unweighted(PyObject *m, PyObject *args) {
     PyObject *adj = NULL;
     PyObject *sources_obj = Py_None;
@@ -2775,7 +2885,7 @@ static PyObject *py_try_nx_betweenness_unweighted(PyObject *m, PyObject *args) {
     }
     ModuleState *st = PyModule_GetState(m);
     CsrGraph g;
-    int rc = build_csr_from_adj(adj, 0, NULL, &g);
+    int rc = build_csr_from_adj(adj, 0, NULL, 0, &g);
     if (rc < 0) return NULL;
     if (rc == 0) {
         Py_INCREF(st->guard_fallback);
@@ -2876,7 +2986,7 @@ static PyObject *py_try_nx_triangles(PyObject *m, PyObject *args) {
     ModuleState *st = PyModule_GetState(m);
 
     CsrGraph g;
-    int rc = build_csr_from_adj(adj, 0, NULL, &g);
+    int rc = build_csr_from_adj(adj, 0, NULL, 0, &g);
     if (rc < 0) return NULL;
     if (rc == 0) {
         Py_INCREF(st->guard_fallback);
@@ -3004,7 +3114,7 @@ static PyObject *py_try_nx_dijkstra_length(PyObject *m, PyObject *args) {
     }
 
     CsrGraph g;
-    int rc = build_csr_from_adj(adj, 1, weight_key, &g);
+    int rc = build_csr_from_adj(adj, 1, weight_key, 0, &g);
     if (rc < 0) return NULL;
     if (rc == 0) {
         Py_INCREF(st->guard_fallback);
@@ -3092,6 +3202,7 @@ static PyMethodDef module_methods[] = {
     {"try_sum_i64_seq", py_try_sum_i64_seq, METH_VARARGS, "Guarded list/tuple i64 sum loop."},
     {"_try_affine_range_sum", py_try_affine_range_sum, METH_VARARGS, NULL},
     {"make_affine_kernel", py_make_affine_kernel, METH_O, "Create direct C-ABI context-bound affine/floor-sum kernel capsule."},
+    {"make_literal_byte_count_kernel", py_make_literal_byte_count_kernel, METH_O, NULL},
     {"make_poly_kernel", py_make_poly_kernel, METH_O, "Create direct C-ABI context-bound Faulhaber degree-2/3 polynomial range-sum kernel capsule."},
     {"make_recurrence_kernel", py_make_recurrence_kernel, METH_VARARGS, "Create direct C-ABI context-bound O(log n) 2-state linear recurrence kernel capsule."},
     {"try_parse_decimal", py_try_parse_decimal, METH_O, NULL},
@@ -3099,13 +3210,22 @@ static PyMethodDef module_methods[] = {
     {"json_parse_decimal", py_json_parse_decimal, METH_O, NULL},
     {"try_json_decimal_dump", py_try_json_decimal_dump, METH_VARARGS, NULL},
     {"decimal_counts", py_decimal_counts, METH_NOARGS, NULL},
+    {"json_decimal_stats", py_json_decimal_stats, METH_NOARGS, NULL},
+    {"json_decimal_diagnostics", py_json_decimal_diagnostics, METH_O, NULL},
+    {"json_decimal_encode_skip", py_json_decimal_encode_skip, METH_O, NULL},
     {"vm_prepared_map", py_vm_prepared_map, METH_VARARGS, NULL},
+    {"_set_rows_layout", py_set_rows_layout, METH_O, NULL},
+    {"_set_pairs", py_set_pairs, METH_VARARGS, NULL},
+    {"_set_batch", py_set_batch, METH_VARARGS, NULL},
+    {"_set_choice", py_set_choice, METH_VARARGS, NULL},
+    {"_set_region", py_set_region, METH_VARARGS, NULL},
     {"prepared_counts", py_prepared_counts, METH_NOARGS, NULL},
     {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
     {"make_html_escape_capsule", py_make_html_escape_capsule, METH_VARARGS, "Create direct C-ABI SIMD HTML escape kernel capsule."},
     {"make_html_escaper", py_make_html_escaper, METH_VARARGS, "Create zero-Python-frame C HtmlEscaper callable."},
     {"try_nx_betweenness_unweighted", py_try_nx_betweenness_unweighted, METH_VARARGS, "Guarded Zig Brandes unweighted betweenness centrality over CSR."},
     {"try_nx_triangles", py_try_nx_triangles, METH_VARARGS, "Guarded Zig oriented-DAG triangle counting over CSR."},
+    {"_dag_descendant_counts", py_dag_descendant_counts, METH_O, NULL},
     {"try_nx_dijkstra_length", py_try_nx_dijkstra_length, METH_VARARGS, "Guarded Zig binary-heap weighted Dijkstra shortest path lengths."},
     {"try_poly_range_sum", py_try_poly_range_sum, METH_VARARGS, "Exact Faulhaber degree<=3 polynomial range sum in i256."},
     {"try_linear_recurrence2", py_try_linear_recurrence2, METH_VARARGS, "Exact O(log n) 2-state linear recurrence fast doubling."},
