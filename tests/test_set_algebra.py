@@ -82,15 +82,17 @@ def test_snapshot_rejects_unsupported_inputs_without_dispatching_user_code():
         assert hook._prepare_set_rows(values, True) is None
 
 
-@pytest.mark.parametrize("vector", [False, True])
-def test_dense_batched_algebra(vector):
+@pytest.mark.parametrize("format, vector, mode", [(True, False, 0), (True, True, 0),
+                                                    (False, True, 0), (False, True, 1),
+                                                    (False, True, 2), (False, True, 3)])
+def test_batched_algebra(format, vector, mode):
     rng = random.Random(2729)
     rows = [set(), {0, 1, 2}, frozenset({False, True}), set(range(600))]
     rows.extend(set(rng.sample(range(700), n)) for n in (1, 64, 65, 129, 400, 530))
     pairs = [(-1, -1), [False, True], (-2, 3), (-2, 3)]
     pairs.extend(itertools.product(range(len(rows)), repeat=2))
     plan = core._set_pairs(pairs, len(rows))
-    snapshot = hook._prepare_set_rows(rows, True)
+    snapshot = hook._prepare_set_rows(rows, format)
     operations = (lambda a, b: len(a & b), lambda a, b: len(a | b), lambda a, b: len(a ^ b),
                   lambda a, b: len(a - b), set.isdisjoint, set.issubset, set.issuperset)
     for op, fn in enumerate(operations):
@@ -98,7 +100,7 @@ def test_dense_batched_algebra(vector):
             expected = [fn(set(rows[a]), rows[b]) for a, b in pairs]
         else:
             expected = [fn(rows[a], rows[b]) for a, b in pairs]
-        result = core._set_batch(snapshot, plan, op, vector)
+        result = core._set_batch(snapshot, plan, op, vector, mode)
         assert result == expected
         assert all(type(x) is (bool if op >= 4 else int) for x in result)
 
@@ -117,3 +119,12 @@ def test_batched_pair_guards():
         core._set_batch(snapshot, core._set_pairs([], 0))
     with pytest.raises(ValueError):
         core._set_batch(snapshot, core._set_pairs([], 1), 7)
+
+
+def test_admission_accounts_for_work_and_rejects_single_use():
+    rows = [set(range(i, i + 200)) for i in range(64)]
+    assert hook._set_admission(rows, [(0, 1)], 0) is None
+    pairs = list(itertools.combinations(range(len(rows)), 2))
+    prep, stock = hook._set_admission(rows, pairs, 0)
+    assert prep < stock * 0.65
+    assert hook._set_admission(rows, [(-len(rows) - 1, 1)] * 16, 0) is None

@@ -64,6 +64,67 @@ pub fn materializeIntersection(dst: []u64, a: []const u64, b: []const u64) void 
     for (dst, a, b) |*word, x, y| word.* = x & y;
 }
 
+fn gallop(row: []const u32, start: usize, target: u32) usize {
+    if (row[start] >= target) return start;
+    var stride: usize = 1;
+    while (stride < row.len - start and row[start + stride] < target) stride *= 2;
+    var lo = start + stride / 2 + 1;
+    var hi = @min(row.len, start + stride);
+    while (lo < hi) {
+        const middle = lo + (hi - lo) / 2;
+        if (row[middle] < target) lo = middle + 1 else hi = middle;
+    }
+    return lo;
+}
+
+pub fn sparseIntersection(a: []const u32, b: []const u32, comptime stop: bool) usize {
+    if (a.len > b.len) return sparseIntersection(b, a, stop);
+    if (a.len == 0 or a[a.len - 1] < b[0] or b[b.len - 1] < a[0]) return 0;
+    var i: usize = 0;
+    var j: usize = 0;
+    var count: usize = 0;
+    const use_gallop = b.len / a.len >= 8;
+    while (i < a.len and j < b.len) {
+        const value = a[i];
+        if (use_gallop) j = gallop(b, j, value);
+        if (j == b.len) break;
+        if (value == b[j]) {
+            if (stop) return 1;
+            count += 1;
+            i += 1;
+            j += 1;
+        } else if (value < b[j]) {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    return count;
+}
+
+fn mixedIntersection(ids: []const u32, bits: []const u64, comptime stop: bool) usize {
+    var count: usize = 0;
+    for (ids) |id| {
+        if (contains(bits, id)) {
+            if (stop) return 1;
+            count += 1;
+        }
+    }
+    return count;
+}
+
+fn fromIntersection(na: usize, nb: usize, common: usize, comptime op: Op) usize {
+    return switch (op) {
+        .intersection => common,
+        .union_count => na + (nb - common),
+        .symmetric_difference => (na - common) + (nb - common),
+        .difference => na - common,
+        .disjoint => @intFromBool(common == 0),
+        .subset => @intFromBool(common == na),
+        .superset => @intFromBool(common == nb),
+    };
+}
+
 fn densePair(a: []const u64, b: []const u64, na: usize, nb: usize, comptime op: Op, comptime vector: bool) usize {
     switch (op) {
         .disjoint => return @intFromBool(testRelation(a, b, false)),
@@ -71,14 +132,7 @@ fn densePair(a: []const u64, b: []const u64, na: usize, nb: usize, comptime op: 
         .superset => return @intFromBool(na >= nb and testRelation(b, a, true)),
         else => {},
     }
-    const common = intersection(a, b, vector);
-    return switch (op) {
-        .intersection => common,
-        .union_count => na + (nb - common),
-        .symmetric_difference => (na - common) + (nb - common),
-        .difference => na - common,
-        else => unreachable,
-    };
+    return fromIntersection(na, nb, intersection(a, b, vector), op);
 }
 
 fn denseBatch(rows: []const u64, words: usize, offsets: [*]const u32, pairs: []const Pair, out: []u32, comptime op: Op, comptime vector: bool) void {
@@ -97,6 +151,44 @@ export fn epona_dense_set_batch(rows: [*]const u64, row_count: usize, words: usi
                 denseBatch(rows[0 .. row_count * words], words, offsets, pairs[0..count], out[0..count], kind, true);
             } else {
                 denseBatch(rows[0 .. row_count * words], words, offsets, pairs[0..count], out[0..count], kind, false);
+            }
+        },
+    }
+}
+
+const sparse_row = std.math.maxInt(u32);
+
+export fn epona_sort_set_rows(ids: [*]u32, offsets: [*]const u32, dense_index: [*]const u32, rows: usize) void {
+    for (0..rows) |i| {
+        if (dense_index[i] != sparse_row) continue;
+        std.mem.sort(u32, ids[offsets[i]..offsets[i + 1]], {}, comptime std.sort.asc(u32));
+    }
+}
+
+fn adaptivePair(ids: [*]const u32, offsets: [*]const u32, dense: [*]const u64, words: usize, dense_index: [*]const u32, pair: Pair, comptime op: Op) usize {
+    const a = ids[offsets[pair.a]..offsets[pair.a + 1]];
+    const b = ids[offsets[pair.b]..offsets[pair.b + 1]];
+    const da = dense_index[pair.a];
+    const db = dense_index[pair.b];
+    if (da != sparse_row and db != sparse_row) {
+        return densePair(dense[@as(usize, da) * words ..][0..words], dense[@as(usize, db) * words ..][0..words], a.len, b.len, op, true);
+    }
+    if ((op == .subset and a.len > b.len) or (op == .superset and b.len > a.len)) return 0;
+    const common = if (da != sparse_row)
+        mixedIntersection(b, dense[@as(usize, da) * words ..][0..words], op == .disjoint)
+    else if (db != sparse_row)
+        mixedIntersection(a, dense[@as(usize, db) * words ..][0..words], op == .disjoint)
+    else
+        sparseIntersection(a, b, op == .disjoint);
+    return fromIntersection(a.len, b.len, common, op);
+}
+
+export fn epona_adaptive_set_batch(ids: [*]const u32, offsets: [*]const u32, dense: [*]const u64, words: usize, dense_index: [*]const u32, pairs: [*]const Pair, count: usize, out: [*]u32, operation: c_int) void {
+    const op: Op = @enumFromInt(operation);
+    switch (op) {
+        inline else => |kind| {
+            for (pairs[0..count], out[0..count]) |pair, *result| {
+                result.* = @intCast(adaptivePair(ids, offsets, dense, words, dense_index, pair, kind));
             }
         },
     }

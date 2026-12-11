@@ -25,6 +25,72 @@ static PyObject *set_row_at(PyObject *outer, int list, Py_ssize_t index) {
     return list ? PyList_GET_ITEM(outer, index) : PyTuple_GET_ITEM(outer, index);
 }
 
+static Py_ssize_t exact_sequence_size(PyObject *value) {
+    if (PyList_CheckExact(value)) return PyList_GET_SIZE(value);
+    if (PyTuple_CheckExact(value)) return PyTuple_GET_SIZE(value);
+    return -1;
+}
+
+static int set_row_counts(PyObject *outer, Py_ssize_t count, size_t *members, size_t *slots) {
+    int list = PyList_CheckExact(outer);
+    *members = *slots = 0;
+    if (count < 0 || count > SET_MEMBER_LIMIT) return 0;
+    for (Py_ssize_t i = 0; i < count; i++) {
+        PyObject *row = set_row_at(outer, list, i);
+        if (!PyAnySet_CheckExact(row)) return 0;
+        size_t used = (size_t)PySet_GET_SIZE(row);
+        if (!used) continue;
+        size_t capacity = (size_t)((PySetObject *)row)->mask + 1;
+        if (used > SET_MEMBER_LIMIT - *members || capacity > SET_SLOT_LIMIT - *slots) return 0;
+        *members += used;
+        *slots += capacity;
+    }
+    return 1;
+}
+
+static Py_ssize_t sample_pair_index(PyObject *object, Py_ssize_t rows) {
+    if (!PyLong_CheckExact(object) && !PyBool_Check(object)) return -1;
+    int overflow;
+    long long index = PyLong_AsLongLongAndOverflow(object, &overflow);
+    if (overflow || index < -rows || index >= rows) return -1;
+    return (Py_ssize_t)(index < 0 ? index + rows : index);
+}
+
+static PyObject *py_set_admission(PyObject *self, PyObject *args) {
+    (void)self;
+    PyObject *outer, *pairs;
+    int op;
+    if (!PyArg_ParseTuple(args, "OOi:_set_admission", &outer, &pairs, &op)) return NULL;
+    Py_ssize_t rows = exact_sequence_size(outer), count = exact_sequence_size(pairs);
+    size_t members, slots;
+    if (count < 16 || count > SET_MEMBER_LIMIT || op < 0 || op > 6 ||
+        !set_row_counts(outer, rows, &members, &slots)) Py_RETURN_NONE;
+    size_t work = 0;
+    Py_ssize_t sample = count < 64 ? count : 64;
+    int row_list = PyList_CheckExact(outer), pair_list = PyList_CheckExact(pairs);
+    for (Py_ssize_t i = 0; i < sample; i++) {
+        PyObject *pair = set_row_at(pairs, pair_list, i * count / sample);
+        if (exact_sequence_size(pair) != 2) Py_RETURN_NONE;
+        int item_list = PyList_CheckExact(pair);
+        Py_ssize_t ai = sample_pair_index(set_row_at(pair, item_list, 0), rows);
+        Py_ssize_t bi = sample_pair_index(set_row_at(pair, item_list, 1), rows);
+        if (ai < 0 || bi < 0) {
+            if (PyErr_Occurred()) return NULL;
+            Py_RETURN_NONE;
+        }
+        size_t a = PySet_GET_SIZE(set_row_at(outer, row_list, ai));
+        size_t b = PySet_GET_SIZE(set_row_at(outer, row_list, bi));
+        size_t small = a < b ? a : b;
+        if (op >= 4) work += small < 8 ? small : 8;
+        else if (op == 1 || op == 2) work += a + b;
+        else if (op == 3) work += a;
+        else work += small;
+    }
+    double preparation = 5000.0 + 40.0 * members + 1.5 * slots + 20.0 * rows + 14.0 * count;
+    double stock = count * (60.0 + 23.0 * work / sample);
+    return Py_BuildValue("(dd)", preparation, stock);
+}
+
 static int set_key_id(SetKey *table, size_t mask, PyObject *key, Py_hash_t hash,
                       size_t *universe, uint32_t *id) {
     size_t slot = (size_t)hash & mask;
@@ -56,21 +122,9 @@ static PyObject *py_prepare_set_rows(PyObject *self, PyObject *args) {
     int dense;
     if (!PyArg_ParseTuple(args, "Op:_prepare_set_rows", &outer, &dense)) return NULL;
     int list = PyList_CheckExact(outer);
-    if (!list && !PyTuple_CheckExact(outer)) Py_RETURN_NONE;
-    Py_ssize_t count = list ? PyList_GET_SIZE(outer) : PyTuple_GET_SIZE(outer);
-    if (count > SET_MEMBER_LIMIT) Py_RETURN_NONE;
+    Py_ssize_t count = exact_sequence_size(outer);
     size_t members = 0, slots = 0;
-    for (Py_ssize_t i = 0; i < count; i++) {
-        PyObject *row = set_row_at(outer, list, i);
-        if (!PyAnySet_CheckExact(row)) Py_RETURN_NONE;
-        size_t used = (size_t)PySet_GET_SIZE(row);
-        if (!used) continue;
-        size_t capacity = (size_t)((PySetObject *)row)->mask + 1;
-        if (used > SET_MEMBER_LIMIT - members || capacity > SET_SLOT_LIMIT - slots)
-            Py_RETURN_NONE;
-        members += used;
-        slots += capacity;
-    }
+    if (!set_row_counts(outer, count, &members, &slots)) Py_RETURN_NONE;
 
     EponaSetRows *rows = PyMem_Calloc(1, sizeof(*rows));
     if (!rows) return PyErr_NoMemory();

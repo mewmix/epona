@@ -56,23 +56,35 @@ reject:
 extern void epona_dense_set_batch(const uint64_t *, size_t, size_t, const uint32_t *,
                                   const SetPair *, size_t, uint32_t *, int, int);
 
+#include "set_adaptive.h"
+
 static PyObject *py_set_batch(PyObject *m, PyObject *args) {
     (void)m;
     PyObject *snapshot, *pairs;
-    int op = 0, vector = 1;
-    if (!PyArg_ParseTuple(args, "OO|ip:_set_batch", &snapshot, &pairs, &op, &vector)) return NULL;
+    int op = 0, vector = 1, mode = SET_AUTO;
+    if (!PyArg_ParseTuple(args, "OO|ipi:_set_batch", &snapshot, &pairs, &op, &vector, &mode)) return NULL;
     const EponaSetRows *rows = PyCapsule_GetPointer(snapshot, EPONA_SET_ROWS_CAPSULE);
     if (!rows) return NULL;
     const SetPairPlan *plan = PyCapsule_GetPointer(pairs, SET_PAIRS_CAPSULE);
     if (!plan) return NULL;
-    if (!rows->dense || rows->rows != plan->rows || op < 0 || op > 6) {
-        PyErr_SetString(PyExc_ValueError, "incompatible dense set batch");
+    if (rows->rows != plan->rows || op < 0 || op > 6 || mode < SET_AUTO || mode > SET_MIXED ||
+        (rows->dense && mode > SET_DENSE)) {
+        PyErr_SetString(PyExc_ValueError, "incompatible set batch");
         return NULL;
     }
     uint32_t *results = PyMem_Malloc(plan->count * sizeof(*results));
     if (!results) return PyErr_NoMemory();
-    epona_dense_set_batch(rows->dense, rows->rows, rows->words, rows->offsets,
-                          plan->pairs, plan->count, results, op, vector);
+    if (rows->dense) {
+        epona_dense_set_batch(rows->dense, rows->rows, rows->words, rows->offsets,
+                              plan->pairs, plan->count, results, op, vector);
+    } else {
+        int status = execute_adaptive_batch(rows, plan, results, op, mode, vector);
+        if (status <= 0) {
+            PyMem_Free(results);
+            if (status < 0) return NULL;
+            Py_RETURN_NONE;
+        }
+    }
     PyObject *output = PyList_New((Py_ssize_t)plan->count);
     if (!output) goto done;
     for (size_t i = 0; i < plan->count; i++) {

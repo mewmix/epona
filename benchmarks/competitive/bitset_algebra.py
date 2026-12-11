@@ -43,10 +43,55 @@ def python_ints(rows):
     return masks
 
 
+def sweep(repeats, source):
+    rng = random.Random(1729)
+    cases = [('stdlib source', source),
+             ('small', [set(rng.sample(range(512), 4)) for _ in range(48)]),
+             ('dense', [set(rng.sample(range(512), 128)) for _ in range(48)]),
+             ('large uneven', [set(rng.sample(range(262_144), 2400 if i < 8 else 25))
+                               for i in range(48)]),
+             ('large sparse', [set(rng.sample(range(262_144), 512)) for _ in range(48)]),
+             ('wide sparse', [set(rng.sample(range(4_194_304), 64)) for _ in range(1024)]),
+             ('skewed', [set(range(64)) | set(rng.sample(range(64, 65_536), 128))
+                         for _ in range(96)])]
+    report = []
+    for name, rows in cases:
+        count = len(rows)
+        all_pairs = list(itertools.combinations(range(count), 2))
+        for pair_count in (1, 64, min(8192, len(all_pairs))):
+            pairs = rng.sample(all_pairs, pair_count)
+            plan = core._set_pairs(pairs, count)
+            snapshot = hook._prepare_set_rows(rows, False)
+            assert snapshot is not None
+            costs = hook._set_admission(rows, pairs, 0)
+            choice = core._set_choice(snapshot, plan)
+
+            def stock():
+                return [len(rows[a] & rows[b]) for a, b in pairs]
+
+            def native(mode):
+                prepared = hook._prepare_set_rows(rows, False)
+                return core._set_batch(prepared, core._set_pairs(pairs, count), 0, True, mode)
+
+            tasks = {'stock': stock}
+            expected = stock()
+            for mode, label in enumerate(('auto', 'dense', 'sparse', 'mixed')):
+                assert native(mode) == expected
+                tasks[label] = lambda mode=mode: native(mode)
+            samples = measure(tasks, repeats)
+            report.append(dict(workload=name, rows=count, universe=core._set_rows_layout(snapshot)[0],
+                               pairs=pair_count, parity=True, admission_ns=costs,
+                               profitable=bool(costs and costs[0] < 0.65 * costs[1]), choice=choice,
+                               median_ms={key: statistics.median(values) for key, values in samples.items()},
+                               samples_ms=samples))
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repeats', type=int, default=7)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--sweep', action='store_true')
     args = parser.parse_args()
     rows = real_sets()
 
@@ -95,6 +140,8 @@ def main():
                                  'native_dense': len(offsets) + len(dense_data)},
                   median_ms={key: statistics.median(samples) for key, samples in sample_ms.items()},
                   samples_ms=sample_ms)
+    if args.sweep:
+        report['sweep'] = sweep(args.repeats, rows)
     rendered = json.dumps(report, indent=2) + '\n'
     if args.output:
         args.output.write_text(rendered)
