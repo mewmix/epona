@@ -1,0 +1,107 @@
+{
+  "archive_sha256": "885c8ae423137b9a93e04cd81057f163a3823129eb7850eb4c127a686bb4b7ba",
+  "files": {
+    "README.txt": {
+      "bytes": 377,
+      "sha256": "34c58446132b169e02ef7f9e6fd737c8f024b0b00e1a64eaa5c97ad1109f0c7f"
+    },
+    "epona-abstract-real-results.json": {
+      "bytes": 217874,
+      "sha256": "8384c9efdd763f08afcca668241a04759a02b3f0e0a541400c1b3cadfeabb6af"
+    },
+    "epona-abstract-real.py": {
+      "bytes": 7958,
+      "sha256": "d5b90214caf383e4650a152153d1ab18ca249e3d52603b7762275df6843b71a7"
+    },
+    "epona-diverse-profile.py": {
+      "bytes": 6090,
+      "sha256": "9a72252763b1f71c7241b6abcc6ab1553abd53084037bc085e5a8952227c9e91"
+    },
+    "epona-diverse-results.json": {
+      "bytes": 266960,
+      "sha256": "f41269298b5bb3122d3934ac2c325d3bbae460c8d8fc27631af481f10b25c622"
+    },
+    "epona-independent-bench.py": {
+      "bytes": 8255,
+      "sha256": "b2e24e8dd035feb3932c1caa743c119bd705be18f048cf05f89b46a68f3b417d"
+    },
+    "epona-independent-results.json": {
+      "bytes": 59112,
+      "sha256": "a0f094b262d867951e0359f0f8c9b006826aaee73ef0be18b3b427545f60dd74"
+    },
+    "epona-independent-summary.json": {
+      "bytes": 21591,
+      "sha256": "60205e64e6f5af4a4f32affcd5c79c1f0fc5c0980d6885962fa57579a5f92f8f"
+    },
+    "epona-random-libraries.py": {
+      "bytes": 8616,
+      "sha256": "bff98432d58da22ff4b1c34395ce6cf376032b74930f2d933d85cfa4af8953a8"
+    },
+    "epona-random-library-results-windows.json": {
+      "bytes": 385920,
+      "sha256": "0ef049d4f4a883aa934079cce455171f76c48136ddb8183776bbf1fdca078414"
+    }
+  },
+  "historical_versions": {
+    "epona-abstract-real-results.json": {
+      "epona": [
+        "0.1.0.dev18"
+      ],
+      "libraries": {}
+    },
+    "epona-diverse-results.json": {
+      "epona": [],
+      "libraries": {}
+    },
+    "epona-independent-results.json": {
+      "epona": [],
+      "libraries": {}
+    },
+    "epona-random-library-results-windows.json": {
+      "epona": [
+        "0.1.0.dev24"
+      ],
+      "libraries": {
+        "babel": [
+          "2.19.0"
+        ],
+        "cryptography": [
+          "51.0.1"
+        ],
+        "graph_overlap_control": [
+          "3.7"
+        ],
+        "networkx": [
+          "3.7"
+        ],
+        "openpyxl": [
+          "3.1.5"
+        ],
+        "packaging": [
+          "26.4"
+        ],
+        "pillow": [
+          "13.0.0"
+        ],
+        "pydantic": [
+          "2.14.4"
+        ],
+        "pygments": [
+          "2.21.0"
+        ],
+        "rapidfuzz": [
+          "3.14.7"
+        ],
+        "sklearn": [
+          "1.10.0"
+        ],
+        "sqlalchemy": [
+          "2.1.10"
+        ],
+        "sympy": [
+          "1.14.0"
+        ]
+      }
+    }
+  }
+}

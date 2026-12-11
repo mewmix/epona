@@ -1,0 +1,29 @@
+{
+  "pygments": {
+    "repeats": 8,
+    "total_exclusive_cpu_s": 1.429907043,
+    "regex": [
+      {
+        "name": "<method 'match' of 're.Pattern' objects>",
+        "calls": 1306696,
+        "exclusive_cpu_s": 0.617755037
+      }
+    ]
+  },
+  "packaging": {
+    "repeats": 16,
+    "total_exclusive_cpu_s": 0.11546165700000001,
+    "regex": [
+      {
+        "name": "<method 'match' of 're.Pattern' objects>",
+        "calls": 14976,
+        "exclusive_cpu_s": 0.008652592
+      },
+      {
+        "name": "<method 'fullmatch' of 're.Pattern' objects>",
+        "calls": 1664,
+        "exclusive_cpu_s": 0.0020090010000000003
+      }
+    ]
+  }
+}

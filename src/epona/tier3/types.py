@@ -21,6 +21,7 @@ class TypeKind(Enum):
     TUPLE2_I64_TUPLE_F64 = "tuple[i64,tuple[f64]]"
     RANGE = "range"
     NONE = "none"
+    OBJECT = "object"
     UNKNOWN = "unknown"
 
     @property

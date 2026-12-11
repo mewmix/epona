@@ -47,6 +47,14 @@ def overlap(rows, pairs):
     return [len(rows[i] & rows[j]) for i, j in pairs]
 
 
+class LookupRecord:
+    def __init__(self, fields):
+        self.fields = fields
+
+    def lookup(self, key):
+        return self.fields[key]
+
+
 # Even with the default JIT option enabled, unavailable Zig must not prevent
 # structural native dispatch or safe fallback for unmatched code.
 cache_dir = Path(__import__("tempfile").mkdtemp())
@@ -76,4 +84,13 @@ with patch("epona.tier3.compiler.find_zig_executable", return_value=None):
             assert hook.code_stats(overlap.__code__)["hits"] == hits
         assert rt.stats()["tier3"]["zig_compiled"] == 0
     qualify(cache_dir)
+    if sys.version_info[:2] == (3, 12):
+        with epona.install(cache_dir=cache_dir, enable_guarded_objects=True,
+                           enable_zig_jit=False, hot_threshold=4) as rt:
+            value = object()
+            record = LookupRecord({"value": value})
+            for _ in range(8):
+                assert record.lookup("value") is value
+            assert hook.code_stats(LookupRecord.lookup.__code__)["hits"] > 0
+            assert rt.stats()["tier3"]["zig_compiled"] == 0
 print("Installed native wheel: compiler-free native dispatch and fallback verified")

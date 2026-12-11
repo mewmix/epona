@@ -48,6 +48,7 @@ class Tier3Pipeline:
         self._installed = False
         self._specialized_codes: dict[int, types.CodeType] = {}
         self._cold_compiles: int = 0
+        self._admission_records = {} if config.admission_diagnostics else None
 
     @cached_property
     def compiler(self):
@@ -103,6 +104,11 @@ class Tier3Pipeline:
         qual = getattr(code, "co_qualname", code.co_name)
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
+
+        if (self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate")
+                and hook._guarded_lookup_candidate(code)
+                and self._attach_guarded_lookup(code, sample_args, f_globals, f_builtins, full_name)):
+            return
 
         from epona.tier3.bytecode_frontend import check_code_static_eligibility
 
@@ -492,6 +498,31 @@ class Tier3Pipeline:
             )
             hook.reject_signature(code, sample_args)
 
+    def _audit_compile_trigger(self, code, *args):
+        from weakref import ref
+
+        records = self.telemetry.tier3_compilations
+        before = len(records)
+        try:
+            self._on_compile_trigger(code, *args)
+        finally:
+            if len(records) > before:
+                saved = self._admission_records.get(id(code))
+                if saved is None or saved[0]() is not code:
+                    saved = (ref(code), [])
+                    self._admission_records[id(code)] = saved
+                saved[1].extend(records[before:])
+
+    def admission(self, code):
+        """Read native admission marks and lift/selection decisions for one code object."""
+        if self._admission_records is None or not self._installed or not hasattr(hook, "admission_status"):
+            raise RuntimeError("admission requires an active runtime with admission_diagnostics=True")
+        from epona.tier3.admission import report
+
+        saved = self._admission_records.get(id(code))
+        decisions = saved[1] if saved is not None and saved[0]() is code else ()
+        return report(hook.admission_status(code), decisions)
+
     def _attach_set_region(self, code, sample_args, namespace, builtin_namespace, full_name):
         from epona.tier3.prepared_sets import match_set_region, set_region_runner
 
@@ -510,6 +541,42 @@ class Tier3Pipeline:
             qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
             tier="tier3-kernel", arg_types=("set rows", "index pairs"), compile_ms=elapsed,
             optimizations=("set:prepared-batch",), reason="Complete prepared set-algebra region",
+        ))
+        return True
+
+    def _attach_guarded_lookup(self, code, args, namespace, builtin_namespace, full_name):
+        from epona.tier3.lifter import lift_guarded_lookup
+
+        start = time.perf_counter()
+        ir = lift_guarded_lookup(code)
+        if ir is None:
+            return False
+        entry = ir.blocks[ir.entry_block]
+        if entry.term.op == "branch":
+            cache_field = entry.insts[2].args[1]
+            sentinel = entry.insts[3].args[2]
+            tail = ir.blocks[entry.term.targets[1]]
+        else:
+            cache_field = sentinel = None
+            tail = entry
+        direct_field = next((ins.args[1] for ins in tail.insts if ins.op == "guarded_field"), None)
+        classes = tuple(ins.args[1] for ins in tail.insts if ins.op == "guard_not_instance")
+        capsule = hook._guarded_lookup_kernel(args[0], cache_field, direct_field, namespace,
+                                              builtin_namespace, classes, sentinel)
+        if capsule is None:
+            return False
+        hook.attach_native_capsule(code, capsule, namespace, builtin_namespace,
+                                   arg_types=(type(args[0]), None),
+                                   watched_global_keys=tuple(sorted(ir.watched_globals)),
+                                   watch_builtins=ir.uses_builtins)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - start) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=("object", "object"), compile_ms=elapsed, cache_hit=True,
+            optimizations=("kernel:hook.guarded_lookup",),
+            reason="Guarded instance field and subscript return the original object",
         ))
         return True
 
@@ -549,8 +616,10 @@ class Tier3Pipeline:
         if self._installed or not HOOK_AVAILABLE:
             return False
         tlevel = 3 if self.config.measure_native_time else self.config.telemetry_level
+        audited = self._admission_records is not None and hasattr(hook, "admission_status")
+        callback = self._audit_compile_trigger if audited else self._on_compile_trigger
         hook.install(
-            compile_callback=None if self.config.profile_only else self._on_compile_trigger,
+            compile_callback=None if self.config.profile_only else callback,
             profile_callback=self._on_profile_sample if self.config.profile_only else None,
             fallback_sentinel=GUARD_FALLBACK,
             hot_threshold=self.config.hot_threshold,
@@ -564,6 +633,9 @@ class Tier3Pipeline:
                                 and sys.version_info[:2] == (3, 12)),
             **({"set_algebra": self.config.enable_set_algebra and sys.version_info >= (3, 12)}
                if hasattr(hook, "_set_provider") else {}),
+            **({"guarded_objects": True}
+               if self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate") else {}),
+            **({"admission_diagnostics": True} if audited else {}),
         )
         self._installed = True
         return True
@@ -578,6 +650,8 @@ class Tier3Pipeline:
             except Exception:
                 pass
         self._specialized_codes.clear()
+        if self._admission_records is not None:
+            self._admission_records.clear()
         self._installed = False
 
     def analyze_callable(

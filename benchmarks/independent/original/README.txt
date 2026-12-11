@@ -1,0 +1,1 @@
+Independent exploratory benchmark corpus. Original runners and results retained unchanged; Windows JSON reserialized from supplied output. Historical results are not formal qualification. Pin and record dependencies, environment and inputs before comparing. Separate profiling from clean timing. Audit platform assumptions and use fixed-work process timing for release claims.

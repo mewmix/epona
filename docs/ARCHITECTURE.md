@@ -65,5 +65,7 @@ flowchart TD
 
 The prepared set matcher (`prepared_sets.py`) recognizes complete PEP 709 comprehensions and eligible append loops on the running interpreter. The hook validates exact CPython set tables under the GIL and reuses their stored hashes. The limited-ABI core receives compact IDs and normalized pair indices. The common Zig algebra uses dense SIMD, sorted sparse merge or galloping, and sparse/dense membership. Intersection batches can also select exact requested entries of the binary incidence Gram matrix. Admission estimates the cost of preparation before building the shared universe. Every invocation guards mutable inputs and global bindings, and the existing Tier 3 dispatch records a hit only when the region returns its result.
 
+With `enable_guarded_objects=True` on CPython 3.12, the typed frontend can lift complete boxed lookup paths. The eval hook checks exact types and interpreter version tags, reads eligible instance storage under the GIL, and preserves result identity. The native-capsule dispatcher falls back before invoking a Python callback or changing application state. [Guarded object lookup qualification](research/GUARDED_OBJECT_LOOKUP.md)
+
 See [compatibility](COMPATIBILITY.md), [limitations](LIMITATIONS.md), the [empirical ledger](../benchmarks/empirical/OPTIMIZATION_LEDGER.md), and the [competitive ledger](../benchmarks/competitive/COMPETITIVE_LEDGER.md) for full scope, measured checkpoints, and remaining work.
 
