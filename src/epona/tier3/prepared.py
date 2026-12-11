@@ -177,7 +177,7 @@ def _prepare_row(fn, kind, scalar_evolution):
         ir = lift_code_to_ir(child_code, (kind,), fn.__globals__, fn.__builtins__, fn)
     except LiftError:
         return None
-    optimize_ir(ir, enable_scalar_evolution=scalar_evolution)
+    optimize_ir(ir)
     # The ordinary lifter resolves builtins through its input namespace. In
     # a composed region, require canonical builtin objects even when a
     # process-wide rebind predated the first observation.
@@ -190,6 +190,11 @@ def _prepare_row(fn, kind, scalar_evolution):
         return None
     if any(slot.is_fresh_list for slot in ir.slots.values()):
         return None
+    # Prepared rows lower to the VM's invocation-scoped sequence ABI.
+    if scalar_evolution and ir.has_loop:
+        from epona.tier3.scalar_evolution import reduce_evolution
+
+        reduce_evolution(ir)
     capsule = compile_ir_to_vm_capsule(ir)
     if capsule is None:
         return None

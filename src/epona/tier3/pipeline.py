@@ -16,6 +16,20 @@ from functools import cached_property
 _PKG_ROOT_PREFIX = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
 
 
+def _select_precompiled(ir, *, allow_kernel, try_evolution):
+    from epona.tier3.kernel_matcher import match_precompiled_kernel
+
+    matched = match_precompiled_kernel(ir) if allow_kernel else None
+    if matched is not None or not try_evolution or not ir.has_loop:
+        return matched
+
+    from epona.tier3.scalar_evolution import reduce_evolution
+
+    if reduce_evolution(ir) and allow_kernel:
+        return match_precompiled_kernel(ir)
+    return None
+
+
 class Tier3Pipeline:
     """Manages PEP 523 hot-path profiling, lifting, optimization, Zig codegen, and guarded dispatch."""
 
@@ -173,7 +187,9 @@ class Tier3Pipeline:
                 funcobj=funcobj,
             )
             from epona.tier3.optimizer import optimize_ir
-            optimize_ir(ir, enable_scalar_evolution=try_evolution)
+            optimize_ir(ir)
+            matched = _select_precompiled(ir, allow_kernel=not code.co_freevars,
+                                          try_evolution=try_evolution)
         except LiftError as err:
             if getattr(err, "stable", True) and manifest is not None:
                 try:
@@ -250,9 +266,7 @@ class Tier3Pipeline:
                         return False
             return True
 
-        # Fast path 1: Zero-compile-time match to precompiled `_epona_core.abi3.so` kernel!
-        from epona.tier3.kernel_matcher import match_precompiled_kernel
-        matched = match_precompiled_kernel(ir) if not code.co_freevars else None
+        # Attach a complete precompiled kernel before lowering any residual IR.
         if matched is not None:
             if not assumptions_still_valid():
                 return
@@ -512,7 +526,6 @@ class Tier3Pipeline:
         sample_args: tuple[Any, ...],
     ) -> dict[str, Any]:
         """Static + type-observed eligibility report for a Python function without executing Zig."""
-        from epona.tier3.kernel_matcher import match_precompiled_kernel
         from epona.tier3.lifter import LiftError, lift_code_to_ir
         from epona.tier3.optimizer import optimize_ir
         from epona.tier3.types import TypeKind, observe_value_type
@@ -529,7 +542,8 @@ class Tier3Pipeline:
                 f_builtins=builtins.__dict__,
             )
             optimize_ir(ir)
-            matched = match_precompiled_kernel(ir)
+            matched = _select_precompiled(ir, allow_kernel=not code.co_freevars,
+                                          try_evolution=self.config.enable_scalar_evolution and self.config.enable_ir_vm)
             return {
                 "eligible": True,
                 "qualname": ir.qualname,

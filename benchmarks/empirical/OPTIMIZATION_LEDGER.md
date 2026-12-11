@@ -414,3 +414,9 @@ The native byte-class search was tested as a guarded scan of the remaining code 
 ## Single-pass HTML escaping of short strings
 
 The shared HTML writer used the existing stack buffer for strings at most 64 UTF-8 bytes, avoiding sizing on strings that needed escaping. The paired warm speedups over current Epona were 1.06× for Jinja2 and 1.01× for Django, with both intervals spanning parity. No clear complete-process gain justified adopting the candidate. The separate Unicode fallback repair preserves lone surrogates through the ordinary HTML path. [Candidate and results](../../docs/research/SHORT_HTML_ESCAPE.md)
+
+## Complete-kernel precedence over scalar evolution
+
+Independent Windows CPython 3.12 wheel measurements reported 120 ns for the closed-form squares kernel and 593.12 µs for the experimental Newton VM plan. The main-based fix matches complete kernels after canonicalization and before finite differences, rechecks after a successful rewrite, and retires the original experimental manifest namespace. Prepared rows continue to lower through the VM ABI. Compiler-free tests assert selected kernels and real hits for quadratic and cubic sums and powered recurrences. The enabled polynomial test reproduced VM selection on main and passed with the fix.
+
+Seven paired Linux x86-64 CPython 3.12.14 processes per mode ran `squares(100000)` with identical outputs. Median warm call times were 4.92 ms stock, 199 ns default main, 1.10 ms experimental main, 197 ns default candidate, and 196 ns experimental candidate. Both candidate modes logged `core.direct.poly_range_sum` and 200 native hits across the timed batch per process. The paired samples include first-call and complete-process measurements. [Raw squares timings](../competitive/results/optimization-precedence-squares.json)

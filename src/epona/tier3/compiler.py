@@ -187,7 +187,7 @@ class ZigNativeCompiler:
                     "zig-0.14.1-ReleaseFast-baseline", self.config.enable_gil_release,
                     self.config.gil_release_min_work)
         if self.config.enable_ir_vm and self.config.enable_scalar_evolution:
-            identity += ("experimental-scalar-evolution-v1",)
+            identity += ("experimental-scalar-evolution-v2",)
         # Marshal version 2 does not encode reference counts or object sharing.
         try:
             digest = hashlib.sha256(marshal.dumps(identity, 2)).hexdigest()
