@@ -36,10 +36,17 @@ typedef struct {
     uintptr_t sentinel;
 } GuardedLookup;
 
-static PyTypeObject *const lookup_result_types[] = {
-    &PyUnicode_Type, &PyLong_Type, &PyBool_Type, &PyFloat_Type, &PyBytes_Type,
-    &PyTuple_Type, &PyDict_Type, &_PyNone_Type, &PyBaseObject_Type,
-};
+/* MSVC cannot initialize static pointers from dllimport data symbols. */
+#define EPONA_LOOKUP_STATIC_TYPES(X) \
+    X(0, PyUnicode_Type) \
+    X(1, PyLong_Type) \
+    X(2, PyBool_Type) \
+    X(3, PyFloat_Type) \
+    X(4, PyBytes_Type) \
+    X(5, PyTuple_Type) \
+    X(6, PyDict_Type) \
+    X(7, _PyNone_Type) \
+    X(8, PyBaseObject_Type)
 
 static int lookup_is_unicode_dict(PyObject *object) {
     return object && PyDict_CheckExact(object) && DK_IS_UNICODE(((PyDictObject *)object)->ma_keys);
@@ -152,9 +159,10 @@ static EPONA_COLD int refine_lookup_result(GuardedLookup *plan, LookupResultType
 }
 
 static inline int lookup_result_allowed(GuardedLookup *plan, PyTypeObject *type) {
-    for (unsigned int i = 0; i < sizeof(lookup_result_types) / sizeof(lookup_result_types[0]); ++i) {
-        if (type == lookup_result_types[i]) return (plan->result_mask & (1u << i)) != 0;
-    }
+#define EPONA_MATCH_LOOKUP_TYPE(bit, symbol) \
+    if (type == &symbol) return (plan->result_mask & (1u << (bit))) != 0;
+    EPONA_LOOKUP_STATIC_TYPES(EPONA_MATCH_LOOKUP_TYPE)
+#undef EPONA_MATCH_LOOKUP_TYPE
     for (unsigned int i = 0; i < sizeof(plan->observed_types) / sizeof(plan->observed_types[0]); ++i) {
         LookupResultType *slot = &plan->observed_types[i];
         if (slot->address == (uintptr_t)type) return slot->version == type->tp_version_tag && slot->allowed;
@@ -267,6 +275,11 @@ static PyObject *py_guarded_lookup_kernel(PyObject *self, PyObject *args) {
             if (!test || Py_TYPE(test) != &PyType_Type) Py_RETURN_NONE;
             plan.excluded[i] = (PyTypeObject *)test;
         }
+#define EPONA_LOOKUP_TYPE_ADDRESS(bit, symbol) &symbol,
+        PyTypeObject *const lookup_result_types[] = {
+            EPONA_LOOKUP_STATIC_TYPES(EPONA_LOOKUP_TYPE_ADDRESS)
+        };
+#undef EPONA_LOOKUP_TYPE_ADDRESS
         for (unsigned int i = 0; i < sizeof(lookup_result_types) / sizeof(lookup_result_types[0]); ++i) {
             int allowed = 1;
             for (Py_ssize_t j = 0; j < count; ++j) {
@@ -320,5 +333,6 @@ static PyObject *py_guarded_lookup_kernel(PyObject *self, PyObject *args) {
     return capsule;
 }
 
+#undef EPONA_LOOKUP_STATIC_TYPES
 #endif
 #endif
