@@ -398,6 +398,7 @@ extern PyObject *za_try_count_cmp_f64(PyObject *, PyObject *, int, double, int64
 extern PyObject *za_try_minmax_i64_seq(PyObject *, PyObject *, int);
 extern PyObject *za_try_minmax_f64_seq(PyObject *, PyObject *, int);
 extern PyObject *za_try_count_byte_exact(PyObject *, PyObject *, PyObject *, int64_t);
+extern PyObject *za_try_count_byte_i64(PyObject *, PyObject *, int64_t, int64_t);
 extern void za_deinit_pools(void);
 
 extern PyObject *za_schema_check(
@@ -1623,6 +1624,49 @@ static void release_ctx_kernel_capsule(PyObject *cap) {
     free(ptr);
     PyObject *ctx = (PyObject *)PyCapsule_GetContext(cap);
     Py_XDECREF(ctx);
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    int64_t needle;
+} ZaLiteralByteCount;
+
+static PyObject *abi_count_byte_literal(const void *ctx, PyObject *const *args,
+                                       Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (nargs != 1 || !g_core_module_ref ||
+            (!PyBytes_CheckExact(args[0]) && !PyByteArray_CheckExact(args[0]))) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    const int64_t needle = *(const int64_t *)ctx;
+    return abi_finish(za_try_count_byte_i64(g_core_module_ref, args[0], needle, 0), guard_failed);
+}
+
+static PyObject *py_make_literal_byte_count_kernel(PyObject *m, PyObject *arg) {
+    if (!PyLong_CheckExact(arg)) Py_RETURN_NONE;
+    int overflow = 0;
+    long long needle = PyLong_AsLongLongAndOverflow(arg, &overflow);
+    if (PyErr_Occurred()) return NULL;
+    if (overflow) Py_RETURN_NONE;
+
+    ZaLiteralByteCount *obj = malloc(sizeof(*obj));
+    if (!obj) return PyErr_NoMemory();
+    obj->needle = (int64_t)needle;
+    obj->header.fn = abi_count_byte_literal;
+    obj->header.ctx = &obj->needle;
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) {
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
 }
 
 static PyObject *py_make_affine_kernel(PyObject *m, PyObject *plan_obj) {
@@ -3092,6 +3136,7 @@ static PyMethodDef module_methods[] = {
     {"try_sum_i64_seq", py_try_sum_i64_seq, METH_VARARGS, "Guarded list/tuple i64 sum loop."},
     {"_try_affine_range_sum", py_try_affine_range_sum, METH_VARARGS, NULL},
     {"make_affine_kernel", py_make_affine_kernel, METH_O, "Create direct C-ABI context-bound affine/floor-sum kernel capsule."},
+    {"make_literal_byte_count_kernel", py_make_literal_byte_count_kernel, METH_O, NULL},
     {"make_poly_kernel", py_make_poly_kernel, METH_O, "Create direct C-ABI context-bound Faulhaber degree-2/3 polynomial range-sum kernel capsule."},
     {"make_recurrence_kernel", py_make_recurrence_kernel, METH_VARARGS, "Create direct C-ABI context-bound O(log n) 2-state linear recurrence kernel capsule."},
     {"try_parse_decimal", py_try_parse_decimal, METH_O, NULL},

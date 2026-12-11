@@ -1,0 +1,868 @@
+{
+  "cpu": 0,
+  "python": "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]",
+  "byte_count": 65536,
+  "samples": [
+    {
+      "mode": "scalar",
+      "first_ns": 799781,
+      "warm_ns_per_call": 7668.315,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.44,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 0,
+      "process_ns": 42755499
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1077089,
+      "warm_ns_per_call": 1325976.015,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 22.4,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 0,
+      "process_ns": 364055706
+    },
+    {
+      "mode": "stock",
+      "first_ns": 1569003,
+      "warm_ns_per_call": 1327443.29,
+      "warm_hits": 0,
+      "records": [],
+      "result": 256,
+      "variant": "stock",
+      "block": 0,
+      "process_ns": 327648903
+    },
+    {
+      "mode": "default",
+      "first_ns": 1263775,
+      "warm_ns_per_call": 6255.485,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.25,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 0,
+      "process_ns": 52152426
+    },
+    {
+      "mode": "default",
+      "first_ns": 1451802,
+      "warm_ns_per_call": 1236642.935,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 7.8,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 0,
+      "process_ns": 333124346
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1951230,
+      "warm_ns_per_call": 1244997.215,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 23.12,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 1,
+      "process_ns": 352531932
+    },
+    {
+      "mode": "default",
+      "first_ns": 1371105,
+      "warm_ns_per_call": 1309696.095,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 8.9,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 1,
+      "process_ns": 349815284
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1252055,
+      "warm_ns_per_call": 7251.185,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.61,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 1,
+      "process_ns": 59791317
+    },
+    {
+      "mode": "default",
+      "first_ns": 1317971,
+      "warm_ns_per_call": 7343.05,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.31,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 1,
+      "process_ns": 54494261
+    },
+    {
+      "mode": "stock",
+      "first_ns": 1207258,
+      "warm_ns_per_call": 1373773.755,
+      "warm_hits": 0,
+      "records": [],
+      "result": 256,
+      "variant": "stock",
+      "block": 1,
+      "process_ns": 337007349
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1245948,
+      "warm_ns_per_call": 1232588.855,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 28.86,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 2,
+      "process_ns": 361926977
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1217332,
+      "warm_ns_per_call": 8529.98,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.4,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 2,
+      "process_ns": 56868707
+    },
+    {
+      "mode": "default",
+      "first_ns": 1781072,
+      "warm_ns_per_call": 6707.99,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.53,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 2,
+      "process_ns": 54569095
+    },
+    {
+      "mode": "stock",
+      "first_ns": 1253198,
+      "warm_ns_per_call": 1382119.905,
+      "warm_hits": 0,
+      "records": [],
+      "result": 256,
+      "variant": "stock",
+      "block": 2,
+      "process_ns": 344543764
+    },
+    {
+      "mode": "default",
+      "first_ns": 1508225,
+      "warm_ns_per_call": 1527201.575,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 16.01,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 2,
+      "process_ns": 460418604
+    },
+    {
+      "mode": "stock",
+      "first_ns": 1300207,
+      "warm_ns_per_call": 1486193.22,
+      "warm_hits": 0,
+      "records": [],
+      "result": 256,
+      "variant": "stock",
+      "block": 3,
+      "process_ns": 366684972
+    },
+    {
+      "mode": "default",
+      "first_ns": 1435666,
+      "warm_ns_per_call": 6265.76,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.37,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 3,
+      "process_ns": 59420422
+    },
+    {
+      "mode": "default",
+      "first_ns": 1401671,
+      "warm_ns_per_call": 1247761.08,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 8.48,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 3,
+      "process_ns": 335072062
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1564132,
+      "warm_ns_per_call": 1238432.15,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 25.28,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 3,
+      "process_ns": 360728199
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1354848,
+      "warm_ns_per_call": 7177.28,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.75,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 3,
+      "process_ns": 54100034
+    },
+    {
+      "mode": "default",
+      "first_ns": 1380799,
+      "warm_ns_per_call": 6356.79,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 3.73,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 4,
+      "process_ns": 58036549
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1148904,
+      "warm_ns_per_call": 7445.365,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 4.11,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 4,
+      "process_ns": 54683870
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 1232406,
+      "warm_ns_per_call": 930044.0,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 23.23,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 4,
+      "process_ns": 325455848
+    },
+    {
+      "mode": "default",
+      "first_ns": 727794,
+      "warm_ns_per_call": 761619.1,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 5.52,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 4,
+      "process_ns": 208215544
+    },
+    {
+      "mode": "stock",
+      "first_ns": 717825,
+      "warm_ns_per_call": 717076.53,
+      "warm_hits": 0,
+      "records": [],
+      "result": 256,
+      "variant": "stock",
+      "block": 4,
+      "process_ns": 182676460
+    },
+    {
+      "mode": "stock",
+      "first_ns": 1340147,
+      "warm_ns_per_call": 691378.445,
+      "warm_hits": 0,
+      "records": [],
+      "result": 256,
+      "variant": "stock",
+      "block": 5,
+      "process_ns": 183013593
+    },
+    {
+      "mode": "default",
+      "first_ns": 678630,
+      "warm_ns_per_call": 776012.86,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 5.88,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 5,
+      "process_ns": 215696533
+    },
+    {
+      "mode": "default",
+      "first_ns": 722998,
+      "warm_ns_per_call": 4138.43,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 2.62,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 5,
+      "process_ns": 35784859
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 713287,
+      "warm_ns_per_call": 4626.92,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 2.08,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 5,
+      "process_ns": 34260403
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 630889,
+      "warm_ns_per_call": 724626.345,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 18.4,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 5,
+      "process_ns": 215189513
+    },
+    {
+      "mode": "stock",
+      "first_ns": 695501,
+      "warm_ns_per_call": 721528.135,
+      "warm_hits": 0,
+      "records": [],
+      "result": 256,
+      "variant": "stock",
+      "block": 6,
+      "process_ns": 184098542
+    },
+    {
+      "mode": "default",
+      "first_ns": 684424,
+      "warm_ns_per_call": 3893.475,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 2.45,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 6,
+      "process_ns": 35263105
+    },
+    {
+      "mode": "default",
+      "first_ns": 693493,
+      "warm_ns_per_call": 741189.14,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 5.48,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 6,
+      "process_ns": 201752815
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 641007,
+      "warm_ns_per_call": 782448.065,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-vm",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 15.97,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "ir-vm"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "main",
+      "block": 6,
+      "process_ns": 229597990
+    },
+    {
+      "mode": "scalar",
+      "first_ns": 644704,
+      "warm_ns_per_call": 4083.02,
+      "warm_hits": 200,
+      "records": [
+        {
+          "qualname": "__main__.squares",
+          "tier": "tier3-kernel",
+          "arg_types": [
+            "bytes"
+          ],
+          "compile_ms": 2.59,
+          "cache_hit": true,
+          "optimizations": [
+            "cfg:simplify_jumps",
+            "gil_free_native_loop",
+            "deferred_materialization",
+            "kernel:core.direct.count_byte_literal"
+          ],
+          "reason": ""
+        }
+      ],
+      "result": 256,
+      "variant": "candidate",
+      "block": 6,
+      "process_ns": 35551166
+    }
+  ]
+}

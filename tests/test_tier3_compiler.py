@@ -267,3 +267,63 @@ def test_structural_precompiled_kernel_families_compiler_free():
         with pytest.raises(TypeError):
             first_neg([1, "not_an_int"])
 
+
+def test_literal_byte_count_uses_direct_simd_with_scalar_evolution():
+    def count_bytes(data):
+        total = 0
+        for b in data:
+            if b == 65:
+                total += 1
+        return total
+
+    def count_reversed(data):
+        total = 0
+        for b in data:
+            if 255 == b:
+                total += 1
+        return total
+
+    def count_out_of_range(data):
+        total = 0
+        for b in data:
+            if b == 1 << 40:
+                total += 1
+        return total
+
+    def overwritten_needle(data, needle):
+        needle = 65
+        total = 0
+        for b in data:
+            if b == needle:
+                total += 1
+        return total
+
+    class CustomBytes(bytes):
+        def __iter__(self):
+            return iter((65, 65, 65))
+
+    data = bytes(range(256)) * 16
+    with epona.install(enable_tier1=False, enable_tier2=False, enable_zig_jit=False,
+                       enable_scalar_evolution=True, hot_threshold=4, loop_threshold=2) as rt:
+        for _ in range(8):
+            assert count_bytes(data) == data.count(65)
+            assert count_reversed(data) == data.count(255)
+            assert count_out_of_range(data) == 0
+            assert overwritten_needle(data, 0) == data.count(65)
+        for fn in (count_bytes, count_reversed, count_out_of_range):
+            record = next(r for r in rt.stats()["tier3"]["functions"] if r["qualname"].endswith(fn.__qualname__))
+            assert "kernel:core.direct.count_byte_literal" in record["optimizations"]
+            assert epona.hook.code_stats(fn.__code__)["hits"] >= 4
+        assert not any(r["qualname"].endswith(overwritten_needle.__qualname__) and r["tier"] == "tier3-kernel"
+                       for r in rt.stats()["tier3"]["functions"])
+        for size in (0, 1, 15, 16, 31, 32, 33, 63, 64, 65, len(data)):
+            assert count_bytes(data[:size]) == data[:size].count(65)
+        mutable = bytearray(data)
+        for _ in range(8):
+            assert count_bytes(mutable) == mutable.count(65)
+        mutable[:] = b"A" * 65
+        assert count_bytes(mutable) == 65
+        mutable.clear()
+        assert count_bytes(mutable) == 0
+        assert count_bytes(CustomBytes(b"")) == 3
+

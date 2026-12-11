@@ -85,7 +85,7 @@ def _is_seq_f64(ty: TypeKind) -> bool:
 _Operand = int | tuple[int]
 
 
-def _range_operand(rmap: dict[int, IRInst], reg: int, params: dict[int, int]) -> _Operand | None:
+def _i64_operand(rmap: dict[int, IRInst], reg: int, params: dict[int, int]) -> _Operand | None:
     value = _const_i64(rmap, reg)
     if value is not None:
         return value
@@ -101,7 +101,7 @@ def _match_affine_term(
     """Prove the input register is scale * index + bias, recording the used definitions."""
     if _loaded_slot(rmap, reg) == index_slot:
         return 1, 0, {reg}
-    invariant = _range_operand(rmap, reg, params)
+    invariant = _i64_operand(rmap, reg, params)
     if invariant is not None:
         return 0, invariant, {reg}
     inst = rmap.get(reg)
@@ -109,7 +109,7 @@ def _match_affine_term(
         return None
     lhs, rhs = inst.args
     for value, constant in ((lhs, rhs), (rhs, lhs)):
-        scalar = _range_operand(rmap, constant, params)
+        scalar = _i64_operand(rmap, constant, params)
         if scalar is None:
             continue
         if inst.op == "i64_mul" and _loaded_slot(rmap, value) == index_slot:
@@ -174,7 +174,7 @@ def _match_affine_range_sum(ir: IRFunction, reachable: set[int]) -> tuple[str, A
     seed_slot, seed_reg = initializers[0].args
     if seed_slot != acc_slot or set(setup) != {start_reg, stop_reg, step_reg, seed_reg}:
         return None
-    start, stop, step, seed = (_range_operand(setup, reg, params)
+    start, stop, step, seed = (_i64_operand(setup, reg, params)
                                for reg in (start_reg, stop_reg, step_reg, seed_reg))
     if None in (start, stop, step, seed):
         return None
@@ -208,7 +208,7 @@ def _match_affine_range_sum(ir: IRFunction, reachable: set[int]) -> tuple[str, A
     floor_regs = set()
     if division is not None and division.op == "i64_floordiv":
         numerator, denominator = division.args
-        divisor = _range_operand(rmap, denominator, params)
+        divisor = _i64_operand(rmap, denominator, params)
         if divisor is None:
             return None
         floor_regs.update((term, denominator))
@@ -580,25 +580,26 @@ def _match_dot_zip_loop(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] 
         return ("core.try_dot_f64_loop", lambda xs, ys, _iv=acc_init: core.try_dot_f64_loop(xs, ys, _iv))
 
 
-def _parse_cmp_against_const(blk: IRBlock, elem_slot: int, elem_reg_src: int, prefix: str) -> tuple[int, Any, int, int] | None:
-    """Match `store_slot(elem_slot, elem_reg_src); load_slot(elem_slot); const; <prefix>_<cmp>; branch`."""
-    if blk.term is None or blk.term.op != "branch" or len(blk.insts) != 4:
+def _element_comparison(blk, elem_slot, prefix, resolve_operand):
+    """Resolve a comparison operand and normalize the element to the left."""
+    if blk.term is None or blk.term.op != "branch" or len(blk.insts) < 3:
         return None
-    st_x, i1, i2, cmp_ins = blk.insts
-    if st_x.op != "store_slot" or st_x.args != (elem_slot, elem_reg_src):
-        return None
-    if not cmp_ins.op.startswith(prefix + "_") or blk.term.cond_reg != cmp_ins.dst:
+    i1, i2, cmp_ins = blk.insts[-3:]
+    if (not cmp_ins.op.startswith(prefix + "_") or len(cmp_ins.args) != 2
+            or blk.term.cond_reg != cmp_ins.dst):
         return None
     sym = cmp_ins.op[len(prefix) + 1 :]
     if sym not in _CMP_OP_CODE:
         return None
     rmap = {i1.dst: i1, i2.dst: i2}
     lhs, rhs = cmp_ins.args
-    const_fn = _const_i64 if prefix == "i64" else _const_f64
-    if _loaded_slot(rmap, lhs) == elem_slot and const_fn(rmap, rhs) is not None:
-        return _CMP_OP_CODE[sym], const_fn(rmap, rhs), blk.term.targets[0], blk.term.targets[1]
-    if _loaded_slot(rmap, rhs) == elem_slot and const_fn(rmap, lhs) is not None:
-        return _CMP_OP_CODE[_CMP_FLIP[sym]], const_fn(rmap, lhs), blk.term.targets[0], blk.term.targets[1]
+    if i1.dst is None or i2.dst is None or lhs == rhs or {lhs, rhs} != set(rmap):
+        return None
+    for element, operand, comparison in ((lhs, rhs, sym), (rhs, lhs, _CMP_FLIP[sym])):
+        if _loaded_slot(rmap, element) == elem_slot:
+            value = resolve_operand(rmap, operand)
+            if value is not None:
+                return _CMP_OP_CODE[comparison], value
     return None
 
 
@@ -660,15 +661,17 @@ def _match_filtered_i64_loop(ir: IRFunction, reachable: set[int]) -> tuple[str, 
         return None
 
     body = ir.blocks.get(body_bid)
-    if body is None or not body.insts or body.insts[0].op != "store_slot":
+    if body is None or len(body.insts) != 4 or body.insts[0].op != "store_slot":
         return None
-    elem_slot = body.insts[0].args[0]
-    if elem_slot == acc_slot:
+    elem_slot, elem_value = body.insts[0].args
+    if elem_slot == acc_slot or elem_value != seq_next.dst:
         return None
-    cmp_parsed = _parse_cmp_against_const(body, elem_slot, seq_next.dst, "i64" if is_i64 else "f64")
+    cmp_parsed = _element_comparison(body, elem_slot, "i64" if is_i64 else "f64",
+                                     _const_i64 if is_i64 else _const_f64)
     if cmp_parsed is None:
         return None
-    cmp_code, thresh, true_bid, false_bid = cmp_parsed
+    cmp_code, thresh = cmp_parsed
+    true_bid, false_bid = body.term.targets
     if true_bid in (ir.entry_block, loop_bid, body_bid, exit_bid):
         return None
     if {ir.entry_block, loop_bid, body_bid, true_bid, false_bid, exit_bid} != reachable:
@@ -816,28 +819,19 @@ def _match_early_exit_enumerate(ir: IRFunction, reachable: set[int]) -> tuple[st
     body = ir.blocks.get(body_bid)
     if body is None or body.term is None or body.term.op != "branch" or len(body.insts) != 5:
         return None
-    st_i, st_x, c1, c2, cmp_ins = body.insts
+    st_i, st_x = body.insts[:2]
     if (
         st_i.op != "store_slot"
         or st_i.args[1] != enum_cnt.dst
         or st_x.op != "store_slot"
         or st_x.args[1] != seq_next.dst
-        or not cmp_ins.op.startswith("i64_")
-        or body.term.cond_reg != cmp_ins.dst
     ):
         return None
     i_slot, x_slot = st_i.args[0], st_x.args[0]
-    sym = cmp_ins.op[4:]
-    if sym not in _CMP_OP_CODE:
+    cmp_parsed = _element_comparison(body, x_slot, "i64", _const_i64)
+    if cmp_parsed is None:
         return None
-    rmap = {c1.dst: c1, c2.dst: c2}
-    lhs, rhs = cmp_ins.args
-    if _loaded_slot(rmap, lhs) == x_slot and _const_i64(rmap, rhs) is not None:
-        cmp_code, thresh = _CMP_OP_CODE[sym], _const_i64(rmap, rhs)
-    elif _loaded_slot(rmap, rhs) == x_slot and _const_i64(rmap, lhs) is not None:
-        cmp_code, thresh = _CMP_OP_CODE[_CMP_FLIP[sym]], _const_i64(rmap, lhs)
-    else:
-        return None
+    cmp_code, thresh = cmp_parsed
 
     true_bid, false_bid = body.term.targets
     if true_bid in (ir.entry_block, loop_bid, body_bid, exit_bid):
@@ -864,11 +858,11 @@ def _match_early_exit_enumerate(ir: IRFunction, reachable: set[int]) -> tuple[st
 
 
 def _match_count_byte(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | None:
-    """`c = init; for b in data: if b == needle: c += 1; return c` over bytes/bytearray + i64."""
-    if len(ir.params) != 2 or len(reachable) not in (5, 6) or ir.return_type != TypeKind.I64:
+    """Count equality against a literal or invariant integer parameter."""
+    if len(ir.params) not in (1, 2) or len(reachable) not in (5, 6) or ir.return_type != TypeKind.I64:
         return None
-    p_data, p_needle = ir.params
-    if p_data.ty not in (TypeKind.BYTES, TypeKind.BYTEARRAY) or p_needle.ty != TypeKind.I64:
+    p_data = ir.params[0]
+    if p_data.ty not in (TypeKind.BYTES, TypeKind.BYTEARRAY):
         return None
     entry = ir.blocks[ir.entry_block]
     parsed = _parse_single_seq_entry(ir, entry, p_data.slot_id, p_data.ty)
@@ -906,19 +900,23 @@ def _match_count_byte(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | 
     body = ir.blocks.get(body_bid)
     if body is None or body.term is None or body.term.op != "branch" or len(body.insts) != 4:
         return None
-    st_b, l1, l2, eq_ins = body.insts
-    if (
-        st_b.op != "store_slot"
-        or st_b.args[1] != seq_next.dst
-        or l1.op != "load_slot"
-        or l2.op != "load_slot"
-        or eq_ins.op != "i64_eq"
-        or body.term.cond_reg != eq_ins.dst
-    ):
+    st_b = body.insts[0]
+    if st_b.op != "store_slot" or st_b.args[1] != seq_next.dst:
         return None
     b_slot = st_b.args[0]
-    if {l1.args[0], l2.args[0]} != {b_slot, p_needle.slot_id} or set(eq_ins.args) != {l1.dst, l2.dst}:
+    if b_slot == acc_slot:
         return None
+    params = {}
+    if len(ir.params) == 2:
+        needle_param = ir.params[1]
+        sid = needle_param.slot_id
+        if (needle_param.ty == TypeKind.I64 and sid != b_slot
+                and not any(ins.op == "store_slot" and ins.args[0] == sid for ins in entry.insts)):
+            params[sid] = 1
+    checked = _element_comparison(body, b_slot, "i64", lambda rmap, reg: _i64_operand(rmap, reg, params))
+    if checked is None or checked[0] != _CMP_OP_CODE["eq"]:
+        return None
+    needle = checked[1]
 
     true_bid, false_bid = body.term.targets
     if true_bid in (ir.entry_block, loop_bid, body_bid, exit_bid):
@@ -948,6 +946,12 @@ def _match_count_byte(ir: IRFunction, reachable: set[int]) -> tuple[str, Any] | 
     ):
         return None
 
+    if isinstance(needle, int):
+        if len(ir.params) == 1 and acc_init == 0 and hasattr(core, "make_literal_byte_count_kernel"):
+            cap = core.make_literal_byte_count_kernel(needle)
+            if cap is not None:
+                return "core.direct.count_byte_literal", cap
+        return None
     if acc_init == 0:
         cap = core.get_direct_kernel("count_byte_0")
         if cap is not None:
@@ -998,7 +1002,7 @@ def _eval_poly_term(
     used.add(reg)
     if _loaded_slot(rmap, reg) == index_slot:
         return (0, 1, 0, 0)
-    inv = _range_operand(rmap, reg, params)
+    inv = _i64_operand(rmap, reg, params)
     if inv is not None:
         return (inv, 0, 0, 0)
     inst = rmap.get(reg)
@@ -1128,7 +1132,7 @@ def _match_poly_range_sum(ir: IRFunction, reachable: set[int]) -> tuple[str, Any
     seed_slot, seed_reg = initializers[0].args
     if seed_slot != acc_slot or set(setup) != {start_reg, stop_reg, step_reg, seed_reg}:
         return None
-    start, stop, step, seed = (_range_operand(setup, reg, params) for reg in (start_reg, stop_reg, step_reg, seed_reg))
+    start, stop, step, seed = (_i64_operand(setup, reg, params) for reg in (start_reg, stop_reg, step_reg, seed_reg))
     if None in (start, stop, step, seed):
         return None
 
@@ -1211,7 +1215,7 @@ def _eval_lin2_term(
         return None if p is None or q is None else (p, q)
     if op == "i64_mul" and len(inst.args) == 2:
         for c_reg, v_reg in ((inst.args[0], inst.args[1]), (inst.args[1], inst.args[0])):
-            sc = _range_operand(rmap, c_reg, params)
+            sc = _i64_operand(rmap, c_reg, params)
             if sc is not None:
                 used.add(c_reg)
                 sub = _eval_lin2_term(rmap, v_reg, slot_a, slot_b, params, used)
@@ -1273,7 +1277,7 @@ def _match_linear_recurrence2(ir: IRFunction, reachable: set[int]) -> tuple[str,
         return None
     if set(setup) != {start_reg, stop_reg, step_reg, r0, r1}:
         return None
-    start, stop, step, v0, v1 = (_range_operand(setup, reg, params) for reg in (start_reg, stop_reg, step_reg, r0, r1))
+    start, stop, step, v0, v1 = (_i64_operand(setup, reg, params) for reg in (start_reg, stop_reg, step_reg, r0, r1))
     if None in (start, stop, step, v0, v1):
         return None
 
@@ -1320,7 +1324,7 @@ def _match_linear_recurrence2(ir: IRFunction, reachable: set[int]) -> tuple[str,
     b_expr_reg = reg_b_new
     b_inst = rmap.get(reg_b_new)
     if b_inst is not None and b_inst.op == "i64_mod" and len(b_inst.args) == 2:
-        mod_op = _range_operand(rmap, b_inst.args[1], params)
+        mod_op = _i64_operand(rmap, b_inst.args[1], params)
         if mod_op is None:
             return None
         used.add(reg_b_new)
