@@ -10,5 +10,6 @@ comptime {
     _ = @import("decimal.zig");
     _ = @import("graph_kernels.zig");
     _ = @import("set_algebra.zig");
+    _ = @import("set_gram.zig");
 }
 

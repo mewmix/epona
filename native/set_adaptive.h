@@ -1,6 +1,6 @@
 /* Representation planning for the abi3 set batch bridge. Costs are estimates
  * in nanoseconds calibrated against complete local batches. */
-enum SetRepresentation { SET_AUTO, SET_DENSE, SET_SPARSE, SET_MIXED };
+enum SetRepresentation { SET_AUTO, SET_DENSE, SET_SPARSE, SET_MIXED, SET_INVERTED, SET_HYBRID };
 
 typedef struct {
     int selected;
@@ -89,10 +89,24 @@ static SetChoice choose_set_representation(const EponaSetRows *rows, const SetPa
 extern void epona_sort_set_rows(uint32_t *, const uint32_t *, const uint32_t *, size_t);
 extern void epona_adaptive_set_batch(const uint32_t *, const uint32_t *, const uint64_t *, size_t,
                                      const uint32_t *, const SetPair *, size_t, uint32_t *, int);
+extern int epona_set_gram(const uint32_t *, const uint32_t *, size_t, size_t,
+                          const SetPair *, size_t, uint32_t *, int, double);
+
+static int plan_set_gram(const EponaSetRows *rows, const SetPairPlan *pairs, const SetChoice *choice,
+                        uint32_t *out, int mode) {
+    double best = choice->selected == SET_DENSE ? choice->dense_cost :
+                  choice->selected == SET_MIXED ? choice->mixed_cost : choice->sparse_cost;
+    return epona_set_gram(rows->ids, rows->offsets, rows->rows, rows->universe,
+                          pairs->pairs, pairs->count, out, mode, best - 12.0 * pairs->count);
+}
 
 static int execute_adaptive_batch(const EponaSetRows *rows, const SetPairPlan *pairs,
                                   uint32_t *out, int op, int mode, int vector) {
     SetChoice choice = choose_set_representation(rows, pairs);
+    if (op == 0 && (mode == SET_AUTO || mode >= SET_INVERTED)) {
+        if (plan_set_gram(rows, pairs, &choice, out, mode)) return 1;
+        if (mode >= SET_INVERTED) return 0;
+    }
     if (mode == SET_AUTO) mode = choice.selected;
     size_t dense_bytes = mode == SET_DENSE ? choice.dense_bytes : mode == SET_MIXED ? choice.mixed_bytes : 0;
     if (dense_bytes > EPONA_SET_ROWS_BUDGET) return 0;
@@ -137,7 +151,8 @@ done:
 static PyObject *py_set_choice(PyObject *m, PyObject *args) {
     (void)m;
     PyObject *snapshot, *pair_capsule;
-    if (!PyArg_ParseTuple(args, "OO:_set_choice", &snapshot, &pair_capsule)) return NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "OO|i:_set_choice", &snapshot, &pair_capsule, &op)) return NULL;
     const EponaSetRows *rows = PyCapsule_GetPointer(snapshot, EPONA_SET_ROWS_CAPSULE);
     if (!rows) return NULL;
     const SetPairPlan *pairs = PyCapsule_GetPointer(pair_capsule, SET_PAIRS_CAPSULE);
@@ -147,9 +162,17 @@ static PyObject *py_set_choice(PyObject *m, PyObject *args) {
         return NULL;
     }
     const SetChoice choice = choose_set_representation(rows, pairs);
-    const char *label = choice.selected == SET_DENSE ? "dense" : choice.selected == SET_MIXED ? "mixed" : "sparse";
+    int selected = choice.selected;
+    if (op == 0 && rows->ids) {
+        int gram = plan_set_gram(rows, pairs, &choice, NULL, SET_AUTO);
+        if (gram) selected = gram;
+    }
+    const char *label = selected == SET_DENSE ? "dense" : selected == SET_MIXED ? "mixed" :
+                        selected == SET_INVERTED ? "inverted" : selected == SET_HYBRID ? "hybrid" : "sparse";
     const char *backend = "Zig sparse merge/gallop";
-    if (rows->dense || choice.selected != SET_SPARSE) {
+    if (selected == SET_INVERTED) {
+        backend = "Zig inverted incidence accumulation";
+    } else if (rows->dense || selected != SET_SPARSE) {
 #if defined(__aarch64__) || defined(_M_ARM64)
         backend = "Zig ARM64 NEON";
 #elif defined(__x86_64__) || defined(_M_X64)

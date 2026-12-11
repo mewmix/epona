@@ -98,6 +98,10 @@ def describe_set_region(plan, args):
     snapshot = hook._prepare_set_rows(rows, False) if pair_plan is not None else None
     if snapshot is None:
         return {**result, "reason": "Set batch pair or key guards declined preparation"}
-    return {**result, **core._set_choice(snapshot, pair_plan), "dispatch_mode": "precompiled:prepared-set-algebra",
-            "transformation": "invocation-local shared identifiers and fused pairwise algebra",
+    choice = core._set_choice(snapshot, pair_plan, op)
+    algorithm = ("exact requested entries of the binary incidence Gram matrix"
+                 if choice["representation"] in ("inverted", "hybrid")
+                 else "invocation-local shared identifiers and fused pairwise algebra")
+    return {**result, **choice, "dispatch_mode": "precompiled:prepared-set-algebra",
+            "transformation": algorithm,
             "reason": "Complete set batch uses the precompiled Zig algebra kernel"}

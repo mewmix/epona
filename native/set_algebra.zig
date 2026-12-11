@@ -3,7 +3,7 @@ const builtin = @import("builtin");
 
 // Keep the operation values in sync with the bridge in set_batch.h.
 const Op = enum(c_int) { intersection, union_count, symmetric_difference, difference, disjoint, subset, superset };
-const Pair = extern struct { a: u32, b: u32 };
+pub const Pair = extern struct { a: u32, b: u32 };
 const WordPair = @Vector(2, u64);
 const Bytes = @Vector(16, u8);
 
@@ -143,7 +143,7 @@ fn denseBatch(rows: []const u64, words: usize, offsets: [*]const u32, pairs: []c
     }
 }
 
-export fn epona_dense_set_batch(rows: [*]const u64, row_count: usize, words: usize, offsets: [*]const u32, pairs: [*]const Pair, count: usize, out: [*]u32, operation: c_int, vector: c_int) void {
+pub export fn epona_dense_set_batch(rows: [*]const u64, row_count: usize, words: usize, offsets: [*]const u32, pairs: [*]const Pair, count: usize, out: [*]u32, operation: c_int, vector: c_int) void {
     const op: Op = @enumFromInt(operation);
     switch (op) {
         inline else => |kind| {

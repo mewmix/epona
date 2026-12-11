@@ -67,7 +67,8 @@ static PyObject *run_set_batch(PyObject *snapshot, PyObject *pairs, int op, int 
     if (!rows) return NULL;
     const SetPairPlan *plan = PyCapsule_GetPointer(pairs, SET_PAIRS_CAPSULE);
     if (!plan) return NULL;
-    if (rows->rows != plan->rows || op < 0 || op > 6 || mode < SET_AUTO || mode > SET_MIXED ||
+    if (rows->rows != plan->rows || op < 0 || op > 6 || mode < SET_AUTO || mode > SET_HYBRID ||
+        (op != 0 && mode >= SET_INVERTED) ||
         (rows->dense && mode > SET_DENSE)) {
         PyErr_SetString(PyExc_ValueError, "incompatible set batch");
         return NULL;

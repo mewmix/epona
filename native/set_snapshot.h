@@ -99,9 +99,10 @@ static PyObject *py_set_admission(PyObject *self, PyObject *args) {
 
 static int set_key_id(SetKey *table, size_t mask, PyObject *key, Py_hash_t hash,
                       size_t *universe, uint32_t *id) {
-    size_t slot = (size_t)hash & mask;
+    size_t perturb = (size_t)hash;
+    size_t slot = perturb & mask;
     /* Limit adversarial same-hash and clustered workloads. */
-    for (unsigned probe = 0; probe < 64; probe++, slot = (slot + 1) & mask) {
+    for (unsigned probe = 0; probe < 64; probe++, slot = (slot * 5 + 1 + (perturb >>= 5)) & mask) {
         SetKey *entry = &table[slot];
         if (entry->key == NULL) {
             entry->key = key;

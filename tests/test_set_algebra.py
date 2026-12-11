@@ -132,6 +132,18 @@ def test_admission_accounts_for_work_and_rejects_single_use():
     assert hook._set_admission(rows, [(-len(rows) - 1, 1)] * 16, 0) is None
 
 
+@pytest.mark.parametrize("mode", [0, 4, 5])
+def test_incidence_gram_preserves_order_diagonal_and_duplicates(mode):
+    rng = random.Random(1729)
+    rows = [{0, 1, 2} | set(rng.sample(range(3, 250), 12)) for _ in range(48)]
+    rows += [set(), {999}]
+    pairs = [(4, 7), (7, 4), (3, 3), (-1, -1), (-2, 4), (0, 1), (4, 7)]
+    pairs.extend((rng.randrange(len(rows)), rng.randrange(len(rows))) for _ in range(650))
+    snapshot = hook._prepare_set_rows(rows, False)
+    batch = core._set_pairs(pairs, len(rows))
+    assert core._set_batch(snapshot, batch, 0, True, mode) == [len(rows[i] & rows[j]) for i, j in pairs]
+
+
 def overlap(sets, pairs):
     return [len(sets[i] & sets[j]) for i, j in pairs]
 

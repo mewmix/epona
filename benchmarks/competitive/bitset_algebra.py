@@ -95,6 +95,62 @@ def sweep(repeats, source):
     return report
 
 
+def gram_sweep(repeats, source):
+    from epona.native_loader import core, hook
+
+    try:
+        import numpy as np
+        import scipy
+        from scipy.sparse import csr_matrix
+    except ImportError:
+        scipy = None
+    rng = random.Random(989)
+    workloads = [('stdlib source', source),
+                 ('rare keys', [set(rng.sample(range(262_144), 96)) for _ in range(160)]),
+                 ('skewed', [set(range(64)) | set(rng.sample(range(64, 262_144), 96)) for _ in range(160)])]
+    report = []
+    for name, rows in workloads:
+        count = len(rows)
+        pairs = list(itertools.combinations(range(count), 2))
+        plan = core._set_pairs(pairs, count)
+        snapshot = hook._prepare_set_rows(rows, False)
+        assert snapshot is not None
+        expected = overlap(rows, pairs)
+
+        def complete(mode):
+            return core._set_batch(hook._prepare_set_rows(rows, False), core._set_pairs(pairs, count), 0, True, mode)
+
+        masks = python_ints(rows)
+        tasks = {'stock': lambda: overlap(rows, pairs),
+                 'warm_integer': lambda: [(masks[a] & masks[b]).bit_count() for a, b in pairs]}
+        for mode, label in ((0, 'adaptive'), (1, 'dense'), (2, 'sparse'), (4, 'inverted'), (5, 'hybrid')):
+            tasks['complete_' + label] = lambda mode=mode: complete(mode)
+        if scipy:
+            a, b = np.asarray(pairs).T
+
+            def make_csr():
+                prepared = hook._prepare_set_rows(rows, False)
+                universe, _, _, offsets, ids = core._set_rows_layout(prepared)
+                return csr_matrix((np.ones(len(ids) // 4, dtype=np.int64), np.frombuffer(ids, dtype=np.uint32),
+                                   np.frombuffer(offsets, dtype=np.uint32)), shape=(count, universe))
+
+            csr = make_csr()
+
+            def scipy_gram(matrix):
+                return np.asarray((matrix @ matrix.T)[a, b]).ravel().tolist()
+
+            tasks['complete_scipy'] = lambda: scipy_gram(make_csr())
+            tasks['warm_scipy'] = lambda: scipy_gram(csr)
+        for key, fn in tasks.items():
+            assert fn() == expected, key
+        samples = measure(tasks, repeats)
+        report.append(dict(workload=name, rows=count, pairs=len(pairs), parity=True,
+                           scipy=scipy.__version__ if scipy else None, choice=core._set_choice(snapshot, plan),
+                           median_ms={key: statistics.median(values) for key, values in samples.items()},
+                           samples_ms=samples))
+    return report
+
+
 def main():
     from epona.native_loader import core, hook
 
@@ -102,6 +158,7 @@ def main():
     parser.add_argument('--repeats', type=int, default=7)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--sweep', action='store_true')
+    parser.add_argument('--gram', action='store_true')
     args = parser.parse_args()
     rows = real_sets()
 
@@ -152,6 +209,8 @@ def main():
                   samples_ms=sample_ms)
     if args.sweep:
         report['sweep'] = sweep(args.repeats, rows)
+    if args.gram:
+        report['gram'] = gram_sweep(args.repeats, rows)
     rendered = json.dumps(report, indent=2) + '\n'
     if args.output:
         args.output.write_text(rendered)
