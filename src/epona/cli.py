@@ -128,6 +128,7 @@ def _cmd_profile(target: str, target_args: list[str], *, as_module: bool, args: 
 
 def _cmd_analyze(target: str, target_args: list[str], *, as_module: bool, args: argparse.Namespace) -> int:
     import contextlib
+    from epona.tier3.pipeline import _kernel_reason, _select_precompiled
 
     cfg = AccelConfig(
         enable_tier1=False,
@@ -166,11 +167,14 @@ def _cmd_analyze(target: str, target_args: list[str], *, as_module: bool, args: 
         try:
             ir = lift_code_to_ir(code, mapped, f_globals=fg)
             optimize_ir(ir)
+            matched = _select_precompiled(ir, allow_kernel=not code.co_freevars, try_evolution=False)
             eligible.append(
                 {
                     "function": key,
                     "arg_types": list(sig),
                     "return_type": ir.return_type.value,
+                    "dispatch_mode": f"precompiled:{matched[0]}" if matched else "runtime-admission",
+                    "reason": _kernel_reason(matched[0]) if matched else "Backend eligibility is checked at runtime",
                     "optimizations": list(ir.optimizations_applied),
                     "gil_free": ir.can_release_gil,
                 }
@@ -183,7 +187,8 @@ def _cmd_analyze(target: str, target_args: list[str], *, as_module: bool, args: 
     else:
         print(f"=== epona analyze: {len(eligible)} eligible, {len(ineligible)} ineligible ===")
         for item in eligible:
-            print(f"  [ELIGIBLE]   {item['function']}({', '.join(item['arg_types'])}) -> {item['return_type']}  opts={item['optimizations']}")
+            print(f"  [ELIGIBLE]   {item['function']}({', '.join(item['arg_types'])}) -> {item['return_type']}  "
+                  f"backend={item['dispatch_mode']}  opts={item['optimizations']}")
         for item in ineligible[:20]:
             print(f"  [INELIGIBLE] {item['function']}({', '.join(item['arg_types'])}): {item['reason']}")
     return 0

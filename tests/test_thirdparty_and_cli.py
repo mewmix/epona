@@ -98,7 +98,8 @@ def test_cli_run_profile_analyze_verify_and_module(tmp_path):
         check=True,
     )
     ana_data = json.loads(p_ana.stdout)
-    assert any(item["function"].endswith("compute") for item in ana_data["eligible"])
+    compute = next(item for item in ana_data["eligible"] if item["function"].endswith("compute"))
+    assert compute["dispatch_mode"].startswith("precompiled:")
 
     # 5. epona profile --json
     p_prof = subprocess.run(

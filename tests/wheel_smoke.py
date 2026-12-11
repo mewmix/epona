@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import epona
 from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE, hook
+from optimization_workloads import qualify
 
 assert sys.implementation.name == "cpython"
 assert (3, 11) <= sys.version_info[:2] < (3, 16)
@@ -43,8 +44,9 @@ def unsupported_text_operation(value):
 
 # Even with the default JIT option enabled, unavailable Zig must not prevent
 # structural native dispatch or safe fallback for unmatched code.
+cache_dir = Path(__import__("tempfile").mkdtemp())
 with patch("epona.tier3.compiler.find_zig_executable", return_value=None):
-    with epona.install(cache_dir=Path(__import__("tempfile").mkdtemp()),
+    with epona.install(cache_dir=cache_dir,
                        hot_threshold=4, loop_threshold=2) as rt:
         xs = list(range(1000))
         for _ in range(8):
@@ -57,4 +59,5 @@ with patch("epona.tier3.compiler.find_zig_executable", return_value=None):
         assert hook.code_stats(bitwise_sum.__code__)["hits"] > 0
         assert (hook.code_stats(unsupported_text_operation.__code__) or {}).get("hits", 0) == 0
         assert rt.stats()["tier3"]["zig_compiled"] == 0
+    qualify(cache_dir)
 print("Installed native wheel: compiler-free native dispatch and fallback verified")

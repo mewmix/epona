@@ -116,6 +116,8 @@ jobs:
         python: ['3.12', '3.14']
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -130,6 +132,26 @@ jobs:
           python -m ziglang test native/core_simd.zig
           python -c "from epona.native_loader import CORE_AVAILABLE, HOOK_AVAILABLE; print('WIN:', CORE_AVAILABLE, HOOK_AVAILABLE); assert CORE_AVAILABLE and HOOK_AVAILABLE"
           python -m pytest -v
+      - name: Pair the independent Windows workloads against main
+        if: matrix.python == '3.12' && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          baseline="$(git merge-base HEAD origin/main)"
+          control="$RUNNER_TEMP/optimization-control"
+          git worktree add --detach "$control" "$baseline"
+          export ZIG_GLOBAL_CACHE_DIR="$RUNNER_TEMP/zig-global-cache"
+          python "$control/native/build_native.py"
+          python benchmarks/competitive/optimization_qualification.py \
+            --baseline-src "$control/src" --candidate-src "$GITHUB_WORKSPACE/src" \
+            --output "$RUNNER_TEMP/windows-optimization.json"
+      - uses: actions/upload-artifact@v4
+        if: matrix.python == '3.12' && github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        with:
+          name: windows-optimization-pairs
+          path: ${{ runner.temp }}/windows-optimization.json
+          if-no-files-found: error
 
   wheels:
     needs: metadata
