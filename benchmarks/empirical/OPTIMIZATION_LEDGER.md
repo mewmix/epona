@@ -709,3 +709,7 @@ Reconstructed square sums with existing Zig signed 64-bit moment and weighted br
 ### Semantic lifting 6 — Replay graph intersections and grouped bindings with admission diagnostics
 
 Reused pinned NetworkX graph and RDFLib SPARQL factories. Output parity, no aggregation or set plans. NetworkX executed 7,680 Set.__and__ calls over custom AtlasView keys, with structural rejection. RDFLib executed 1,600 Aggregator.update calls on unsupported bindings. Neither can be replaced by a prepared builtin set or direct field snapshot without losing mapping iteration, callbacks or observable group updates. Defer both. Profiling and admission ran separately.
+
+### Semantic lifting 7 — Defer symbolic imports and bound membership work
+
+The compiler witness now checks common binary and squared-difference expressions without importing the expanded moment stack. Skip generator creation probes outside diagnostics and decline attached tiny batches directly. Sample at most 64 probes against four leading rows via exact integers or pointer identity. Four probes alone missed a skewed negative control. Seven-block first squared-error medians fell 2.38→1.37 ms on 3.12 and 2.24→1.52 ms on 3.14. Declined 4×3 generators fell 1242→1148 and 1242→1121 ns respectively. Empty calls and early anti-membership still have overhead. 17/17 applicable native cases per 3.12–3.15, 2/2 on 3.11. No extra user comparison callbacks. Controls label the ed85fb7 checkout main by harness convention and record the precommit HEAD. The candidate includes this checkpoint’s working tree.

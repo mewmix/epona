@@ -161,6 +161,29 @@ static int single_snapshot(PyObject *rows, PyObject *field, PyObject *other,
     return 1;
 }
 
+/* Bound the early-exit estimate to 64 probes and four leading rows.
+ * Pointer equality and exact i64 extraction never invoke Python comparison. */
+static int early_membership(PyObject *rows, PyObject *queries, size_t n, size_t m) {
+    if (n < 4 || m < 4) return 0;
+    /* With a 10% miss rate four probes are usually misleading. Exit on
+     * the first counterexample. 0.9^64 is below 0.002 for iid probes. */
+    size_t samples = m < 64 ? m : 64;
+    for (size_t j = 0; j < samples; j++) {
+        int early = 0;
+        PyObject *probe = set_row_at(queries, PyList_CheckExact(queries), (Py_ssize_t)(j*(m-1)/(samples-1)));
+        for (Py_ssize_t i = 0; i < 4; i++) {
+            PyObject *row = set_row_at(rows, PyList_CheckExact(rows), i);
+            int64_t a, b;
+            if (row == probe || (aggregate_integer(row, &a) && aggregate_integer(probe, &b) && a == b)) {
+                early++;
+                break;
+            }
+        }
+        if (!early) return 0;
+    }
+    return 1;
+}
+
 static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weights, int op, int flags,
                              EponaAggregate *a) {
     if (flags & AG_SINGLE) return single_snapshot(rows, queries, weights, flags, a);
@@ -176,6 +199,7 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
         return 0;
     size_t n = a->n = (size_t)exact_sequence_size(rows);
     size_t m = a->m = (size_t)exact_sequence_size(queries);
+    if ((op == AG_SEMI || op == AG_ANTI) && early_membership(rows, queries, n, m)) return 0;
     if (weights) {
         Py_ssize_t length = exact_sequence_size(weights);
         if (length <= 0) return 0;

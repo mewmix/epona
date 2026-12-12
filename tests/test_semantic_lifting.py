@@ -155,3 +155,25 @@ def test_repeatable_domains():
         gc.collect()
         assert positions(values) == sum(v*v for v in values)
         assert hits(positions) == 1
+
+
+def membership(rows, probes):
+    return sum(1 for q in probes if q in rows)
+
+
+def test_prefix_estimate_no_python_comparisons():
+    comparisons = []
+
+    class Probe(int):
+        def __eq__(self, other):
+            comparisons.append(other)
+            return int.__eq__(self, other)
+
+    rows = list(range(2048))
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert membership(rows, [1]*256) == 256 and hits(membership) == 0
+        assert membership(rows, [Probe(2)]*256) == 256
+        assert comparisons == [0, 1, 2]*256 and hits(membership) == 0
+        gc.collect()
+        assert membership(rows, [1]*255+[-1]) == 255 and hits(membership) == 1

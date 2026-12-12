@@ -663,8 +663,8 @@ static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int n
     if (nargs == 3 && args[0] && args[1] && args[2] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
         exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) return 1;
-    if ((nargs == 1 || nargs == 2) && args[nargs-1] &&
-        epona_sum_generator(code) && single_size(args[nargs-1]) >= 0) return 1;
+    if ((nargs == 1 || (nargs == 2 && args[0] && PyType_Check(args[0]))) && args[nargs-1] &&
+        single_size(args[nargs-1]) >= 0 && epona_sum_generator(code)) return 1;
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
@@ -1868,6 +1868,10 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
     if (event == PyFunction_EVENT_CREATE) {
         PyObject *code_obj = PyFunction_GET_CODE((PyObject *)func);
         if (code_obj != NULL && PyCode_Check(code_obj)) {
+            /* Generator bodies are never hook candidates. Their enclosing
+             * sum owns the proof. Avoid probing code metadata per creation. */
+            if (!g_admission_diagnostics && (((PyCodeObject *)code_obj)->co_flags &
+                (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR))) return 0;
             screen_and_maybe_hook_function(func, (PyCodeObject *)code_obj);
         }
         return 0;
@@ -2385,6 +2389,18 @@ static PyObject *za_func_vectorcall(
     if (EPONA_LIKELY(meta != NULL && meta != &g_ineligible_sentinel &&
                      meta->generation == g_runtime_generation &&
                      meta->state == STATE_SPECIALIZED)) {
+        /* 8*8 pairs cannot pay even the fixed preparation cost. No native
+         * entry can run, so leave the entire invocation to CPython. */
+        if (nargs == 2 && meta->spec && meta->spec->pic_count == 1 &&
+            meta->spec->mono.batch_guard > 0 &&
+            (size_t)exact_sequence_size(args[0]) <= 8 &&
+            (size_t)exact_sequence_size(args[1]) <= 8) {
+            if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_eval_calls++;
+            meta->spec->guard_fails++;
+            g_total_guard_fails++;
+            g_total_value_deopts++;
+            return g_default_func_vectorcall(func_obj, args, nargsf, kwnames);
+        }
         PyObject *res = za_dispatch_mono_vc(tstate, func, code, meta, args, nargsf, kwnames, (int)nargs);
         if (EPONA_LIKELY(res != &g_fallback_marker)) {
             return res;

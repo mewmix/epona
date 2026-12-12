@@ -5,8 +5,6 @@ from __future__ import annotations
 from types import CodeType
 
 from epona.native_loader import GUARD_FALLBACK, core, hook
-from epona.tier3.ir import MomentIR
-from epona.tier3.moments import polynomial
 from epona.tier3.reductions import bindings_valid, pending, reduction, sum_expression, verify
 
 
@@ -20,7 +18,7 @@ _SINGLE, _DELTA, _FIELD = 16, 32, 64
 class Plan:
     __slots__ = ("inner", "op", "flags", "child", "moments", "field", "finish", "equal")
 
-    def __init__(self, inner: int, op: int, flags: int, child=None, moments: MomentIR | None = None,
+    def __init__(self, inner: int, op: int, flags: int, child=None, moments=None,
                  field=(), finish=None, equal=False):
         self.inner = inner
         self.op = op
@@ -30,6 +28,12 @@ class Plan:
         self.field = field
         self.finish = finish
         self.equal = equal
+
+    @property
+    def coefficients(self):
+        if self.moments:
+            return self.moments.lower()
+        return (0, 0, 0, 1, -2, 1) if self.op == 8 else ()
 
     @property
     def batch_guard(self):
@@ -47,12 +51,19 @@ class Plan:
             return "order"
         if self.op == 9:
             return "partition"
-        if self.moments:
+        if self.moments or self.op == 8:
             return "moments"
         return "prefix" if self.op <= 5 else "factor"
 
 
+def polynomial(*args, **kwargs):
+    from epona.tier3.moments import polynomial as normalize
+    return normalize(*args, **kwargs)
+
+
 def _vector(term, first, second):
+    from epona.tier3.ir import MomentIR
+
     # Two independent projections, verified together against the original slots.
     if not term or term[-1].argrepr != "+" or len(term) > 32:
         return None
@@ -219,10 +230,23 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         if pair or body[0].opname != "STORE_FAST":
             return None
         term = body[2 if update else 1:]
-        result = polynomial(term, body[0].argval)
-        if result is None:
-            return None
-        moments, expr, predicate = result
+        # The compiler witness below verifies the operands and exact slots.
+        # The common binary and squared-difference forms need no symbolic stack.
+        if len(term) in (3, 5) and term[0].opname in ("LOAD_FAST", "LOAD_DEREF") and (
+                term[1].opname in ("LOAD_FAST", "LOAD_DEREF")) and (
+                (term[0].argval == body[0].argval) != (term[1].argval == body[0].argval)) and (
+                (len(term) == 3 and term[2].argrepr in ("+", "*")) or
+                (len(term) == 5 and term[2].argrepr == "-" and term[3].argval == 2 and
+                 term[4].argrepr == "**")):
+            a, b = ("v", "q") if term[0].argval == body[0].argval else ("q", "v")
+            op = 8 if len(term) == 5 else _OPERATIONS.index(term[2].argrepr)
+            expr = f"({a} {term[2].argrepr} {b})" + (" ** 2" if op == 8 else "")
+            predicate = ""
+        else:
+            result = polynomial(term, body[0].argval)
+            if result is None:
+                return None
+            moments, expr, predicate = result
     if moments:
         op, moments = _select_projection(moments)
     domain = f"{row} in zip(rows, weights)" if zipped else f"{row} in rows"
@@ -256,7 +280,7 @@ def aggregate_runner(plan):
     provider = hook._aggregate_provider()
     inner, op, flags = plan.inner, plan.op, plan.flags
     child, moments = plan.child, plan.moments
-    coefficients = moments.lower() if moments else ()
+    coefficients = plan.coefficients
 
     if flags & _SINGLE:
         def single(*args):
@@ -312,7 +336,7 @@ def aggregate_runner(plan):
 def describe_aggregate(plan, args):
     inner, op, flags = plan.inner, plan.op, plan.flags
     child, moments = plan.child, plan.moments
-    coefficients = moments.lower() if moments else ()
+    coefficients = plan.coefficients
     rows, queries = args[inner], args[0 if len(args) == 1 else 1 - inner]
     if flags & _SINGLE:
         size = len(rows)
@@ -326,7 +350,9 @@ def describe_aggregate(plan, args):
     cost = hook._aggregate_cost(rows, queries, op)
     report = dict(dispatch_mode="python", operation="count" if flags & _COUNT else "sum",
                   inner_argument=inner, expression=_OPERATIONS[op], representation=plan.strategy)
-    if coefficients:
+    if coefficients and not moments:
+        report.update(coefficients=coefficients, moment_orders=(0, 1, 2))
+    elif coefficients:
         report.update(coefficients=coefficients, moment_orders=moments.required_orders,
                       cuts=moments.cuts, weighted=moments.weighted, grouped=moments.grouped,
                       arithmetic="i64 inputs, i256 projection")
