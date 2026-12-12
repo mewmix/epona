@@ -77,9 +77,25 @@ static PyObject *aggregate_field(PyObject *item, PyObject *field) {
     return item;
 }
 
+/* Only exact, restartable builtins. Never probe an arbitrary length hint. */
+static Py_ssize_t single_size(PyObject *arg) {
+    Py_ssize_t n = exact_sequence_size(arg);
+    if (n >= 0) return n;
+#if EPONA_PY_312
+    if (Py_IS_TYPE(arg, &PyDictKeys_Type) || Py_IS_TYPE(arg, &PyDictValues_Type)) {
+        PyDictObject *dict = ((_PyDictViewObject *)arg)->dv_dict;
+        return dict && PyDict_CheckExact(dict) ? PyDict_GET_SIZE(dict) : -1;
+    }
+#endif
+    if (!PyRange_Check(arg) && !PyMemoryView_Check(arg)) return -1;
+    n = PyObject_Length(arg);
+    if (n < 0) PyErr_Clear(); /* released view or unrepresentable range */
+    return n;
+}
+
 static int single_snapshot(PyObject *rows, PyObject *field, PyObject *other,
                            int flags, EponaAggregate *a) {
-    Py_ssize_t n = exact_sequence_size(rows);
+    Py_ssize_t n = other ? exact_sequence_size(rows) : single_size(rows);
     if (other) {
         Py_ssize_t m = exact_sequence_size(other);
         if (m < n) n = m;
@@ -88,18 +104,48 @@ static int single_snapshot(PyObject *rows, PyObject *field, PyObject *other,
         PyTuple_GET_SIZE(field) > 3) return 0;
     a->n = (size_t)n;
     a->m = 1;
-    a->keys = PyMem_Malloc((n * (other ? 2 : 1) + 1) * sizeof(int64_t));
+    int indexed = flags & AG_PAIRS; /* enumerate supplies the index as weight */
+    a->keys = PyMem_Malloc((n * (other || indexed ? 2 : 1) + 1) * sizeof(int64_t));
     if (!a->keys) return 0;
-    a->values = a->keys + (other ? n : 0);
+    a->values = a->keys + (other || indexed ? n : 0);
     a->upper = a->queries = a->values + n;
     a->queries[0] = 0; /* The original moment evaluated once at q=0. */
+    if (exact_sequence_size(rows) < 0) {
+        if (other || indexed || PyTuple_GET_SIZE(field)) return 0;
+#if EPONA_PY_312
+        if (Py_IS_TYPE(rows, &PyDictKeys_Type) || Py_IS_TYPE(rows, &PyDictValues_Type)) {
+            PyObject *dict = (PyObject *)((_PyDictViewObject *)rows)->dv_dict;
+            Py_ssize_t pos = 0, j = 0;
+            PyObject *key, *value;
+            while (PyDict_Next(dict, &pos, &key, &value)) {
+                PyObject *item = Py_IS_TYPE(rows, &PyDictKeys_Type) ? key : value;
+                if (j >= n || !aggregate_integer(item, &a->values[j++])) return 0;
+            }
+            return j == n;
+        }
+#endif
+        if (!PyMemoryView_Check(rows) || !PyMemoryView_GET_BASE(rows) ||
+            !PyBytes_CheckExact(PyMemoryView_GET_BASE(rows))) return 0;
+        Py_buffer *view = PyMemoryView_GET_BUFFER(rows);
+        if (!view->readonly || view->ndim != 1 || !view->format ||
+            !PyBuffer_IsContiguous(view, 'C')) return 0;
+        if (!strcmp(view->format, "q") && view->itemsize == 8) {
+            memcpy(a->values, view->buf, (size_t)n * 8);
+        } else if (!strcmp(view->format, "B") && view->itemsize == 1) {
+            for (Py_ssize_t j = 0; j < n; j++) a->values[j] = ((uint8_t *)view->buf)[j];
+        } else return 0;
+        return 1;
+    }
     int list = PyList_CheckExact(rows), list2 = other && PyList_CheckExact(other);
     for (Py_ssize_t i = 0; i < n; i++) {
         PyObject *item = set_row_at(rows, list, i);
         if (PyTuple_GET_SIZE(field)) item = aggregate_field(item, field);
         int64_t x;
         if (!item || !aggregate_integer(item, &x)) return 0;
-        if (other) {
+        if (indexed) {
+            a->keys[i] = x;
+            x = i;
+        } else if (other) {
             int64_t y;
             if (!aggregate_integer(set_row_at(other, list2, i), &y)) return 0;
             if (flags & AG_DELTA) {

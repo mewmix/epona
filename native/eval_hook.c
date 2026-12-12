@@ -664,7 +664,7 @@ static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int n
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
         exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) return 1;
     if ((nargs == 1 || nargs == 2) && args[nargs-1] &&
-        exact_sequence_size(args[nargs-1]) >= 0 && epona_sum_generator(code)) return 1;
+        epona_sum_generator(code) && single_size(args[nargs-1]) >= 0) return 1;
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
@@ -1013,7 +1013,7 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
     if ((code->co_argcount == 1 || (code->co_argcount == 2 && args[1] &&
          exact_sequence_size(args[0]) < 0)) && (meta->flags & META_FLAG_HAS_LOOP) &&
          epona_sum_generator(code)) {
-        Py_ssize_t n = exact_sequence_size(args[code->co_argcount-1]);
+        Py_ssize_t n = single_size(args[code->co_argcount-1]);
         if (n < 0) return MATH_NORMAL;
         if (n >= 512 && n <= 262144) return MATH_NOW;
         meta->flags |= META_FLAG_SMALL_BATCH;
@@ -1055,7 +1055,7 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
 static int batch_profitable(int guard, PyObject *const *args) {
     if (guard <= -3) {
         int col = guard == -4;
-        Py_ssize_t n = args[col] ? exact_sequence_size(args[col]) : -1;
+        Py_ssize_t n = args[col] ? (guard == -5 ? exact_sequence_size(args[col]) : single_size(args[col])) : -1;
         if (guard == -5) {
             Py_ssize_t m = args[1] ? exact_sequence_size(args[1]) : -1;
             if (m < n) n = m;

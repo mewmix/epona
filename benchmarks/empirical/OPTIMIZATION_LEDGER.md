@@ -697,3 +697,7 @@ Used TheAlgorithms/Python at 9059f70e80e3be3c987b9e7c20d63f5053b0d440 and joelgr
 ### Semantic lifting 3–4a — Lift single integer moments, constant fields and local zip reductions
 
 Reuse the existing projected sum with a single zero query. Verified bytecode preserves unpack slots, terminal one-tuples, Python power, builtin watches, length assertions and zip truncation. Snapshot checks only exact storage and checked i64 differences. Three new tests passed on each of 3.12–3.15 plus the existing math suites on all five versions. The first test run exposed 3.13 discarded unpack stores and pytest assertion rewriting, now tested with original assertion bytecode. Preliminary actual native hits include the unchanged DEAP sphere, SymPy multiplicity counter and dot and distance functions. No application claim yet.
+
+### Semantic lifting 4b — Normalize restartable domains before existing moment execution
+
+Reuse range substitution on exact range inputs, enumerated index weights, native contiguous q/B memoryviews backed by immutable bytes, and CPython 3.12 exact keys and values views with verified dictionaries. Never inspect caller-owned iterator state. CPython 3.12 at 16,384 elements including preparation measured squared sums in 171/646 µs for values, 175/653 for keys and 19/773 for contiguous signed words (candidate/stock). The synthetic 2,048 by 128 dictionary batch measured 45 µs versus 18.1 ms. Four domain tests passed per 3.12–3.15. Other view ABIs, arbitrary descriptors and mutable buffer exporters remain declined.

@@ -16,7 +16,7 @@ static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
     if (!PyArg_ParseTuple(args, "OOOii|OO:_aggregate_region", &capsule, &rows, &queries,
                           &op, &flags, &coeffs, &weights)) return NULL;
     if ((flags & (AG_SINGLE | AG_DELTA | AG_FIELD)) &&
-        (op != AG_QUADRATIC || (flags & AG_PAIRS) ||
+        (op != AG_QUADRATIC || ((flags & AG_PAIRS) && !(flags & AG_SINGLE)) ||
          ((flags & AG_SINGLE) && !(flags & AG_SCALAR)) ||
          ((flags & AG_DELTA) && (!(flags & AG_SINGLE) || (flags & AG_ZIP))) ||
          ((flags & AG_FIELD) && weights))) return za_return_fallback(module);

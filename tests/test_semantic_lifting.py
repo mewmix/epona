@@ -123,3 +123,35 @@ def test_zip_shadow():
             assert truncate(values,values) == 6
         finally:
             del globals()["zip"]
+
+
+def positions(xs):
+    return sum(i*v for i,v in enumerate(xs))
+
+
+def test_repeatable_domains():
+    import struct
+    values = list(range(1024))
+    domains = [range(1023,-1,-1), memoryview(bytes(range(256))*4),
+               memoryview(struct.pack("1024q",*values)).cast("q")]
+    d = dict(enumerate(values))
+    if sys.version_info[:2] == (3,12):
+        domains.extend((d.keys(),d.values()))
+    answers = [scalar(x) for x in domains]
+    with epona.install(enable_zig_jit=False):
+        for i,(x,expected) in enumerate(zip(domains,answers)):
+            gc.collect()
+            assert scalar(x) == expected and hits(scalar) == i+1
+        if sys.version_info[:2] == (3,12):
+            d[0] = 5
+            assert scalar(d.values()) == (answers[-1][0]+25,)
+        old = hits(scalar)
+        assert scalar(memoryview(bytearray(1024))) == (0,)
+        assert scalar(memoryview(bytes(2048))[::2]) == (0,)
+        assert hits(scalar) == old
+        domains[1].release()
+        with pytest.raises(ValueError):
+            scalar(domains[1])
+        gc.collect()
+        assert positions(values) == sum(v*v for v in values)
+        assert hits(positions) == 1

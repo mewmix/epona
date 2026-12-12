@@ -86,7 +86,7 @@ def _select_projection(moments):
 def match_aggregate(code, args, namespace, builtin_namespace):
     if (not hasattr(core, "_aggregate_region") or not hasattr(hook, "_aggregate_provider")
             or len(args) not in (1, 2, 3) or code.co_argcount != len(args)
-            or any(name not in ("sum", "append", "abs", "min", "max", "zip", "len", "range", "ValueError") for name in code.co_names)):
+            or any(name not in ("sum", "append", "abs", "min", "max", "zip", "len", "range", "ValueError", "enumerate") for name in code.co_names)):
         return None
     if ("sum" in code.co_names and len(args) <= 2 and
             (len(args) == 1 or "zip" in code.co_names or type(args[0]) is type or
@@ -262,7 +262,11 @@ def aggregate_runner(plan):
         def single(*args):
             if pending(child):
                 return GUARD_FALLBACK
-            if flags & (_ZIP | _DELTA):
+            if type(args[inner]) is range and not plan.field and not flags & (_PAIRS | _ZIP | _DELTA):
+                rows = args[inner]
+                value = core.try_poly_range_sum(rows.start, rows.stop, rows.step, 0, 0,
+                                                coefficients[3], coefficients[1], coefficients[0])
+            elif flags & (_ZIP | _DELTA):
                 if plan.equal and len(args[0]) != len(args[1]):
                     return GUARD_FALLBACK
                 value = core._aggregate_region(provider, args[0], (), op, flags, coefficients, args[1])

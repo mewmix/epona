@@ -1,6 +1,6 @@
 """Lift complete single sums and constant record paths into existing moments."""
 
-from epona.tier3.aggregation import Plan, _DELTA, _FIELD, _SCALAR, _SINGLE, _ZIP
+from epona.tier3.aggregation import Plan, _PAIRS, _DELTA, _FIELD, _SCALAR, _SINGLE, _ZIP
 from epona.tier3.moments import polynomial
 from epona.tier3.reductions import bindings_valid, reduction, verify
 
@@ -60,7 +60,8 @@ def lift_sum(code, args, namespace, builtins):
     batch = any(i.opname == "FOR_ITER" for i in outer)
     paired = "zip" in code.co_names
     inner = int(len(args) == 2 and not batch and not paired)
-    if type(args[inner]) is not list and type(args[inner]) is not tuple:
+    if not any(type(args[inner]) is kind for kind in
+               (list, tuple, range, memoryview, type({}.keys()), type({}.values()))):
         return None
     if (paired or batch) and (len(args) != 2 or
                               (type(args[1]) is not list and type(args[1]) is not tuple)):
@@ -74,7 +75,13 @@ def lift_sum(code, args, namespace, builtins):
     if code.co_consts and type(code.co_consts[0]) is str:
         prefix = f"    {code.co_consts[0]!r}\n"
     equal = "len" in code.co_names
-    if paired:
+    if "enumerate" in code.co_names:
+        if paired or batch or len(body) != 6:
+            return None
+        flags |= _PAIRS
+        result = polynomial(body[4:5], body[2].argval, weighted=True)
+        text, domain = "w * v", "w, v in enumerate(rows)"
+    elif paired:
         if batch or len(body) < 6 or body[0].opname != "UNPACK_SEQUENCE":
             return None
         parameters = "rows, other"
