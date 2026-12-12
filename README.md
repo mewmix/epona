@@ -96,6 +96,24 @@ uv run epona lab app.py:squares --args '[100000]' --experimental scalar-evolutio
 
 Use `--json` for paired samples and inspection, or `--args-factory` for arguments such as bytes and prepared sequences. VM instruction listings count the verified static program. To get dynamic counts in a separate worker, build an instrumented core with `benchmarks/competitive/vm_efficiency/count_instructions.py --build DIR` and pass `--vm-counter-root DIR/src`. `--zig-jit --disassemble` can display generated native code when `objdump` or `llvm-objdump` is available. The lab compares first and last result digests and measures whole function calls.
 
+### Automatic indexed aggregation
+
+Tier 3 can replace repeated scans with grouped sums, a sorted prefix index or a factored sum. For example, this ordinary Python loop groups exact integer values once per invocation and looks up each requested key in order.
+
+```python
+def totals(rows, queries):
+    result = []
+    for query in queries:
+        total = 0
+        for key, value in rows:
+            if key == query:
+                total += value
+        result.append(total)
+    return result
+```
+
+The precompiled path checks both domains on every call. It supports exact lists and tuples, homogeneous integer, text or bytes equality keys, integer range queries and bounded separable integer expressions. Small batches and unsupported inputs use Python. [Supported forms, costs, controls and qualification](docs/research/INDEXED_AGGREGATION.md).
+
 ### Prepared set algebra
 
 On GIL-enabled CPython 3.12 and later, Tier 3 can prepare a shared set universe for repeated algebra in an eligible comprehension or append loop. It recognizes operations such as `[len(rows[i] & rows[j]) for i, j in pairs]` and chooses among stock execution and precompiled dense, sparse, mixed or incidence-based kernels. The native path accepts exact `set` and `frozenset` rows in a list or tuple, with one supported key family across all rows. Supported keys are exact `str`, exact `bytes` and signed 64-bit `int` including Python's Boolean equality rules. Each invocation validates its input and builds a fresh snapshot. `epona lab` reports the estimated preparation cost, selected representation and native backend for an eligible input.
