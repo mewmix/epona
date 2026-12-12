@@ -14,6 +14,14 @@ from bench import C, B, F, W
 PRIOR = ["deltablue","django_template","json_loads","meteor_contest","richards"]
 
 
+EXTENDED = """
+argparse argparse_subparsers chaos comprehensions coroutines deepcopy float gc_collect
+generators json_dumps logging nbody nqueens pickle pickle_dict pickle_list pickle_pure_python
+regex_effbot richards_super sqlite_synth telco typing_runtime_protocols unpack_sequence
+unpickle unpickle_list unpickle_pure_python
+""".split()
+
+
 def directory(venv):
     return next(venv.glob("lib/*/site-packages/pyperformance/data-files/benchmarks"))
 
@@ -31,7 +39,7 @@ def definitions():
         yield key, (folder.name, options)
 
 
-def worker(name, spec, cohort, mode, block, path):
+def worker(name, spec, cohort, mode, block, path, overlay=None):
     env = W / ("pp" if mode == "pypy" else cohort)
     script = directory(env)/spec[0]/"run_benchmark.py"
     sidecar = path/"engine.json"
@@ -39,6 +47,8 @@ def worker(name, spec, cohort, mode, block, path):
     settings = dict(os.environ, FRONTIER_SIDECAR=str(sidecar), FRONTIER_ENGINE=mode,
                     EPONA_CACHE_DIR=str(path/"cache"), PYTHONHASHSEED="42",
                     PYTHONPATH=f"{C}/pyperformance_bootstrap:{F}:{W}/{cohort}-src")
+    if overlay:
+        settings["PYTHONPATH"] = str(overlay)+":"+settings["PYTHONPATH"]
     args = [env/"bin/python", script, *spec[1], "--worker","--worker-task=0","--loops=1",
             "--warmups="+os.environ.get("WARMUPS","1"),"--values=1","--output",result]
     data = dict(panel=name, cohort=cohort, mode=mode, block=block)
@@ -71,6 +81,11 @@ if __name__ == "__main__":
     rng = random.Random(123)
     label = sys.argv[1]
     names = PRIOR if label in ("official","steady") else [n for n in specs if n not in PRIOR]
+    if label == "extended":
+        names = EXTENDED
+    if label == "additional":
+        names = ("base64 gc_traversal go hexiom pathlib regex_compile regex_dna regex_v8 "
+                 "spectral_norm sqlalchemy_declarative xml_etree").split()
     with gzip.open(B/(label+".jsonl.gz"),"wt") as f:
         for block in range(int(sys.argv[2])):
             jobs = [(n,c,m) for n in names for c in ("c12","c14")

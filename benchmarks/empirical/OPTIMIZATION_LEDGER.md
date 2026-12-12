@@ -642,3 +642,7 @@ Record seven full library blocks, stock compatibility sweep of other pyperforman
 ### 2026-12-12 — Join CPU profiles with admission decisions, allocation traces and native timing
 
 54 cases replayed with identical digests. Stock profiles and Memray captures are diagnostic. cProfile, tracing and monitoring stopped native hits on both Epona probes. Initial py-spy sandbox denial resolved using local process sampling permission, 542 samples and zero errors. Instrumented try_* boundaries sum to 0.11 percent of standalone Ape script wall in one diagnostic run. Counters include declined attempts, no all-tier coverage inference.
+
+### 2026-12-12 — Compare 42 independent worker definitions, library panels and Ape with cold and warm costs
+
+Seven interleaved blocks per engine, 2,352 official workers and 280 longer warmup workers. Precompiled geometric means 1.017x and 1.012x warm but 0.947x and 0.938x process. All eight spectral vector digests agree. Of 97 definitions, 96 ran at least once on both stock versions after isolated dependency and socket retries. Fixed WebSocket port in use. The remaining 54 working stock definitions are compatibility probes only. Profiling and qualification limits in the research notes.
