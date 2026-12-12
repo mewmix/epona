@@ -5,11 +5,12 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from epona.native_loader import GUARD_FALLBACK, core, hook
+from epona.tier3.moments import polynomial
 from epona.tier3.reductions import bindings_valid, pending, reduction, sum_expression, verify
 
 
 # Ordered as in native/aggregate.h. A sum of literal ones is a count.
-_OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadratic")
+_OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadratic", "partition")
 _PAIRS, _COUNT, _SCALAR = 1, 2, 4
 
 
@@ -24,72 +25,18 @@ class Plan(NamedTuple):
     def strategy(self):
         if self.op == 0:
             return "hash"
+        if self.op == 9:
+            return "partition"
         if self.coefficients:
             return "moments"
         return "prefix" if self.op <= 5 else "factor"
-
-
-# Order shared with Projection.project in native/aggregation.zig.
-_BASIS = ((0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2))
-
-
-def _multiply(left, right):
-    result = [0] * len(_BASIS)
-    for (i, j), a in zip(_BASIS, left):
-        if not a:
-            continue
-        for (k, l), b in zip(_BASIS, right):
-            if not b:
-                continue
-            if i + j + k + l > 2:
-                return None
-            result[_BASIS.index((i + k, j + l))] += a * b
-    return tuple(result)
-
-
-def _quadratic(instructions, inner_name):
-    """Evaluate a bounded bytecode expression over Z[v,q], keeping its witness."""
-    if not 1 <= len(instructions) <= 24:
-        return None
-    stack = []
-    for ins in instructions:
-        if ins.opname in ("LOAD_FAST", "LOAD_DEREF"):
-            # The final whole-region comparison verifies every variable slot.
-            if ins.argval == inner_name:
-                value, text = (0, 1, 0, 0, 0, 0), "v"
-            else:
-                value, text = (0, 0, 1, 0, 0, 0), "q"
-        elif ins.opname == "LOAD_CONST" and type(ins.argval) is int:
-            value, text = (ins.argval, 0, 0, 0, 0, 0), str(ins.argval)
-        elif ins.opname == "UNARY_NEGATIVE" and stack:
-            poly, operand = stack.pop()
-            value, text = tuple(-x for x in poly), f"(-{operand})"
-        elif ins.opname == "BINARY_OP" and len(stack) >= 2:
-            right, y = stack.pop()
-            left, x = stack.pop()
-            op = ins.argrepr
-            if op == "+":
-                value = tuple(a + b for a, b in zip(left, right))
-            elif op == "-":
-                value = tuple(a - b for a, b in zip(left, right))
-            elif op == "*" or (op == "**" and y == "2"):
-                value = _multiply(left, left if op == "**" else right)
-            else:
-                return None
-            text = f"({x} {op} {y})"
-        else:
-            return None
-        if value is None or any(c < -(1 << 63) or c >= 1 << 63 for c in value):
-            return None
-        stack.append((value, text))
-    return stack[0] if len(stack) == 1 else None
 
 
 def match_aggregate(code, args, namespace, builtin_namespace):
     if (not hasattr(core, "_aggregate_region") or not hasattr(hook, "_aggregate_provider")
             or len(args) != 2 or code.co_argcount != 2
             or any(type(arg) is not list and type(arg) is not tuple for arg in args)
-            or code.co_names not in ((), ("sum",), ("append",), ("append", "sum"))):
+            or any(name not in ("sum", "append", "abs", "min", "max") for name in code.co_names)):
         return None
     parts = reduction(code, namespace, builtin_namespace)
     if parts is None:
@@ -113,7 +60,16 @@ def match_aggregate(code, args, namespace, builtin_namespace):
             return None
         update = "total += " if body[-2].argrepr == "+=" else "total = total + "
         body = body[:-2]
-    if compares:
+    if (compares and not pair and len(compares) == 1 and child
+            and compares[0][1] in _OPERATIONS[1:5]
+            and (body[-1].opname not in ("LOAD_CONST", "LOAD_FAST") or
+                 any(i.opname == "JUMP_FORWARD" for i in body))):
+        result = polynomial(body[1:], body[0].argval)
+        if not result:
+            return None
+        coefficients, expr, predicate = result
+        op = 9 if len(coefficients) == 20 else 8
+    elif compares:
         expr = "v"
         if body[-1].opname == "LOAD_CONST":
             flags |= _COUNT
@@ -139,20 +95,20 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         if pair or body[0].opname != "STORE_FAST":
             return None
         term = body[2 if update else 1:]
-        result = _quadratic(term, body[0].argval)
+        result = polynomial(term, body[0].argval)
         if result is None:
             return None
-        coefficients, expr = result
+        coefficients, expr, predicate = result
         # Keep the cheaper SIMD-only plans even after algebraic cancellation.
         if coefficients == (0, 0, 0, 0, 1, 0):
             op, coefficients = _OPERATIONS.index("*"), ()
         elif coefficients == (0, 1, 1, 0, 0, 0):
             op, coefficients = _OPERATIONS.index("+"), ()
         else:
-            op = _OPERATIONS.index("quadratic")
+            op = 9 if len(coefficients) == 20 else 8
         predicate = ""
     domain = f"{row} in rows"
-    if not code.co_names:
+    if "sum" not in code.co_names and "append" not in code.co_names:
         if predicate:
             return None
         flags |= _SCALAR

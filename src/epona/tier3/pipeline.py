@@ -605,10 +605,12 @@ class Tier3Pipeline:
         plan = match_aggregate(code, args, namespace, builtin_namespace)
         if plan is None:
             return False
-        watches_sum = "sum" in code.co_names
+        from epona.tier3.reductions import dependencies
+
+        watched = dependencies(code)
         hook.attach_callable(code, aggregate_runner(plan), namespace, builtin_namespace,
                              batch_guard=1 + 2 * plan.op + plan.inner,
-                             watched_global_keys=("sum",) if watches_sum else (), watch_builtins=watches_sum)
+                             watched_global_keys=watched, watch_builtins=bool(watched))
         self._specialized_codes[id(code)] = code
         elapsed = (time.perf_counter() - started) * 1000
         self.telemetry.tier3_total_compile_ms += elapsed

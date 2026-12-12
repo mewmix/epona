@@ -534,7 +534,7 @@ def test_quadratic_rejections_and_bridge():
         return [sum(x // y for x in xs) for y in ys]
 
     def callback(xs, ys):
-        return [sum(abs(x-y) for x in xs) for y in ys]
+        return [sum(round(x-y) for x in xs) for y in ys]
 
     def coefficient_overflow(xs, ys):
         return [sum((x * (1 << 62)) * 4 + y for x in xs) for y in ys]
@@ -584,3 +584,41 @@ def test_randomized_quadratic_identities(isolated_gc):
             gc.collect()
             assert fn(values, queries) == expected, term
             assert hits(fn) == 1, term
+
+
+def check_batch(fn, args):
+    expected = fn(*args)
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False):
+        gc.collect()
+        actual = fn(*args)
+        assert type(actual) is type(expected) and actual == expected
+        assert hits(fn) == 1
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+@pytest.mark.parametrize("term", [
+    "abs(v-q)", "abs(2*q-2*v+3)", "max(v-q, 0)**2", "min(v,q)",
+    "min(max(v-q,-3), 7)", "v*v if v <= q else q", "q if q > v else v*q",
+    "v**2 for v in rows if v < q", "max(q-v,0)+max(v-q,0)",
+])
+def test_partition(term, isolated_gc):
+    ns = {}
+    gen = term if " for " in term else term + " for v in rows"
+    exec(f"def case(rows, queries): return [sum({gen}) for q in queries]", ns)
+    rows = [-(1 << 63), (1 << 63)-1, -5, -1, 0, 0, 1, 7, 8] * 16
+    check_batch(ns["case"], (rows, tuple(reversed(rows))))
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_nested_builtin_invalidation(isolated_gc):
+    ns = {}
+    exec("def case(xs, ys): return [sum(abs(x-y) for x in xs) for y in ys]", ns)
+    fn = ns["case"]
+    xs = [3] * 100
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert fn(xs, xs) == [0] * 100
+        assert hits(fn) == 1
+        ns["abs"] = lambda x: 17
+        assert fn(xs, xs) == [1700] * 100
+        assert hits(fn) <= 1

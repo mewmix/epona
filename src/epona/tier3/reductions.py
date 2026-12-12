@@ -24,7 +24,7 @@ def _safe_constants(code, allow_child):
                 or not value.co_flags & 0x20 or not _safe_constants(value, False)):
             return False
         allow_child = False  # Exactly one generator, with or without a leading None.
-    return all(type(name) is str for name in code.co_names) and len(code.co_names) <= 2
+    return all(type(name) is str for name in code.co_names) and len(code.co_names) <= 4
 
 
 def _signature(code):
@@ -60,20 +60,26 @@ def reduction(code, namespace, builtins):
     return outer, inner[:stop], child
 
 
+def dependencies(code):
+    names = code.co_names + tuple(name for c in code.co_consts if type(c) is types.CodeType
+                                  for name in c.co_names)
+    return tuple(dict.fromkeys(name for name in names if name != "append"))
+
+
 def bindings_valid(code, namespace, builtins):
-    if "sum" in code.co_names or "range" in code.co_names:
+    names = dependencies(code)
+    if names:
         # A dictionary lookup can run a foreign key's equality method.
         # Bound the proof even in modules with huge generated namespaces.
         if (len(namespace) + len(builtins) > 8192
                 or any(type(key) is not str for d in (namespace, builtins) for key in d)):
             return False
-        for name in code.co_names:
-            if name in ("sum", "range"):
-                value = namespace.get(name, builtins.get(name))
-                if name == "range" and value is not BUILTIN_RANGE:
-                    return False
-                if name == "sum" and not _original_builtin(name, value):
-                    return False
+        for name in names:
+            value = namespace.get(name, builtins.get(name))
+            if name == "range" and value is not BUILTIN_RANGE:
+                return False
+            if name != "range" and not _original_builtin(name, value):
+                return False
     return True
 
 

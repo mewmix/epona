@@ -16,7 +16,7 @@ const Batch = extern struct {
     queries: [*]const i64,
     upper: [*]const i64,
 };
-const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic };
+const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic, piece };
 const scalar = 4;
 
 const Row = struct {
@@ -28,7 +28,7 @@ const Row = struct {
     }
 };
 
-fn prefix(rows: []const Row, key: i64, inclusive: bool) i128 {
+fn boundary(rows: []const Row, key: i128, inclusive: bool) usize {
     var lo: usize = 0;
     var hi = rows.len;
     while (lo < hi) {
@@ -38,6 +38,11 @@ fn prefix(rows: []const Row, key: i64, inclusive: bool) i128 {
         else
             hi = mid;
     }
+    return lo;
+}
+
+fn prefix(rows: []const Row, key: i64, inclusive: bool) i128 {
+    const lo = boundary(rows, key, inclusive);
     return if (lo == 0) 0 else rows[lo - 1].sum;
 }
 
@@ -56,6 +61,10 @@ const Projection = struct {
         if (c[3] != 0) {
             for (values) |v| squares += @as(i128, v) * v;
         }
+        return from(n, sum, squares, c);
+    }
+
+    fn from(n: i256, sum: i256, squares: i256, c: *const [6]i64) Projection {
         // Basis: 1, v, q, v*v, v*q, q*q.
         return .{
             .constant = c[0] * n + c[1] * sum + c[3] * squares,
@@ -69,19 +78,47 @@ const Projection = struct {
     }
 };
 
-export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flags: c_int, coeffs: *const [6]i64) k.Object {
+const Moments = struct {
+    mass: i256 = 0,
+    first: i256 = 0,
+    second: i256 = 0,
+
+    fn add(self: *Moments, v: i64, weight: i64, squares: bool) void {
+        const term = @as(i128, v) * weight;
+        self.mass += weight;
+        self.first += term;
+        if (squares) self.second += @as(i256, term) * v;
+    }
+
+    fn between(self: Moments, start: Moments, c: *const [6]i64) Projection {
+        return Projection.from(self.mass - start.mass, self.first - start.first, self.second - start.second, c);
+    }
+};
+
+// Inclusive integer cuts in v-q. A repeated cut represents an empty piece.
+fn partition(rows: []const Row, stats: []const Moments, c: [*]const i64, q: i64) i256 {
+    const a = boundary(rows, @as(i128, q) + c[0], true);
+    const b = if (c[0] == c[1]) a else boundary(rows, @as(i128, q) + c[1], true);
+    return stats[a].between(stats[0], c[2..8]).at(q) +
+        stats[b].between(stats[a], c[8..14]).at(q) +
+        stats[rows.len].between(stats[b], c[14..20]).at(q);
+}
+
+export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flags: c_int, coeffs: [*]const i64) k.Object {
     const op: Op = @enumFromInt(operation);
     const values = a.values[0..a.n];
     const queries = a.queries[0..a.m];
     var groups: []i128 = &.{};
     var rows: []Row = &.{};
+    var stats: []Moments = &.{};
+    defer alloc.free(stats);
     defer alloc.free(groups);
     defer alloc.free(rows);
     var total: i128 = 0;
     var projection: Projection = undefined;
     switch (op) {
         .quadratic => {
-            projection = Projection.project(values, coeffs);
+            projection = Projection.project(values, coeffs[0..6]);
             if (flags & scalar != 0) {
                 var result: i256 = 0;
                 for (queries) |q| result += projection.at(q);
@@ -104,7 +141,20 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
             rows = alloc.alloc(Row, a.n) catch return k.za_return_fallback(module);
             for (values, 0..) |v, i| rows[i] = .{ .key = a.keys[i], .sum = v };
             std.mem.sortUnstable(Row, rows, {}, Row.less);
-            for (rows) |*row| {
+            if (op == .piece) {
+                stats = alloc.alloc(Moments, rows.len + 1) catch return k.za_return_fallback(module);
+                stats[0] = .{};
+                const squares = coeffs[5] != 0 or coeffs[11] != 0 or coeffs[17] != 0;
+                for (rows, 0..) |row, i| {
+                    stats[i + 1] = stats[i];
+                    stats[i + 1].add(row.key, 1, squares);
+                }
+                if (flags & scalar != 0) {
+                    var result: i256 = 0;
+                    for (queries) |q| result += partition(rows, stats, coeffs, q);
+                    return k.boxRangeSum(result);
+                }
+            } else for (rows) |*row| {
                 total += row.sum;
                 row.sum = total;
             }
@@ -116,6 +166,7 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
     for (queries, 0..) |q, i| {
         const value: i256 = switch (op) {
             .quadratic => projection.at(q),
+            .piece => partition(rows, stats, coeffs, q),
             .eq => groups[@intCast(q)],
             .lt, .le => prefix(rows, q, op == .le),
             .gt, .ge => total - prefix(rows, q, op == .gt),

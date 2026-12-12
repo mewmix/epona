@@ -11,14 +11,15 @@ extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int, cons
 
 static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
     PyObject *capsule, *rows, *queries, *coeffs = NULL;
-    int64_t coefficients[6];
+    int64_t coefficients[20];
     int op, flags;
     if (!PyArg_ParseTuple(args, "OOOii|O:_aggregate_region", &capsule, &rows, &queries,
                           &op, &flags, &coeffs)) return NULL;
-    if (op == AG_QUADRATIC) {
-        if (!coeffs || !PyTuple_CheckExact(coeffs) || PyTuple_Size(coeffs) != 6 ||
+    if (op == AG_QUADRATIC || op == AG_PIECE) {
+        int count = op == AG_PIECE ? 20 : 6;
+        if (!coeffs || !PyTuple_CheckExact(coeffs) || PyTuple_Size(coeffs) != count ||
             (flags & ~AG_SCALAR)) return za_return_fallback(module);
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < count; i++) {
             PyObject *c = PyTuple_GetItem(coeffs, i);
             if (!PyLong_CheckExact(c)) return za_return_fallback(module);
             int overflow;

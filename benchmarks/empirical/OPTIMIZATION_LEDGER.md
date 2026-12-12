@@ -653,3 +653,7 @@ digests agreed. Local 3.12 suite passed 227 with one optional eth_utils
 skip, then all five Ethereum tests passed in the locked Ape environment.
 The focused 3.14 suite passed 80 tests. Both include the 64 generated
 polynomial differentials. No extrapolation to application portfolios.
+
+### Algebraic frontier 4 — Partition quadratic moments at integer crossings
+
+Test whether three inclusive pieces can share one sorted prefix table. On 3.12.14 the five focused suites passed 90 tests including nine partition forms, i64 endpoints and child builtin invalidation. Differential failures exposed a reversed minimum selection, fixed before committing. Only affine differences in v-q can split a piece. Single-sided filtered squares exercise range restriction. Independent two-bound windows still use the existing sums and counts. Speed and exposure gates remain open.
