@@ -1,0 +1,80 @@
+....................FFF.ssssssssssssssssssss                             [100%]
+=================================== FAILURES ===================================
+___________________ test_generator_equivalents_on_first_call ___________________
+
+isolated_gc = None
+
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="generator region requires vectorcall")
+    def test_generator_equivalents_on_first_call(isolated_gc):
+        rng = random.Random(87)
+        keys = [rng.randint(-10, 10) for _ in range(183)]
+        values = [rng.choice([-(1 << 63), (1 << 63) - 1, 4, -3]) for _ in keys]
+        rows = list(zip(keys, values))
+        queries = [rng.randint(-12, 12) for _ in range(129)]
+        cases = [(generated_totals, (rows, queries)), (assigned_totals, (rows, queries)),
+                 (generated_windows, (rows, list(zip(queries, queries[::-1])))),
+                 (reversed_counts, (queries, keys)), (appended_projection, (values, queries))]
+        expected = [fn(*args) for fn, args in cases]
+        with epona.install(enable_zig_jit=False, loop_threshold=20) as runtime:
+            for (fn, args), reference in zip(cases, expected):
+                gc.collect()
+                assert fn(*args) == reference
+>               assert hits(fn) == 1
+E               assert 0 == 1
+E                +  where 0 = hits(<function generated_totals at 0x7fc56d2d26c0>)
+
+tests/test_aggregation.py:302: AssertionError
+___________________ test_generator_monitoring_and_shadowing ____________________
+
+isolated_gc = None
+
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="requires sys.monitoring")
+    def test_generator_monitoring_and_shadowing(isolated_gc):
+        import types
+
+        monitoring = sys.monitoring
+        child = next(c for c in generated_totals.__code__.co_consts if type(c) is types.CodeType)
+        tool = next(i for i in range(6) if monitoring.get_tool(i) is None)
+        events = []
+        args = ([(1, 1)] * 100, [1] * 100)
+        with epona.install(enable_zig_jit=False):
+            gc.collect()
+            assert generated_totals(*args) == [100] * 100
+>           assert hits(generated_totals) == 1
+E           assert 0 == 1
+E            +  where 0 = hits(generated_totals)
+
+tests/test_aggregation.py:321: AssertionError
+________________ test_first_call_closed_forms_and_differential _________________
+
+isolated_gc = None
+
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="generator region requires vectorcall")
+    def test_first_call_closed_forms_and_differential(isolated_gc):
+        def constant():
+            return sum(i**2 for i in range(20000))
+
+        cases = [(polynomial, (10000,)), (generator_poly, (20000, -2, -3, 7)),
+                 (list_affine, (0, 20000, 2, -3)), (generator_floor, (12000, 5, 11)),
+                 (generator_affine, (150000, -150000, -3, 7, -19)),
+                 (bare_range, (20000,)), (constant, ())]
+        expected = [fn(*args) for fn, args in cases]
+        rng = random.Random(35)
+        inputs = [(rng.randint(-30, 30), rng.randint(-30, 30), rng.choice([-5, -1, 1, 3]),
+                   rng.choice([-(1 << 63), -1, 2, (1 << 63) - 1, 1 << 100])) for _ in range(100)]
+        refs = [(generator_poly(*args), list_affine(*args)) for args in inputs]
+        with epona.install(enable_zig_jit=False, enable_scalar_evolution=True, loop_threshold=50) as runtime:
+            for (fn, args), reference in zip(cases, expected):
+                gc.collect()
+                assert fn(*args) == reference
+>               assert hits(fn) == 1, fn
+E               AssertionError: <function generator_poly at 0x7fc56d2d2c40>
+E               assert 0 == 1
+E                +  where 0 = hits(<function generator_poly at 0x7fc56d2d2c40>)
+
+tests/test_aggregation.py:384: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_aggregation.py::test_generator_equivalents_on_first_call - ...
+FAILED tests/test_aggregation.py::test_generator_monitoring_and_shadowing - a...
+FAILED tests/test_aggregation.py::test_first_call_closed_forms_and_differential
+3 failed, 21 passed, 20 skipped in 0.34s

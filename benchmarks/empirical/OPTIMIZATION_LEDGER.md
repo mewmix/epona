@@ -650,3 +650,7 @@ Seven interleaved blocks per engine, 2,352 official workers and 280 longer warmu
 ### 2026-12-12 — Test three reversible post-profile hypotheses in isolated workers
 
 63 fresh processes. Native schema success screening plus residual regex measured 3.164x vs stock. Materialized integer key intersections measured 1.172x. Reject regex rule grouping at 0.953x process. All first and final digests agree. Added malformed record and lexer differential checks. An initial Schema probe needed its bound try_check method. No changes to upstream or Epona sources.
+
+### 2026-12-12 — Publish the workload frontier, engineering priorities and reproducibility audit
+
+Separate Ape script tier controls added 56 processes with matching state. Tier 1 alone reached 1.043x [1.028,1.107]. Reused Zig cache reduced median compilation to 6.98 ms but did not establish a process improvement. Regenerated tables and checked archived results and links. Targeted tests passed 44 on 3.12. On 3.14, 21 passed, 20 skipped and three generator native-hit assertions failed after matching values. Kept the runtime unchanged. See docs/research/WORKLOAD_FRONTIER.md for limits, raw data and commands.

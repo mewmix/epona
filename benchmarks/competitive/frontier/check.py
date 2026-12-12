@@ -53,3 +53,8 @@ def verify_ape(rows):
     for panel in ("ape-test","ape-foundry","ape-script"):
         for key in ("trace","gas","signed_bytes"):
             assert len({r["state"][key] for r in scenarios if r["panel"]==panel})==1
+
+
+def combined_tests():
+    # The two Ape runs use independently randomized blocks, so assign distinct indices.
+    return load("ape")+[dict(r,block=r["block"]+7) for r in load("ape-repeat")]

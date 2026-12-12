@@ -1,6 +1,6 @@
 """Independent sanity checks for archived samples and scoped counterfactuals."""
 import json
-from check import B, load, verify_ape
+from check import B, load, verify_ape, combined_tests
 from compare import by
 import inspect
 
@@ -28,7 +28,15 @@ def fixtures():
 
 
 def archive():
-    verify_ape(load("ape")+load("ape-repeat"))
+    ape = combined_tests()+load("ape-tiers")
+    assert len(ape)==234
+    verify_ape(ape)
+    spectral = [json.loads(line) for line in (B/"spectral.jsonl").read_text().splitlines()]
+    assert len(spectral)==8 and len({r["sha256"] for r in spectral})==1
+    boundaries = json.loads((B/"boundaries.json").read_text())
+    assert boundaries[0]["state"]==next(r["state"]["canonical"] for r in ape if "state" in r)
+    crypto = load("crypto-checked")[0]["cases"]
+    assert all(r["digest"]==crypto[r["case"]]["warm"]["digest"] for r in boundaries[1:])
     for label in ("controls","libraries","crypto-checked"):
         rows = load(label)
         hashes = {}
@@ -42,11 +50,17 @@ def archive():
                 expected = hashes.setdefault(key,case["first"]["digest"])
                 assert expected==case["first"]["digest"]==case["warm"]["digest"]
         assert all(len(g)==7 for g in by(rows,"panel","mode","cohort").values())
-    for label in ("official","extended","additional","steady"):
-        for _,group in by(load(label),"cohort","panel","mode").items():
+    for label,count in (("official",5),("extended",26),("additional",11),("steady",5)):
+        samples = load(label)
+        assert len(samples)==count*56
+        for _,group in by(samples,"cohort","panel","mode").items():
             assert len(group)==7
             for r in group:
-                assert "error" in r or (r["pid"] and r["warm"]>0 and r["exit"]==0)
+                assert "error" not in r and r["pid"] and r["warm"]>0 and r["exit"]==0
+                if r["mode"]=="cinder":
+                    assert r["stats"]["enabled"]
+                if r["mode"] in ("pre","jit"):
+                    assert r["stats"]["tier3"]["eval_calls"]>0
     for _,group in by(load("experiments"),"panel").items():
         assert len(group)==21 and len({r["warm"]["digest"] for r in group})==1
     assert len(load("allocations"))==len(load("census"))==54

@@ -47,3 +47,20 @@ The pinned Ethereum dependency builds stopped on coincurve under 3.14 and safe-p
 ### Provider diagnostics
 
 The additional stock cProfile runs charge exclusive frames to mutually exclusive buckets. On the standalone script, Python code outside import, provider and EVM buckets accounted for 53.1% of profiled CPU, other built-ins 26.5%, EVM and trie modules 9.4%, import machinery 8.8%, file descriptor operations 1.6% and provider modules 0.5%. File descriptor calls reached 7.6% in the wall profile. On the Anvil command, socket and select accounted for 4.3% of profiled wall versus 0.1% of CPU. Child EVM work is outside the parent CPU profile. These buckets use module names and built-in labels. They miss native work inside other calls and cannot resolve exact filesystem or provider latency. Profiling substantially stretches execution. Use raw launcher samples for latency.
+
+### Isolated tiers and retained cache
+
+A separate 56-process follow-up ran the same standalone eth-tester scenario on CPU 0. All states matched the main campaign. Do not combine these medians with the earlier script blocks.
+
+| Mode | Median seconds | Paired stock/mode and 95% interval |
+|---|---:|---|
+| Stock | 2.379 | 1 |
+| Epona import only | 2.382 | 1.020 [0.979,1.061] |
+| Tier 1 only | 2.265 | 1.043 [1.028,1.107] |
+| Tier 2 only | 2.362 | 1.034 [0.959,1.071] |
+| Tier 3 only, precompiled | 2.376 | 1.020 [0.990,1.054] |
+| All precompiled | 2.416 | 1.023 [0.975,1.046] |
+| All with Zig, empty Epona cache | 2.734 | 0.900 [0.841,0.924] |
+| All with Zig, persistent cache | 2.503 | 0.971 [0.951,1.011] |
+
+The retained cache recorded zero hits in block one and two hits in each subsequent block. The median compilation counter fell from 219.68 to 6.98 ms. Only the Tier 1 ablation showed a consistent gain here. These intervals are exploratory, with no correction for multiple comparisons. A dedicated codec-heavy process is a more credible target than accelerating the entire development CLI.

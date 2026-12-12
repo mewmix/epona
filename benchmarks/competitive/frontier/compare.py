@@ -3,7 +3,7 @@ from collections import defaultdict
 import math
 from statistics import median
 import sys
-from check import load
+from check import load,combined_tests
 
 
 def paired(group, mode, metric):
@@ -44,10 +44,14 @@ def official(rows):
 
 
 if __name__=="__main__":
-    rows = load(sys.argv[1])
+    rows = combined_tests() if sys.argv[1]=="ape-all" else load(sys.argv[1])
     if sys.argv[1] in ("official","steady"):
         official(rows)
     else:
         for key,items in sorted(by(rows,"cohort","panel").items()):
+            if sys.argv[1]=="ape-tiers":
+                for mode in sorted({r["mode"] for r in items}):
+                    print(mode,interval(paired(items,mode,lambda r:r["process"])))
+                continue
             print(*key, *[tuple(round(x,3) for x in interval(paired(items,m,lambda r:r["process"])))
                           for m in ("pre","jit")])
