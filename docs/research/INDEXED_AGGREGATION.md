@@ -30,13 +30,13 @@ Filtered reductions add an integer value or literal one. A scalar row is its own
 
 ## Admission and safety
 
-The matcher builds bounded templates on the running interpreter and verifies the entire bytecode, exception table, names, constants, local count and stack size. It accepts no closures, generator expressions, additional calls or observable writes. The two-iterator forms cannot match the complete mathematical range or recurrence kernels. The normal Tier 3 hook guards tracing and monitors, and watches the original `sum` binding for comprehensions. A collection callback or a near generation-zero threshold declines native execution.
+The [immediate specialization follow-up](IMMEDIATE_MATH.md) normalizes equivalent reductions before verifying the entire bytecode, exception table, names, constants, local count and stack size. On CPython 3.12+ builtin `sum` may immediately consume a verified generator instead of an inlined list. External closure values, arbitrary calls and observable writes remain unsupported. The two-iterator forms cannot match the complete mathematical range or recurrence kernels. The normal Tier 3 hook guards tracing and monitors, and watches the original `sum` binding for comprehensions. A collection callback or a near generation-zero threshold declines native execution.
 
 The plan records the inner argument, predicate or separable operator, pair projection, count versus value and scalar versus ordered output. The cost model in `native/aggregate_snapshot.h` compares conversion, strategy work, dispatch and boxing with a repeated scan. Preparation must cost less than 65% of estimated stock time. This is a heuristic. The analysis report predicts the strategy by shape and size. Every call still checks actual rows and queries under the GIL. Empty domains, more than 262,144 combined entries, allocation failure and unsupported shapes decline indexing. A late miss discards private storage and executes the original Python frame. No index or borrowed key survives a call.
 
 A prefix or group has magnitude at most 2^81. Even summing every signed 64-bit product across the two domains gives magnitude at most 2^162. Zig uses signed 128-bit prefixes and sums, 256-bit factored products and the existing wide Python integer boxer. There is no floating-point reassociation. Peak auxiliary space is O(n + m).
 
-## Local qualification
+## Original qualification before first-call admission
 
 Measured on Linux x86-64, AMD EPYC 9V74, CPU 0, GIL-enabled CPython 3.12.14, Zig 0.14.1 ReleaseFast baseline and GCC 14.2. Both builds used the same compiler settings. Five randomized blocks ran stock CPython, main `595ff96` and candidate `8c67c15` in fresh workers with identical JSON inputs. Both Epona modes disabled Zig JIT and disk caching. Each function ran unchanged in all three modes. The runner checked identical result digests, first and last outputs, per-code hits and the candidate's compilation records.
 

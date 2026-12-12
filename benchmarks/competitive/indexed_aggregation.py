@@ -103,6 +103,8 @@ def worker(mode):
             start = perf_counter_ns()
             first = fn(a, b)
             middle = perf_counter_ns()
+            first_hits = stats().get("hits", 0) if divisor == 1 else None
+            second_start = perf_counter_ns()
             second = fn(a, b)
             end = perf_counter_ns()
             before = stats()
@@ -114,9 +116,12 @@ def worker(mode):
             assert first == second == result
             counters = {k: after.get(k, 0) - before.get(k, 0) for k in ("hits", "guard_fails")}
             if mode == "candidate":
+                if divisor == 1:
+                    assert first_hits == 1, (fn, first_hits)
                 assert counters["hits"] == (calls if divisor else 0), (fn, divisor, counters)
             samples.append(dict(case=fn.__name__, n=n, m=m, calls=calls, first_ns=middle-start,
-                                second_ns=end-middle, warm_ns=elapsed/calls, sha256=digest(result), **counters))
+                                first_hits=first_hits, second_ns=end-second_start, warm_ns=elapsed/calls,
+                                sha256=digest(result), **counters))
     decisions = []
     if runtime:
         names = {fn.__name__ for fn in WORKLOADS}
@@ -134,6 +139,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker")
     parser.add_argument("--baseline-src", type=Path)
+    parser.add_argument("--previous-src", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--blocks", type=int, default=5)
     args = parser.parse_args()
@@ -147,7 +153,10 @@ def main():
         cpu = min(os.sched_getaffinity(0))
         os.sched_setaffinity(0, {cpu})
     inputs = json.dumps(fixtures()).encode()
-    sources = {"stock": None, "main": args.baseline_src.resolve(), "candidate": ROOT / "src"}
+    sources = {"stock": None, "main": args.baseline_src.resolve()}
+    if args.previous_src:
+        sources["previous"] = args.previous_src.resolve()
+    sources["candidate"] = ROOT / "src"
     runs = []
     rng = random.Random(14053)
     for block in range(args.blocks):
@@ -158,12 +167,14 @@ def main():
             start = perf_counter_ns()
             raw = subprocess.check_output([sys.executable, __file__, "--worker", mode], input=inputs, env=env)
             runs.append(dict(block=block, mode=mode, process_ns=perf_counter_ns()-start, **json.loads(raw)))
+    for mode in sources:
+        print(mode, "process ms", statistics.median(r["process_ns"] for r in runs if r["mode"] == mode) / 1e6)
     for i, sample in enumerate(runs[0]["samples"]):
         assert len({r["samples"][i]["sha256"] for r in runs}) == 1
         medians = [statistics.median(r["samples"][i]["warm_ns"] for r in runs if r["mode"] == mode)
                    for mode in sources]
         print(sample["case"], sample["n"], sample["m"], *map(round, medians),
-              *(round(t / medians[-1], 2) for t in medians[:2]))
+              *(round(t / medians[-1], 2) for t in medians[:-1]))
     revisions = {mode: subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
                  for mode, path in sources.items() if path}
     versions = {pkg: metadata.version(pkg) for pkg in ("matplotlib", "numpy", "packaging")}

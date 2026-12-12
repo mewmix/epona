@@ -542,3 +542,9 @@ The normalized bytecode frontend now locates the inner reduction and projects a 
 ### Captured coefficient order
 
 The supplemental first-hit check initially rejected the affine generator with parameters `scale, bias`. CPython orders free variables lexically, so the verifier needed to preserve the original name ranks while retaining the positional native operands. The corrected generator and an added regression test passed alongside the aggregation and arithmetic suites (44 tests). All seven supplemental workloads subsequently recorded first-call hits in five fresh candidate workers. The change is confined to range recognition and leaves the indexed measurements at `a44b054` applicable to that path.
+
+### Paired immediate qualification
+
+The unchanged indexed panel retained the prior input digest, three sizes, 20 eligible calls per size and 4 × 3 declines. Median complete process across five shuffled blocks was 2,427.57 ms stock, 1,863.08 ms main (`595ff96`), 181.73 ms previous (`72b885d`) and 85.60 ms immediate (`a44b054`). First hits rose from 0/20 to 20/20, warm hits stayed at 1,080/1,080 and all 20,000 tiny calls declined native execution. Small-control median overhead was 11–60 ns above stock. The two smaller warm projection cases slowed by 10–14% against previous. All four full-size warm medians improved. Unsupported formatting and dictionary lookups recorded zero hits and medians of 123.74 and 71.81 ns. The separate existing JIT control measured 144.24 ms cold, 110.59 ms with a warm toolchain and 0.856 ms cached attachment.
+
+The supplemental panel including the lexical capture fix (`6be0967`) recorded first hits on 35/35 calls versus 5/35 at `72b885d`. The final local suite passed 197 tests with three optional skips. No hosted campaign was launched. [Methods, per-workload results, limitations and raw samples](../../docs/research/IMMEDIATE_MATH.md).
