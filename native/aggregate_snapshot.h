@@ -1,0 +1,104 @@
+/* Included after set_snapshot.h in the version-specific hook. */
+#include "aggregate.h"
+
+static int aggregate_cost(PyObject *rows, PyObject *queries, int op,
+                          double *prepare, double *stock) {
+    Py_ssize_t n = exact_sequence_size(rows), m = exact_sequence_size(queries);
+    if (op < AG_EQ || op > AG_ADD || n <= 0 || m <= 0 ||
+        n > 262144 || m > 262144 - n) return 0;
+    /* Nanosecond estimates include dispatch, conversion and boxing. */
+    *prepare = 4000.0 + 14.0 * n + 32.0 * m;
+    if (op == AG_EQ) *prepare += 55.0 * (n + m);
+    else if (op <= AG_WINDOW) {
+        int levels = 0;
+        for (Py_ssize_t size = n; size; size >>= 1) levels++;
+        *prepare += 6.0 * levels * (n + (op == AG_WINDOW ? 2 : 1) * m);
+    }
+    *stock = 12.0 * n * m;
+    return 1;
+}
+
+static PyObject *py_aggregate_cost(PyObject *self, PyObject *args) {
+    (void)self;
+    PyObject *rows, *queries;
+    double prepare, stock;
+    int op;
+    if (!PyArg_ParseTuple(args, "OOi", &rows, &queries, &op)) return NULL;
+    if (!aggregate_cost(rows, queries, op, &prepare, &stock)) Py_RETURN_NONE;
+    return Py_BuildValue("(dd)", prepare, stock);
+}
+
+static int aggregate_integer(PyObject *value, int64_t *out) {
+    if (!PyLong_CheckExact(value)) return 0;
+    int overflow;
+    *out = PyLong_AsLongLongAndOverflow(value, &overflow);
+    return !overflow && !PyErr_Occurred();
+}
+
+static int prepare_aggregate(PyObject *rows, PyObject *queries, int op, int flags,
+                             EponaAggregate *a) {
+    double prepare, stock;
+    if (!aggregate_cost(rows, queries, op, &prepare, &stock) || prepare >= 0.65 * stock)
+        return 0;
+    size_t n = a->n = (size_t)exact_sequence_size(rows);
+    size_t m = a->m = (size_t)exact_sequence_size(queries);
+    /* The caller owns the single allocation even on a late guard miss. */
+    a->keys = PyMem_Malloc((2*n + 2*m) * sizeof(int64_t));
+    if (!a->keys) return 0;
+    a->values = a->keys + n;
+    a->queries = a->values + n;
+    a->upper = a->queries + m;
+    SetKey *table = NULL;
+    size_t capacity = 1;
+    PyTypeObject *family = NULL;
+    if (op == AG_EQ) {
+        while (capacity < 2 * (n + m)) capacity *= 2;
+        table = PyMem_Calloc(capacity, sizeof(*table));
+        if (!table) return 0;
+    }
+    int ok = 0;
+    for (int outer = 0; outer <= 1; outer++) {
+        PyObject *domain = outer ? queries : rows;
+        int list = PyList_CheckExact(domain);
+        int pair = outer ? op == AG_WINDOW : flags & AG_PAIRS;
+        int64_t *keys = outer ? a->queries : a->keys;
+        for (size_t i = 0; i < (outer ? m : n); i++) {
+            PyObject *item = set_row_at(domain, list, (Py_ssize_t)i);
+            PyObject *key = item, *value = item;
+            if (pair) {
+                if (exact_sequence_size(item) != 2) goto done;
+                key = set_row_at(item, PyList_CheckExact(item), 0);
+                value = set_row_at(item, PyList_CheckExact(item), 1);
+            }
+            if (table) {
+                if (!family) family = Py_TYPE(key);
+                if (Py_TYPE(key) != family) goto done;
+                if (PyLong_CheckExact(key)) {
+                    int64_t ignored;
+                    if (!aggregate_integer(key, &ignored)) goto done;
+                } else if (!PyUnicode_CheckExact(key) && !PyBytes_CheckExact(key)) goto done;
+                Py_hash_t hash = PyObject_Hash(key);
+                uint32_t id;
+                if (hash == -1 || set_key_id(table, capacity - 1, key, hash,
+                                             &a->groups, &id) <= 0) goto done;
+                keys[i] = id;
+            } else if (!aggregate_integer(key, &keys[i])) goto done;
+            if (!outer) {
+                if (flags & AG_COUNT) a->values[i] = 1;
+                else if (!pair && !table) a->values[i] = keys[i];
+                else if (!aggregate_integer(value, &a->values[i])) goto done;
+            } else if (pair && !aggregate_integer(value, &a->upper[i])) goto done;
+        }
+    }
+    ok = 1;
+done:
+    PyMem_Free(table);
+    return ok;
+}
+
+static PyObject *py_aggregate_provider(PyObject *self, PyObject *ignored) {
+    (void)self;
+    (void)ignored;
+    static EponaAggregateProvider provider = {prepare_aggregate};
+    return PyCapsule_New(&provider, EPONA_AGGREGATE_PROVIDER, NULL);
+}

@@ -512,3 +512,9 @@ Hosted run `48723344908` passed the full correctness and empirical regression jo
 ## Guarded object lookup from `94026c7`
 
 The supplied independent corpus is now checked in with original SHA-256s and historical version metadata. An opt-in CPython 3.12 path uses typed lookup regions, exact class and binding guards, and the existing native-capsule dispatcher. With the same pinned Babel 2.19 workload, it recorded 4,504 native lookups per call and median paired gains of 1.058× warm and 1.019× process against the previous branch tip. The cache-hit-only pilot slowed the workload. Packaging, NetworkX Jaccard and Pygments still record zero native hits. [Qualification and decisions](../../docs/research/GUARDED_OBJECT_LOOKUP.md) · [Original corpus](../independent/README.md)
+
+## Automatic indexed aggregation from `595ff96`
+
+### Numeric snapshot and execution
+
+Hypothesis — repeated equality, interval and separable integer sums can amortize one validated snapshot per call. The hook reuses the bounded set key table for equality. The core consumes numeric arrays and uses Zig grouped sums, sorted prefixes or wide SIMD-backed reductions. On Linux x86-64 CPython 3.12.14, Zig 0.14.1 and GCC, the private bridge passed eight seeded differential cases (15 comparisons each), callback and lifetime checks and the existing prepared-set controls (37 passed, one optional NetworkX skip). No automatic dispatch or performance credit at this checkpoint.

@@ -1,6 +1,7 @@
 #define EPONA_DEFINE_OPCODE_TABLES
 #include "py_frame_adapter.h"
 #include "set_snapshot.h"
+#include "aggregate_snapshot.h"
 
 /* =========================================================================
  * Native compiled function ABI (shared with Zig Tier 3 codegen)
@@ -3331,6 +3332,8 @@ static PyMethodDef hook_methods[] = {
     {"_guarded_lookup_kernel", py_guarded_lookup_kernel, METH_VARARGS, NULL},
 #endif
     {"_prepare_set_rows", py_prepare_set_rows, METH_VARARGS, NULL},
+    {"_aggregate_cost", py_aggregate_cost, METH_VARARGS, NULL},
+    {"_aggregate_provider", py_aggregate_provider, METH_NOARGS, NULL},
     {"_set_admission", py_set_admission, METH_VARARGS, NULL},
     {"_set_provider", py_set_provider, METH_NOARGS, NULL},
     {"install", (PyCFunction)py_install, METH_VARARGS | METH_KEYWORDS, "Install PEP 523 eval-frame hook."},
