@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import CodeType
+
 from epona.native_loader import GUARD_FALLBACK, core, hook
 from epona.tier3.ir import MomentIR
 from epona.tier3.moments import polynomial
@@ -12,20 +14,27 @@ from epona.tier3.reductions import bindings_valid, pending, reduction, sum_expre
 _OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadratic", "partition", "vector",
                "pair distance", "inversions", "closed overlap", "grouped quadratic", "semi", "anti")
 _PAIRS, _COUNT, _SCALAR, _ZIP = 1, 2, 4, 8
+_SINGLE, _DELTA, _FIELD = 16, 32, 64
 
 
 class Plan:
-    __slots__ = ("inner", "op", "flags", "child", "moments")
+    __slots__ = ("inner", "op", "flags", "child", "moments", "field", "finish", "equal")
 
-    def __init__(self, inner: int, op: int, flags: int, child=None, moments: MomentIR | None = None):
+    def __init__(self, inner: int, op: int, flags: int, child=None, moments: MomentIR | None = None,
+                 field=(), finish=None, equal=False):
         self.inner = inner
         self.op = op
         self.flags = flags
         self.child = child
         self.moments = moments
+        self.field = field
+        self.finish = finish
+        self.equal = equal
 
     @property
     def batch_guard(self):
+        if self.flags & _SINGLE:
+            return -5 if self.flags & (_ZIP | _DELTA) else -4 if self.inner else -3
         if self.op in (11, 12):
             return -2
         return 64 + self.op if self.flags & _ZIP else 1 + 2 * self.op + self.inner
@@ -77,8 +86,17 @@ def _select_projection(moments):
 def match_aggregate(code, args, namespace, builtin_namespace):
     if (not hasattr(core, "_aggregate_region") or not hasattr(hook, "_aggregate_provider")
             or len(args) not in (1, 2, 3) or code.co_argcount != len(args)
-            or any(type(arg) is not list and type(arg) is not tuple for arg in args)
-            or any(name not in ("sum", "append", "abs", "min", "max", "zip", "len", "range") for name in code.co_names)):
+            or any(name not in ("sum", "append", "abs", "min", "max", "zip", "len", "range", "ValueError") for name in code.co_names)):
+        return None
+    if ("sum" in code.co_names and len(args) <= 2 and
+            (len(args) == 1 or "zip" in code.co_names or type(args[0]) is type or
+             any(type(c) is str or type(c) is CodeType and
+                 any(type(k) is str for k in c.co_consts) for c in code.co_consts))):
+        from epona.tier3.lifting import lift_sum
+        lifted = lift_sum(code, args, namespace, builtin_namespace)
+        if lifted is not None:
+            return lifted
+    if any(type(arg) is not list and type(arg) is not tuple for arg in args):
         return None
     if len(args) == 1 and code.co_names[:2] != ("range", "len"):
         return None
@@ -240,6 +258,25 @@ def aggregate_runner(plan):
     child, moments = plan.child, plan.moments
     coefficients = moments.lower() if moments else ()
 
+    if flags & _SINGLE:
+        def single(*args):
+            if pending(child):
+                return GUARD_FALLBACK
+            if flags & (_ZIP | _DELTA):
+                if plan.equal and len(args[0]) != len(args[1]):
+                    return GUARD_FALLBACK
+                value = core._aggregate_region(provider, args[0], (), op, flags, coefficients, args[1])
+            else:
+                value = core._aggregate_region(provider, args[inner], plan.field, op, flags, coefficients)
+            if value is GUARD_FALLBACK:
+                return value
+            if plan.finish == "tuple":
+                return (value,)
+            if plan.finish == "sqrt":
+                return value ** 0.5
+            return value
+        return single
+
     if plan.batch_guard == -2:
         def triangular(rows):
             if pending(child):
@@ -259,6 +296,8 @@ def aggregate_runner(plan):
             return GUARD_FALLBACK
         if inner:
             a, b = b, a
+        if flags & _FIELD:
+            a = (a, plan.field)
         if coefficients:
             return core._aggregate_region(provider, a, b, op, flags, coefficients)
         return core._aggregate_region(provider, a, b, op, flags)
@@ -271,6 +310,13 @@ def describe_aggregate(plan, args):
     child, moments = plan.child, plan.moments
     coefficients = moments.lower() if moments else ()
     rows, queries = args[inner], args[0 if len(args) == 1 else 1 - inner]
+    if flags & _SINGLE:
+        size = len(rows)
+        if flags & (_ZIP | _DELTA):
+            size = min(size, len(args[1]))
+        return dict(dispatch_mode="precompiled:indexed-aggregation" if 512 <= size <= 262144 else "python",
+                    representation=plan.strategy, expression="single projection", field=plan.field,
+                    moment_orders=moments.required_orders, inner_argument=inner, operation="sum")
     if flags & _ZIP:
         rows, queries = min(args[:2], key=len), args[2]
     cost = hook._aggregate_cost(rows, queries, op)

@@ -116,7 +116,8 @@ class Tier3Pipeline:
             return
 
         if (len(sample_args) in (1, 2, 3) and len(code.co_code) <= 512
-                and all(type(a) is list or type(a) is tuple for a in sample_args)
+                and (all(type(a) is list or type(a) is tuple for a in sample_args)
+                     or ("sum" in code.co_names and (type(sample_args[-1]) is list or type(sample_args[-1]) is tuple)))
                 and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
             return
 

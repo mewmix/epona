@@ -1,7 +1,7 @@
 #define EPONA_DEFINE_OPCODE_TABLES
 #include "py_frame_adapter.h"
 #include "set_snapshot.h"
-#include "aggregate_snapshot.h"
+
 
 /* =========================================================================
  * Native compiled function ABI (shared with Zig Tier 3 codegen)
@@ -34,6 +34,7 @@ typedef struct {
 
 #include "guarded_lookup.h"
 #include "guarded_region.h"
+#include "aggregate_snapshot.h"
 
 #define MAX_PIC_ENTRIES 4
 #define MAX_CLOSURE_GUARDS 8
@@ -662,6 +663,8 @@ static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int n
     if (nargs == 3 && args[0] && args[1] && args[2] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
         exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) return 1;
+    if ((nargs == 1 || nargs == 2) && args[nargs-1] &&
+        exact_sequence_size(args[nargs-1]) >= 0 && epona_sum_generator(code)) return 1;
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
@@ -1007,6 +1010,15 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
         }
         return large ? MATH_NOW : MATH_NORMAL;
     }
+    if ((code->co_argcount == 1 || (code->co_argcount == 2 && args[1] &&
+         exact_sequence_size(args[0]) < 0)) && (meta->flags & META_FLAG_HAS_LOOP) &&
+         epona_sum_generator(code)) {
+        Py_ssize_t n = exact_sequence_size(args[code->co_argcount-1]);
+        if (n < 0) return MATH_NORMAL;
+        if (n >= 512 && n <= 262144) return MATH_NOW;
+        meta->flags |= META_FLAG_SMALL_BATCH;
+        return MATH_WAIT;
+    }
     if (code->co_argcount == 1 && (meta->flags & META_FLAG_HAS_LOOP) &&
         exact_sequence_size(args[0]) >= 128 && epona_two_iterators(code)) return MATH_NOW;
     if (code->co_argcount == 3 && args[1] && args[2] && epona_sum_generator(code)) {
@@ -1041,6 +1053,15 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
 }
 
 static int batch_profitable(int guard, PyObject *const *args) {
+    if (guard <= -3) {
+        int col = guard == -4;
+        Py_ssize_t n = args[col] ? exact_sequence_size(args[col]) : -1;
+        if (guard == -5) {
+            Py_ssize_t m = args[1] ? exact_sequence_size(args[1]) : -1;
+            if (m < n) n = m;
+        }
+        return n >= 512 && n <= 262144;
+    }
     if (guard == -2) {
         Py_ssize_t n = args[0] ? exact_sequence_size(args[0]) : -1;
         return n >= 128 && n <= 131072;
@@ -3078,8 +3099,8 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     }
 
     int zipped = batch_guard == 64 + AG_QUADRATIC || batch_guard == 64 + AG_PIECE;
-    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : batch_guard == -2 ? 1 : 2) ||
-                        batch_guard < -2 || (!zipped && batch_guard > 2 * (AG_ANTI + 1)))) {
+    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : (batch_guard == -2 || batch_guard == -3) ? 1 : 2) ||
+                        batch_guard < -5 || (!zipped && batch_guard > 2 * (AG_ANTI + 1)))) {
         PyErr_SetString(PyExc_ValueError, "invalid prepared batch guard");
         return NULL;
     }

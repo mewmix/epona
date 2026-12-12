@@ -14,14 +14,17 @@ def _instructions(code):
     return [i for i in normalize_bytecode(code) if i.opname != "NOP"]
 
 
-def _safe_constants(code, allow_child):
+def _safe_constants(code, allow_child, lifted=False):
     if len(code.co_consts) > 16 or len(code.co_code) > 512 or code.co_nlocals > 16:
         return False
     for i, value in enumerate(code.co_consts):
         if value is None or (type(value) is int and -(1 << 63) <= value < 1 << 63):
             continue
-        if (not allow_child or i > 1 or type(value) is not types.CodeType
-                or not value.co_flags & 0x20 or not _safe_constants(value, False)):
+        if lifted and ((type(value) is str and len(value) <= 4096) or
+                       (type(value) is float and value == 0.5)):
+            continue
+        if (not allow_child or i > (2 if lifted else 1) or type(value) is not types.CodeType
+                or not value.co_flags & 0x20 or not _safe_constants(value, False, lifted)):
             return False
         allow_child = False  # Exactly one generator, with or without a leading None.
     return all(type(name) is str for name in code.co_names) and len(code.co_names) <= 4
@@ -35,10 +38,10 @@ def _signature(code):
             code.co_kwonlyargcount, code.co_flags & 0x3af)
 
 
-def reduction(code, namespace, builtins):
+def reduction(code, namespace, builtins, *, lifted=False):
     if (code.co_freevars or code.co_kwonlyargcount or code.co_flags & 0x3ac
             or type(namespace) is not dict or type(builtins) is not dict
-            or not _safe_constants(code, sys.version_info >= (3, 12))):
+            or not _safe_constants(code, sys.version_info >= (3, 12), lifted)):
         return None
     child = next((c for c in code.co_consts if type(c) is types.CodeType), None)
     outer = _instructions(code)

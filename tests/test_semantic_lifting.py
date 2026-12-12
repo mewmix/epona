@@ -1,0 +1,125 @@
+import gc
+import sys
+
+import pytest
+import epona
+from epona.native_loader import hook
+
+pytestmark = pytest.mark.skipif(sys.version_info < (3, 12), reason="PEP 709 generator admission")
+
+
+@pytest.fixture(autouse=True)
+def isolated_gc():
+    callbacks = gc.callbacks[:]
+    gc.callbacks.clear()
+    try:
+        yield
+    finally:
+        gc.callbacks[:] = callbacks
+
+
+def hits(fn):
+    return (hook.code_stats(fn.__code__) or {}).get("hits", 0)
+
+
+def scalar(rows):
+    return sum(x*x for x in rows),
+
+
+def nested(rows):
+    return sum(r["outer"][1] for r in rows)
+
+
+def grouped(rows, probes):
+    return [sum((r["value"]-q)**2 for r in rows) for q in probes]
+
+
+def triples(rows):
+    return sum(k for _, _, k in rows)
+
+
+def distance(x,y):
+    """Terminal conversion stays in CPython."""
+    if len(x) != len(y):
+        raise ValueError("length mismatch")
+    return sum((a-b)**2 for a,b in zip(x,y))**0.5
+
+
+# Keep the upstream assertion bytecode intact under pytest rewriting.
+exec("""def dot(x,y):
+    'Inner product'
+    assert len(x) == len(y), "mismatch"
+    return sum(a*b for a,b in zip(x,y))
+""")
+
+
+def truncate(x,y):
+    return sum(a*b for a,b in zip(x,y))
+
+
+def test_single_and_record_projections():
+    values = [-(1 << 62), (1 << 62)-1, -1, 0, 1, 1]*110
+    records = [{"outer": (object(),x), "value": x} for x in values]
+    cases = [(scalar,(values,)), (nested,(records,)), (grouped,(records,values[:64])),
+             (triples,([(None, "tag", v) for v in values],)), (dot,(values,values)),
+             (distance,(values,values[::-1])), (truncate,(values+[None],values))]
+    answers = [fn(*args) for fn,args in cases]
+    with epona.install(enable_zig_jit=False):
+        for (fn,args),answer in zip(cases,answers):
+            gc.collect()
+            result = fn(*args)
+            assert type(result) is type(answer) and result == answer and hits(fn) == 1
+        records[-1]["outer"] = (False, 3)
+        assert nested(records) == answers[1]+2
+        del records[-1]["outer"]
+        with pytest.raises(KeyError, match="outer"):
+            nested(records)
+        with pytest.raises(AssertionError, match="mismatch"):
+            dot(values, values+[1])
+        with pytest.raises(ValueError, match="length mismatch"):
+            distance(values, values+[1])
+        assert scalar([]) == (0,)
+        assert distance([-(1<<63)]*640,[(1<<63)-1]*640) == (640*((1<<64)-1)**2)**0.5
+        assert hits(distance) == 1
+
+
+def test_late_miss_does_not_consume_or_compare():
+    effects = []
+
+    class Key(str):
+        def __eq__(self, other):
+            effects.append(other)
+            return str.__eq__(self, other)
+        __hash__ = str.__hash__
+
+    class Sub(list):
+        def __iter__(self):
+            effects.append("iterate")
+            return super().__iter__()
+
+    rows = [{"outer": ("x",2)}]*600
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert nested(rows) == 1200 and hits(nested) == 1
+        rows[-1] = {Key("outer"): ("x",5)}
+        assert nested(rows) == 1203 and effects == ["outer"]
+        assert hits(nested) == 1
+        assert scalar(Sub([1]*600)) == (600,)
+        assert effects[-1] == "iterate"
+        it = iter([3]*600)
+        assert scalar(it) == (5400,) and list(it) == []
+        assert scalar([1.5]*600) == (1350.,)
+        assert scalar([1<<100]*600) == (600*(1<<200),)
+
+
+def test_zip_shadow():
+    values = list(range(600))
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert truncate(values,values) == sum(i*i for i in values)
+        assert hits(truncate) == 1
+        globals()["zip"] = lambda a,b: [(2,3)]
+        try:
+            assert truncate(values,values) == 6
+        finally:
+            del globals()["zip"]

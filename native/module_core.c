@@ -15,13 +15,18 @@ static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
     int op, flags;
     if (!PyArg_ParseTuple(args, "OOOii|OO:_aggregate_region", &capsule, &rows, &queries,
                           &op, &flags, &coeffs, &weights)) return NULL;
-    if (!!weights != !!(flags & AG_ZIP) || (weights && (flags & AG_PAIRS)))
+    if ((flags & (AG_SINGLE | AG_DELTA | AG_FIELD)) &&
+        (op != AG_QUADRATIC || (flags & AG_PAIRS) ||
+         ((flags & AG_SINGLE) && !(flags & AG_SCALAR)) ||
+         ((flags & AG_DELTA) && (!(flags & AG_SINGLE) || (flags & AG_ZIP))) ||
+         ((flags & AG_FIELD) && weights))) return za_return_fallback(module);
+    if (!!weights != !!(flags & (AG_ZIP | AG_DELTA)) || (weights && (flags & AG_PAIRS)))
         return za_return_fallback(module);
     if (op == AG_QUADRATIC || op == AG_PIECE || op == AG_VECTOR || op == AG_GROUP) {
         int count = op == AG_PIECE ? 20 : op == AG_VECTOR ? 12 : 6;
         if ((op == AG_VECTOR || op == AG_GROUP) && flags != AG_PAIRS) return za_return_fallback(module);
         if (!coeffs || !PyTuple_CheckExact(coeffs) || PyTuple_Size(coeffs) != count ||
-            (flags & ~(AG_SCALAR | AG_PAIRS | AG_ZIP))) return za_return_fallback(module);
+            (flags & ~(AG_SCALAR | AG_PAIRS | AG_ZIP | AG_SINGLE | AG_DELTA | AG_FIELD))) return za_return_fallback(module);
         for (int i = 0; i < count; i++) {
             PyObject *c = PyTuple_GetItem(coeffs, i);
             if (!PyLong_CheckExact(c)) return za_return_fallback(module);

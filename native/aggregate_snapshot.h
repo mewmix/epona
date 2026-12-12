@@ -44,8 +44,87 @@ static int aggregate_integer(PyObject *value, int64_t *out) {
     return !overflow && !PyErr_Occurred();
 }
 
+/* A field is an optional unpack arity followed by at most two constant
+ * selectors. Read only exact storage. A failed proof replays Python. */
+static PyObject *aggregate_field(PyObject *item, PyObject *field) {
+    for (Py_ssize_t j = 0; j < PyTuple_GET_SIZE(field); j++) {
+        PyObject *key = PyTuple_GET_ITEM(field, j);
+        if (j == 0) {
+            int64_t width;
+            if (!aggregate_integer(key, &width) || (width && exact_sequence_size(item) != width))
+                return NULL;
+        } else if (PyLong_CheckExact(key)) {
+            int64_t i;
+            Py_ssize_t n = exact_sequence_size(item);
+            if (n < 0 || !aggregate_integer(key, &i) || i < -n || i >= n) return NULL;
+            item = set_row_at(item, PyList_CheckExact(item), (Py_ssize_t)(i < 0 ? n+i : i));
+        } else {
+            if (!PyUnicode_CheckExact(key) || !PyDict_CheckExact(item)) return NULL;
+#if EPONA_PY_312
+            PyObject *value;
+            if (!read_lookup_dict(item, key, &value)) return NULL;
+            item = value;
+#else
+            if (PyDict_GET_SIZE(item) > 16) return NULL;
+            Py_ssize_t pos = 0;
+            PyObject *k, *v;
+            while (PyDict_Next(item, &pos, &k, &v)) if (!PyUnicode_CheckExact(k)) return NULL;
+            item = PyDict_GetItemWithError(item, key);
+#endif
+            if (!item) return NULL;
+        }
+    }
+    return item;
+}
+
+static int single_snapshot(PyObject *rows, PyObject *field, PyObject *other,
+                           int flags, EponaAggregate *a) {
+    Py_ssize_t n = exact_sequence_size(rows);
+    if (other) {
+        Py_ssize_t m = exact_sequence_size(other);
+        if (m < n) n = m;
+    }
+    if (n < 512 || n > 262144 || !PyTuple_CheckExact(field) ||
+        PyTuple_GET_SIZE(field) > 3) return 0;
+    a->n = (size_t)n;
+    a->m = 1;
+    a->keys = PyMem_Malloc((n * (other ? 2 : 1) + 1) * sizeof(int64_t));
+    if (!a->keys) return 0;
+    a->values = a->keys + (other ? n : 0);
+    a->upper = a->queries = a->values + n;
+    a->queries[0] = 0; /* The original moment evaluated once at q=0. */
+    int list = PyList_CheckExact(rows), list2 = other && PyList_CheckExact(other);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = set_row_at(rows, list, i);
+        if (PyTuple_GET_SIZE(field)) item = aggregate_field(item, field);
+        int64_t x;
+        if (!item || !aggregate_integer(item, &x)) return 0;
+        if (other) {
+            int64_t y;
+            if (!aggregate_integer(set_row_at(other, list2, i), &y)) return 0;
+            if (flags & AG_DELTA) {
+                if ((y < 0 && x > INT64_MAX+y) || (y > 0 && x < INT64_MIN+y)) return 0;
+                x -= y;
+            } else {
+                a->keys[i] = x;
+                x = y;
+            }
+        }
+        a->values[i] = x;
+    }
+    return 1;
+}
+
 static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weights, int op, int flags,
                              EponaAggregate *a) {
+    if (flags & AG_SINGLE) return single_snapshot(rows, queries, weights, flags, a);
+    PyObject *field = NULL;
+    if (flags & AG_FIELD) {
+        if (!PyTuple_CheckExact(rows) || PyTuple_GET_SIZE(rows) != 2) return 0;
+        field = PyTuple_GET_ITEM(rows, 1);
+        if (!PyTuple_CheckExact(field) || PyTuple_GET_SIZE(field) > 3) return 0;
+        rows = PyTuple_GET_ITEM(rows, 0);
+    }
     double prepare, stock;
     if (!aggregate_cost(rows, queries, op, &prepare, &stock) || prepare >= 0.65 * stock)
         return 0;
@@ -71,8 +150,15 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
         a->queries = a->keys + n;
         a->upper = a->queries;
         int row_list = PyList_CheckExact(rows), query_list = PyList_CheckExact(queries);
-        for (size_t i = 0; i < n; i++)
-            if (!aggregate_integer(set_row_at(rows, row_list, (Py_ssize_t)i), &a->values[i])) return 0;
+        if (field) {
+            for (size_t i = 0; i < n; i++) {
+                PyObject *item = aggregate_field(set_row_at(rows, row_list, (Py_ssize_t)i), field);
+                if (!item || !aggregate_integer(item, &a->values[i])) return 0;
+            }
+        } else {
+            for (size_t i = 0; i < n; i++)
+                if (!aggregate_integer(set_row_at(rows, row_list, (Py_ssize_t)i), &a->values[i])) return 0;
+        }
         for (size_t i = 0; i < m; i++)
             if (!aggregate_integer(set_row_at(queries, query_list, (Py_ssize_t)i), &a->queries[i])) return 0;
         return 1;
