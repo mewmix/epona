@@ -1,0 +1,3 @@
+{"mode": "stock", "isolated": ["ValidationError", "InsufficientDataBytes", "DecodingError", "DecodingError"], "after_calldata": ["ValidationError", ["returned", [120]], "DecodingError", "DecodingError"]}
+{"mode": "pre", "isolated": ["ValidationError", "InsufficientDataBytes", "DecodingError", "DecodingError"], "after_calldata": ["ValidationError", ["returned", [120]], "DecodingError", "DecodingError"]}
+{"mode": "jit", "isolated": ["ValidationError", "InsufficientDataBytes", "DecodingError", "DecodingError"], "after_calldata": ["ValidationError", ["returned", [120]], "DecodingError", "DecodingError"]}

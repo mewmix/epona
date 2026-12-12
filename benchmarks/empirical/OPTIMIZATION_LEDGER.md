@@ -634,3 +634,7 @@ All 280 fresh workers returned activation sidecars and pyperf results. Seven int
 ### 2026-12-12 — Qualify genuine Ape CLI, compilation and local provider lifecycles
 
 154 fresh processes. All exits clean, help, compiled contract records and canonical scenarios agreed, including per-provider gas and trace checks. The first fixture used a balance getter shadowed by Ape and an invalid ape.plugins reference. Fixed only the new fixture and driver before timing. Median paired precompiled test ratio 1.008x [0.954, 1.036]. Anvil includes frame traversal unavailable in eth-tester. Additional test blocks scheduled due to uncertainty.
+
+### 2026-12-12 — Verify Ethereum backends, mocked RPC and differential library outcomes
+
+Record seven full library blocks, stock compatibility sweep of other pyperformance definitions and eight further Ape test blocks. Fifteen paired test blocks give 0.986x precompiled [0.938,1.036]. The initial crypto assertion incorrectly assumed malformed ABI always raises. Stock and both Epona modes return 120 after Ape calldata and raise in isolation. Kept failed raw run, repeated all seven blocks with actual outcomes. All 17 matched. Coincurve and pure-Python ECC vectors agree. The first key conversion probe needed to_bytes().
