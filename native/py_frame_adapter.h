@@ -812,6 +812,8 @@ static inline int epona_is_supported_attr_name(PyObject *name_obj) {
                    memcmp(s, "floor", 5) == 0 || memcmp(s, "hypot", 5) == 0;
         case 6:
             return memcmp(s, "append", 6) == 0 || memcmp(s, "insert", 6) == 0;
+        case 11:
+            return memcmp(s, "iter_unpack", 11) == 0;
         case 7:
             return memcmp(s, "radians", 7) == 0 || memcmp(s, "degrees", 7) == 0;
         default:

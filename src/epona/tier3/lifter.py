@@ -18,6 +18,7 @@ from __future__ import annotations
 import builtins
 import math
 import types
+from _struct import Struct
 
 from epona.native_loader import BUILTIN_RANGE
 from epona.tier3.bytecode_frontend import (
@@ -205,6 +206,30 @@ class _IterState(_Val):
         self.src2_ty = src2_ty
 
 
+class _RecordSource(_Val):
+    __slots__ = ("data",)
+
+    def __init__(self, data=None):
+        self.data = data
+
+
+_FIELD_WIDTH = {"b": 1, "B": 1, "h": 2, "H": 2, "i": 4, "I": 4, "f": 4, "d": 8}
+
+
+def _record_layout(code, cells):
+    """One exact immutable built-in receiver, no dynamic attribute protocol."""
+    records = [i for i, v in enumerate(cells.values()) if type(v) is Struct]
+    buffers = [i for i, v in enumerate(cells.values()) if type(v) is bytes]
+    if len(records) != 1 or len(buffers) > 1:
+        raise LiftError("need one fixed-width record layout")
+    record = cells[code.co_freevars[records[0]]]
+    fmt = record.format
+    if (not 2 <= len(fmt) <= 9 or fmt[0] not in "<>" or any(k not in _FIELD_WIDTH for k in fmt[1:])
+            or record.size != sum(_FIELD_WIDTH[k] for k in fmt[1:])):
+        raise LiftError("unsupported numeric field layout")
+    return Struct, fmt, records[0], buffers[0] if buffers else -1
+
+
 class _TupleVal(_Val):
     """An immutable SSA snapshot, never a reference to a mutable local slot."""
     __slots__ = ("items", "kind", "keys")
@@ -231,25 +256,43 @@ def _product(value):
             and all(_scalar(item) for item in value.items))
 
 
-def _constant_index(block, index):
-    """Propagate singleton integer intervals through checked SSA arithmetic."""
-    if not _scalar(index) or index.ty != TypeKind.I64:
+def _integer_bounds(block, value):
+    """Bound a short SSA chain. Unknown slots or possible overflow lose precision."""
+    if not _scalar(value) or value.ty != TypeKind.I64:
         return None
     known = {}
-    for inst in block.insts:
+    for inst in block.insts[-128:]:
         if inst.op == "const_i64":
-            known[inst.dst] = inst.args[0]
+            known[inst.dst] = inst.args[0], inst.args[0]
+        elif inst.op == "record_field" and inst.ty == TypeKind.I64:
+            field = inst.attrs["format"]
+            limit = 1 << (8 * _FIELD_WIDTH[field])
+            known[inst.dst] = (0, limit - 1) if field.isupper() else (-limit // 2, limit // 2 - 1)
+        elif inst.op == "i64_bitand":
+            # Masking any signed integer with a nonnegative mask bounds the result.
+            for operand in inst.args:
+                interval = known.get(operand)
+                if interval and interval[0] >= 0:
+                    known[inst.dst] = 0, interval[1]
         elif inst.op in ("i64_add", "i64_sub", "i64_mul"):
             x, y = (known.get(r) for r in inst.args)
-            if x is not None and y is not None:
-                n = x + y if inst.op == "i64_add" else x - y if inst.op == "i64_sub" else x * y
-                if -(1 << 63) <= n < (1 << 63):
-                    known[inst.dst] = n
-    return known.get(index.reg)
+            if x is None or y is None:
+                continue
+            if inst.op == "i64_add":
+                lo, hi = x[0] + y[0], x[1] + y[1]
+            elif inst.op == "i64_sub":
+                lo, hi = x[0] - y[1], x[1] - y[0]
+            else:
+                products = [a * b for a in x for b in y]
+                lo, hi = min(products), max(products)
+            if -(1 << 63) <= lo <= hi < (1 << 63):
+                known[inst.dst] = lo, hi
+    return known.get(value.reg)
 
 
 _SUPPORTED_BUILTINS = {
     "range",
+    "bool",
     "list",
     "len",
     "abs",
@@ -447,26 +490,42 @@ def _verify_products(ir):
     Follow slot aliases backwards, including the zero-trip definitions. Only
     fresh arithmetic or a canonical small integer may cross this boundary.
     """
-    if (ir.is_recursive or not ir.has_loop or ir.return_tuple_types
-            or not ir.return_type.is_numeric or any(s.is_fresh_list for s in ir.slots.values())):
+    if (ir.is_recursive or not ir.has_loop or not (ir.return_type.is_numeric or ir.return_tuple_types)
+            or any(s.is_fresh_list for s in ir.slots.values())):
         raise LiftError("region requires a scalar computation without escaping containers")
     from epona.tier3.prepared import _original_builtin
 
     for kind, owner, name, value in ir.lift_assumptions:
         if kind == "dict_val" and type(value) is not types.FunctionType and not _original_builtin(name, value):
             raise LiftError("noncanonical global in product region")
+        if kind == "cell" and ir.record_layout and (type(value) is bytes or type(value) is Struct):
+            continue
         if kind == "cell" and type(value) is not types.FunctionType:
             raise LiftError("unverified captured value in product region")
     producers = {}
     writes = {}
     pending = []
+    overwritten = set()
+    entry = ir.blocks[ir.entry_block]
+    if ir.record_layout and entry.term.op == "jump" and any(i.op == "record_length" for i in entry.insts):
+        # record_length deopts on empty input, so this header must enter the
+        # body at least once. Dead initial accumulator identities cannot escape.
+        header = ir.blocks[entry.term.targets[0]]
+        if header.term.op == "branch" and any(i.op == "record_field" for i in header.insts):
+            body = ir.blocks[header.term.targets[0]]
+            overwritten = {i.args[0] for i in body.insts if i.op == "store_slot"}
+    returned = set()
     for block in ir.blocks.values():
         if block.term.op == "return":
-            pending.append(block.term.ret_reg)
+            outputs = block.term.ret_regs or (block.term.ret_reg,)
+            if not outputs or len(outputs) != (len(ir.return_tuple_types) or 1):
+                raise LiftError("inconsistent region result shape")
+            returned.update(outputs)
+            pending.extend(outputs)
         for inst in block.insts:
             if inst.dst is not None:
                 producers[inst.dst] = inst
-            if inst.op == "store_slot":
+            if inst.op == "store_slot" and not (block is entry and inst.args[0] in overwritten):
                 writes.setdefault(inst.args[0], []).append(inst.args[1])
             if inst.op not in {
                 "const_i64", "const_f64", "const_bool", "load_slot", "store_slot",
@@ -477,19 +536,19 @@ def _verify_products(ir):
                 "i64_lt", "i64_le", "i64_eq", "i64_ne", "i64_gt", "i64_ge",
                 "f64_lt", "f64_le", "f64_eq", "f64_ne", "f64_gt", "f64_ge",
                 "range_init", "range_has_next", "range_next", "seq_len", "seq_has_next",
-                "seq_next", "zip_next_0", "zip_next_1", "enum_next_cnt",
+                "seq_next", "zip_next_0", "zip_next_1", "enum_next_cnt", "record_length", "record_field",
             }:
                 raise LiftError("unsupported arithmetic in product region")
     seen = set()
     while pending:
         r = pending.pop()
         if r in seen:
-            continue
+            raise LiftError("shared result identity or cyclic alias")
         seen.add(r)
         inst = producers[r]
         if inst.op == "load_slot":
             sid = inst.args[0]
-            if ir.slots[sid].is_param or sid not in writes:
+            if r not in returned or ir.slots[sid].is_param or sid not in writes:
                 raise LiftError("result may preserve argument identity")
             pending.extend(writes[sid])
         elif inst.op == "const_i64" and -5 <= inst.args[0] <= 256:
@@ -677,6 +736,13 @@ def lift_code_to_ir(
         ir.slots[i] = slot
 
     next_synth_slot_base = max(code.co_nlocals, len(code.co_varnames)) + 1
+    if "iter_unpack" in code.co_names:
+        ir.record_layout = _record_layout(code, closure_values)
+        if ir.record_layout[3] >= 0:
+            data_slot = IRSlot(next_synth_slot_base, "_buffer", TypeKind.BYTES, is_param=True)
+            ir.params.append(data_slot)
+            ir.slots[next_synth_slot_base] = data_slot
+            next_synth_slot_base += 1
     inferred_return_type: TypeKind = TypeKind.UNKNOWN
     merge_slot_specs: dict[tuple[int, int], TypeKind] = {}
 
@@ -701,6 +767,8 @@ def lift_code_to_ir(
         ir.lift_assumptions.clear()
         ir.inlined_calls = 0
         ir.virtual_objects.clear()
+        if ir.record_layout:
+            ir.virtual_objects.add("binary_record")
         ir.uses_builtins = False
         ir.has_loop = False
         ir.is_recursive = False
@@ -794,6 +862,10 @@ def lift_code_to_ir(
                 blk.insts.append(IRInst("const_bool", dst=r, ty=TypeKind.BOOL, args=(True,)))
                 return r
             if val.ty == TypeKind.I64:
+                if ir.virtual_objects:
+                    bounds = _integer_bounds(blk, val)
+                    if bounds and 0 <= bounds[0] <= bounds[1] <= 1:
+                        return val.reg
                 r = ir.new_reg(TypeKind.BOOL)
                 blk.insts.append(IRInst("i64_to_bool", dst=r, ty=TypeKind.BOOL, args=(val.reg,)))
                 return r
@@ -806,6 +878,13 @@ def lift_code_to_ir(
         def push_edge(src_blk: IRBlock, tgt_bid: int, stack_state: list[Any]) -> None:
             nonlocal need_retry
             normalized = list(stack_state)
+            # A branch joining directly at bool(x and y) only needs the
+            # truth value, so the two incoming operand types need not match.
+            target = raw_blocks[tgt_bid][0]
+            if (target.opname == "CALL" and target.arg == 1 and len(normalized) >= 3
+                    and isinstance(normalized[-2], _BuiltinRef) and normalized[-2].name == "bool"
+                    and isinstance(normalized[-3], _Null)):
+                normalized[-1] = _Reg(emit_truthy(src_blk, normalized[-1]), TypeKind.BOOL)
             for si, item in enumerate(normalized):
                 key = (tgt_bid, si)
                 if key in merge_slot_ids:
@@ -887,7 +966,13 @@ def lift_code_to_ir(
                     cval = closure_values[cname]
                     cell_obj = funcobj.__closure__[code.co_freevars.index(cname)]
                     ir.lift_assumptions.append(("cell", cell_obj, None, cval))
-                    if cval is funcobj and type(cval) is types.FunctionType:
+                    if ir.record_layout and type(cval) is Struct:
+                        stack.append(_RecordSource())
+                    elif ir.record_layout and type(cval) is bytes:
+                        r = ir.new_reg(TypeKind.BYTES)
+                        blk.insts.append(IRInst("load_slot", dst=r, ty=TypeKind.BYTES, args=(data_slot.slot_id,)))
+                        stack.append(_Reg(r, TypeKind.BYTES))
+                    elif cval is funcobj and type(cval) is types.FunctionType:
                         stack.append(_SelfFnRef())
                     elif type(cval) is types.FunctionType:
                         ir.dependencies.append((cell_obj, None, cval))
@@ -1161,6 +1246,10 @@ def lift_code_to_ir(
                     push_self_or_null = ins.push_null
                     attr_name = str(ins.argval)
                     obj = stack.pop()
+                    if (isinstance(obj, _RecordSource) and obj.data is None and attr_name == "iter_unpack"
+                            and push_self_or_null and CALL_NULL_BEFORE_CALLABLE):
+                        stack.extend((_Null(), _BuiltinRef("iter_unpack")))
+                        continue
                     if isinstance(obj, _ModuleRef) and obj.mod is math and attr_name in _SUPPORTED_MATH_FUNCS:
                         current = getattr(math, attr_name, None)
                         if (type(current) is not types.BuiltinFunctionType
@@ -1313,6 +1402,11 @@ def lift_code_to_ir(
                     ir_op = _BINOP_MAP.get(op_sym)
                     if ir_op is None:
                         raise LiftError(f"unsupported binary op '{op_sym}'")
+                    if ir_op == "add" and lhs.ty == TypeKind.I64 and rhs.ty == TypeKind.BOOL:
+                        # Both VM representations use a u64 cell. A canonical
+                        # predicate has the proven integer interval [0, 1].
+                        ir.virtual_objects.add("predicate")
+                        rhs = _Reg(rhs.reg, TypeKind.I64)
                     if ir_op == "truediv":
                         if not (lhs.ty.is_numeric and rhs.ty.is_numeric):
                             raise LiftError("truediv requires numeric operands")
@@ -1478,9 +1572,11 @@ def lift_code_to_ir(
                                 raise LiftError("unknown record field")
                             index = seq_val.keys.index(key)
                         else:
-                            index = _constant_index(blk, idx_val)
-                            if index is None or not -len(seq_val.items) <= index < len(seq_val.items):
+                            bounds = _integer_bounds(blk, idx_val)
+                            if (bounds is None or bounds[0] != bounds[1]
+                                    or not -len(seq_val.items) <= bounds[0] < len(seq_val.items)):
                                 raise LiftError("index outside proven product range")
+                            index = bounds[0]
                         ir.virtual_objects.add(seq_val.kind)
                         stack.append(seq_val.items[index])
                         continue
@@ -1622,7 +1718,14 @@ def lift_code_to_ir(
 
                     if isinstance(callee, _BuiltinRef):
                         bname = callee.name
-                        if bname == "range":
+                        if bname == "iter_unpack" and nargs == 1:
+                            if not isinstance(call_args[0], _Reg) or call_args[0].ty != TypeKind.BYTES:
+                                raise LiftError("record source requires exact bytes")
+                            stack.append(_RecordSource(call_args[0]))
+                        elif bname == "bool" and nargs == 1:
+                            ir.virtual_objects.add("predicate")
+                            stack.append(_Reg(emit_truthy(blk, call_args[0]), TypeKind.BOOL))
+                        elif bname == "range":
                             if nargs == 1:
                                 stop = call_args[0]
                                 if not (isinstance(stop, _Reg) and stop.ty == TypeKind.I64):
@@ -1837,7 +1940,21 @@ def lift_code_to_ir(
                     iid = next_iter_id
                     next_iter_id += 1
                     ir.has_loop = True
-                    if isinstance(src, _RangeVal):
+                    if isinstance(src, _RecordSource) and src.data is not None:
+                        stride = sum(_FIELD_WIDTH[k] for k in ir.record_layout[1][1:])
+                        idx_s = alloc_slot(f"_offset_{iid}", TypeKind.I64)
+                        stop_s = alloc_slot(f"_limit_{iid}", TypeKind.I64)
+                        step_s = alloc_slot(f"_stride_{iid}", TypeKind.I64)
+                        start, stop, step = (ir.new_reg(TypeKind.I64) for _ in range(3))
+                        blk.insts.extend((
+                            IRInst("const_i64", dst=start, ty=TypeKind.I64, args=(0,)),
+                            IRInst("record_length", dst=stop, ty=TypeKind.I64, args=(src.data.reg,),
+                                   attrs={"stride": stride}),
+                            IRInst("const_i64", dst=step, ty=TypeKind.I64, args=(stride,)),
+                            IRInst("range_init", args=(idx_s, stop_s, step_s, start, stop, step)),
+                        ))
+                        stack.append(_IterState(iid, "records", idx_s, stop_s, step_s, src.data.reg, TypeKind.BYTES))
+                    elif isinstance(src, _RangeVal):
                         idx_s = alloc_slot(f"_r_idx_{iid}", TypeKind.I64)
                         stop_s = alloc_slot(f"_r_stop_{iid}", TypeKind.I64)
                         step_s = alloc_slot(f"_r_step_{iid}", TypeKind.I64)
@@ -1906,7 +2023,24 @@ def lift_code_to_ir(
                     body_bid = idx_to_bid[block_end_idx[bid] + 1]
 
                     cond_r = ir.new_reg(TypeKind.BOOL)
-                    if it.kind == "range":
+                    if it.kind == "records":
+                        blk.insts.append(IRInst("seq_has_next", dst=cond_r, ty=TypeKind.BOOL,
+                                                args=(it.idx_slot, it.stop_slot)))
+                        offset = ir.new_reg(TypeKind.I64)
+                        blk.insts.append(IRInst("range_next", dst=offset, ty=TypeKind.I64,
+                                                args=(it.idx_slot, it.step_slot)))
+                        fmt = ir.record_layout[1]
+                        items = []
+                        displacement = 0
+                        for field in fmt[1:]:
+                            ty = TypeKind.F64 if field in "fd" else TypeKind.I64
+                            r = ir.new_reg(ty)
+                            blk.insts.append(IRInst("record_field", dst=r, ty=ty, args=(it.src_reg, offset, cond_r),
+                                                    attrs={"offset": displacement, "format": field, "big": fmt[0] == ">"}))
+                            items.append(_Reg(r, ty))
+                            displacement += _FIELD_WIDTH[field]
+                        yielded = _TupleVal(tuple(items))
+                    elif it.kind == "range":
                         blk.insts.append(IRInst("range_has_next", dst=cond_r, ty=TypeKind.BOOL, args=(it.idx_slot, it.stop_slot, it.step_slot)))
                         val_r = ir.new_reg(TypeKind.I64)
                         blk.insts.append(IRInst("range_next", dst=val_r, ty=TypeKind.I64, args=(it.idx_slot, it.step_slot)))

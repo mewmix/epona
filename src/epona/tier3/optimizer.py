@@ -121,7 +121,7 @@ def dead_code_eliminate(ir: IRFunction) -> bool:
         "f64_lt", "f64_le", "f64_eq", "f64_ne", "f64_gt", "f64_ge",
         "i64_f64_lt", "i64_f64_le", "i64_f64_eq", "i64_f64_ne", "i64_f64_gt", "i64_f64_ge",
         "f64_i64_lt", "f64_i64_le", "f64_i64_eq", "f64_i64_ne", "f64_i64_gt", "f64_i64_ge",
-        "bool_eq", "bool_ne", "seq_len", "load_slot",
+        "bool_eq", "bool_ne", "seq_len", "load_slot", "record_field",
     }
     used_regs: set[int] = set()
     for blk in ir.blocks.values():
@@ -233,10 +233,32 @@ def simplify_empty_jumps(ir: IRFunction) -> bool:
     return changed
 
 
+def _drop_unused_fields(ir):
+    """Skip decoding fields assigned only to unread loop targets.
+
+    Record length is checked separately, so removing a field read cannot
+    suppress a short-buffer exception. Other producers may still deopt.
+    """
+    reads = set()
+    fields = set()
+    for block in ir.blocks.values():
+        for inst in block.insts:
+            if inst.op == "load_slot":
+                reads.add(inst.args[0])
+            elif inst.op == "record_field":
+                fields.add(inst.dst)
+    for block in ir.blocks.values():
+        block.insts = [i for i in block.insts if not (
+            i.op == "store_slot" and i.args[1] in fields and i.args[0] not in reads
+        )]
+
+
 def optimize_ir(ir: IRFunction) -> IRFunction:
     """Canonicalize IR before complete-kernel recognition or backend lowering."""
     fuse_list_sum_comprehensions(ir)
     constant_fold(ir)
+    if ir.record_layout:
+        _drop_unused_fields(ir)
     dead_code_eliminate(ir)
     simplify_empty_jumps(ir)
 

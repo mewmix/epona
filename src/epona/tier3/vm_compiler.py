@@ -114,6 +114,8 @@ OP_SEQ_NEXT = 71
 OP_SEQ_SUM_I64 = 72
 OP_SEQ_SUM_F64 = 73
 OP_ENUM_NEXT_CNT = 74
+OP_RECORD_LENGTH = 75
+OP_RECORD_FIELD = 76
 
 OP_FLIST_NEW = 80
 OP_FLIST_REPEAT = 81
@@ -350,7 +352,7 @@ _IMPLICIT_SLOT_READS = {
     "enum_next_cnt": (0,), "fresh_list_next": (0,),
 }
 
-_CONDITIONAL_RESULTS = {"seq_next", "zip_next_0", "zip_next_1", "enum_next_cnt", "fresh_list_next"}
+_CONDITIONAL_RESULTS = {"record_field", "seq_next", "zip_next_0", "zip_next_1", "enum_next_cnt", "fresh_list_next"}
 
 _FORWARDABLE_RESULTS = {
     *_UNOP_MAP, *_BINOP_MAP, *_MATH_UNARY, *_MATH_BINARY,
@@ -686,6 +688,12 @@ def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True, inspectio
                 emit(OP_SEQ_SUM_I64, d, rmap[int(a[0])])
             elif op == "seq_sum_f64":
                 emit(OP_SEQ_SUM_F64, d, rmap[int(a[0])])
+            elif op == "record_length":
+                emit(OP_RECORD_LENGTH, d, rmap[a[0]], 0, inst.attrs["stride"])
+            elif op == "record_field":
+                attr = inst.attrs
+                operand = rmap[a[2]] | (attr["offset"] << 8) | (ord(attr["format"]) << 16) | (attr["big"] << 24)
+                emit(OP_RECORD_FIELD, d, rmap[a[0]], rmap[a[1]], operand)
             elif op == "range_init":
                 idx_s, stop_s, step_s, st_r, sp_r, step_r = (int(x) for x in a)
                 imm = smap[stop_s] | (smap[step_s] << 8) | (rmap[step_r] << 16)

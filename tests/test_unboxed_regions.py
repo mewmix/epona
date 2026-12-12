@@ -165,3 +165,112 @@ def test_escape_mutation_and_identity_decline():
             assert mutate(x) is x
             assert project(x) is x
         assert not any(hits(fn) for fn in (escape, mutate, project))
+
+
+def make_reader(layout):
+    def read(data):
+        s = 0
+        t = 0.0
+        for a, b, c, d in layout.iter_unpack(data):
+            s += (a - b) * c
+            t += d
+        return s, t
+    return read
+
+
+def test_differential_record_layouts_and_reinitialization():
+    import struct
+
+    layout = struct.Struct("<bHif")
+    read = make_reader(layout)
+    rng = random.Random(57)
+    samples = [rng.randbytes(n * layout.size) for n in range(1, 48)]
+    expected = [read(b) for b in samples]
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for b, (s, t) in zip(samples, expected):
+            a, d = read(b)
+            assert a == s and type(a) is int
+            assert d.hex() == t.hex()
+        assert hits(read) > 35
+        assert read(b"") == (0, 0.0)
+        with pytest.raises(struct.error):
+            read(b"x")
+        layout.__init__(">BhId")
+        assert read(layout.pack(255, -4, 500, -3.5)) == (129500, -3.5)
+        assert read(layout.pack(1, 2, 3, 7.5)) == (-3, 7.5)
+
+
+def test_changed_buffer_and_shadowed_predicate():
+    import struct
+
+    layout = struct.Struct(">ih")
+    data = layout.pack(-33, 4) * 20
+
+    def read():
+        t = 0
+        for a, b in layout.iter_unpack(data):
+            t += bool(a & 2 and b > 1)
+        return t
+
+    calls = []
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(3):
+            assert read() == 20
+        assert hits(read)
+        data = layout.pack(2, -3) * 2
+        assert read() == 0
+        globals()["bool"] = lambda ok: calls.append(ok) or 7
+        try:
+            assert read() == 14
+            assert calls == [False, False]
+        finally:
+            del globals()["bool"]
+
+
+def test_stream_through_helpers_and_unsupported_sources():
+    import struct
+
+    layout = struct.Struct(">hh")
+
+    def reader(data):
+        result = 0
+        for row in layout.iter_unpack(data):
+            result += fields(row)["first"]
+        return result
+
+    data = layout.pack(-3, 4) * 7
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(3):
+            assert reader(data) == -84
+        assert hits(reader)
+        calls = []
+
+        class Custom:
+            def iter_unpack(self, data):
+                calls.append(data)
+                return [(5, 6)]
+
+        layout = Custom()
+        assert reader(data) == 30
+        assert calls == [data]
+
+
+def test_unrelated_record_widths_and_float_order():
+    import struct
+
+    layout = struct.Struct(">dhB")
+
+    def read(data):
+        total = 0.0
+        count = 0
+        for value, x, y in layout.iter_unpack(data):
+            total += value
+            count += x ^ y
+        return total, count
+
+    data = b"".join(layout.pack(value, -3, 255) for value in (1e30, 1.0, -1e30, -3.5))
+    expected = read(data)
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(4):
+            assert read(data) == expected
+        assert hits(read)

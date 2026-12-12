@@ -9,6 +9,10 @@ typedef struct {
     ZaCtxKernel vm;
     PyObject *capsule;
     PyObject *guards;
+    PyObject *layout;
+    PyTypeObject *record_type;
+    int record_cell;
+    int data_cell;
 } GuardedRegion;
 
 static PyObject *run_guarded_region(const void *context, PyObject *const *args,
@@ -26,6 +30,32 @@ static PyObject *run_guarded_region(const void *context, PyObject *const *args,
         if (!PyFunction_Check(fn) || PyFunction_GET_CODE(fn) != code ||
             epona_monitoring_active(ts, (PyCodeObject *)code)) goto miss;
     }
+    if (plan->layout) {
+        PyObject *owner = PyWeakref_GET_OBJECT(PyTuple_GET_ITEM(plan->guards, 0));
+        PyObject *cells = PyFunction_GET_CLOSURE(owner);
+        if (!cells || plan->record_cell >= PyTuple_GET_SIZE(cells)) goto miss;
+        PyObject *record = PyCell_GET(PyTuple_GET_ITEM(cells, plan->record_cell));
+        if (!record || Py_TYPE(record) != plan->record_type) goto miss;
+        /* The immutable built-in type has a C getset descriptor. Calling
+         * Struct.__init__ again can change the layout without rebinding. */
+        PyObject *format = PyObject_GetAttrString(record, "format");
+        int same = format && PyUnicode_CheckExact(format) &&
+                   PyUnicode_Compare(format, plan->layout) == 0;
+        Py_XDECREF(format);
+        if (!same) {
+            PyErr_Clear();
+            goto miss;
+        }
+        if (plan->data_cell >= 0) {
+            if (nargs < 0 || nargs >= 8 || plan->data_cell >= PyTuple_GET_SIZE(cells)) goto miss;
+            PyObject *data = PyCell_GET(PyTuple_GET_ITEM(cells, plan->data_cell));
+            if (!data || !PyBytes_CheckExact(data)) goto miss;
+            PyObject *inputs[8];
+            for (Py_ssize_t i = 0; i < nargs; ++i) inputs[i] = args[i];
+            inputs[nargs] = data;
+            return plan->vm.fn(plan->vm.ctx, inputs, nargs + 1, globals, guard_failed);
+        }
+    }
     return plan->vm.fn(plan->vm.ctx, args, nargs, globals, guard_failed);
 miss:
     *guard_failed = 1;
@@ -37,13 +67,21 @@ static void free_guarded_region(PyObject *capsule) {
     if (!plan) return;
     Py_DECREF(plan->capsule);
     Py_DECREF(plan->guards);
+    Py_XDECREF(plan->layout);
+    Py_XDECREF(plan->record_type);
     PyMem_Free(plan);
 }
 
 static PyObject *py_guarded_region_kernel(PyObject *self, PyObject *args) {
     (void)self;
     PyObject *vm, *guards;
-    if (!PyArg_ParseTuple(args, "OO!", &vm, &PyTuple_Type, &guards)) return NULL;
+    PyObject *layout = NULL;
+    PyTypeObject *record_type = NULL;
+    int record_cell = -1, data_cell = -1;
+    if (!PyArg_ParseTuple(args, "OO!|O!Uii", &vm, &PyTuple_Type, &guards,
+                          &PyType_Type, &record_type, &layout, &record_cell, &data_cell)) return NULL;
+    if (record_type && (!layout || !PyUnicode_CheckExact(layout) || record_cell < 0 ||
+                        !(record_type->tp_flags & Py_TPFLAGS_IMMUTABLETYPE))) Py_RETURN_NONE;
     ZaCtxKernel *kernel = PyCapsule_GetPointer(vm, "epona.ctx_native_fn");
     if (!kernel) return NULL;
     Py_ssize_t count = PyTuple_GET_SIZE(guards);
@@ -61,6 +99,10 @@ static PyObject *py_guarded_region_kernel(PyObject *self, PyObject *args) {
     }
     plan->capsule = Py_NewRef(vm);
     plan->guards = Py_NewRef(guards);
+    plan->layout = Py_XNewRef(layout);
+    plan->record_type = (PyTypeObject *)Py_XNewRef(record_type);
+    plan->record_cell = record_cell;
+    plan->data_cell = data_cell;
     return result;
 }
 #endif

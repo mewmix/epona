@@ -385,7 +385,7 @@ class Tier3Pipeline:
                         elif owner is not fg and type(owner) is not types.CellType:
                             hook.reject_signature(code, sample_args)
                             return
-                    vm_cap = hook._guarded_region_kernel(vm_cap, tuple(guards))
+                    vm_cap = hook._guarded_region_kernel(vm_cap, tuple(guards), *ir.record_layout)
                     if vm_cap is None or not assumptions_still_valid():
                         return
                     dependencies = ()

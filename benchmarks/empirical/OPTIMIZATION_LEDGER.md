@@ -575,3 +575,21 @@ escaping products, uncertain identity and callbacks stay in CPython.
 semantics guards, P0 safety and eval hook. Includes randomized input, local
 monitoring, unused division by zero, arbitrary precision, reference lifetimes
 and transitive helper replacement. Guarded regions currently require 3.12.
+
+### Virtual binary rows and guarded numeric regions
+
+Hypothesis — removing per-record Python tuple creation and unpacking can move
+the supplied packet application from zero coverage to one VM hit per call.
+[Methods, medians, raw samples and boundaries](../../docs/research/UNBOXED_REGIONS.md).
+Against 252afb2, seven-block paired medians were 4.56× warm and 1.28× process
+at 12 calls, 4.46× warm and 2.53× process at 250. Disabling the VM returned
+the sustained process median to 424.00 ms versus 167.89 ms enabled. All 250
+calls hit natively in every enabled worker. Second-call compilation cost
+2.56 ms in the sustained panel. The regex control declined throughout and
+lost 4% warm against 252afb2, while the sensor control retained all its hits
+with a 1.2% paired warm regression. Neither showed a meaningful process gain.
+An early lowering decoded every field and converted the same masked integer
+to bool twice. Dead-field removal and interval propagation eliminated both.
+Local CPython 3.12 suite passed 206 with three optional skips (Django,
+Jinja2/MarkupSafe, eth_utils). Cases include random buffers, reinitialization,
+late misses, big endian, IEEE order, changed builtins and transitive calls.

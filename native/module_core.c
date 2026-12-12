@@ -2029,6 +2029,14 @@ static const char *validate_vm_program(
                 if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nregs)
                     return "OP_ENUM_NEXT_CNT operand out of bounds";
                 break;
+            case 75: /* OP_RECORD_LENGTH */
+                if (ins.dst >= nregs || ins.a >= nregs || ins.imm <= 0 || ins.imm > 64)
+                    return "OP_RECORD_LENGTH operand out of bounds";
+                break;
+            case 76: /* OP_RECORD_FIELD */
+                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nregs || (ins.imm & 255) >= nregs)
+                    return "OP_RECORD_FIELD operand out of bounds";
+                break;
             case 80: /* OP_FLIST_NEW */
                 if (ins.dst >= nfresh)
                     return "OP_FLIST_NEW fresh id out of bounds";
