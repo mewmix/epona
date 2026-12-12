@@ -705,3 +705,7 @@ Reuse range substitution on exact range inputs, enumerated index weights, native
 ### Semantic lifting 5 — Bound wide transfer reductions and measure preparation
 
 Reconstructed square sums with existing Zig signed 64-bit moment and weighted bridges on signed base-2^62 columns. Python bigint parity on nine 1,024-row cases including ABI-decoded local transfer amounts, signed/unsigned 128 and 256, unsigned 512 and signed 769. The direct path hit only on the 60-bit amounts. The conservative signed bound for u256 totals is 523 bits. Python column preparation alone exceeded stock in every median, so defer wide input admission. No cryptographic change.
+
+### Semantic lifting 6 — Replay graph intersections and grouped bindings with admission diagnostics
+
+Reused pinned NetworkX graph and RDFLib SPARQL factories. Output parity, no aggregation or set plans. NetworkX executed 7,680 Set.__and__ calls over custom AtlasView keys, with structural rejection. RDFLib executed 1,600 Aggregator.update calls on unsupported bindings. Neither can be replaced by a prepared builtin set or direct field snapshot without losing mapping iteration, callbacks or observable group updates. Defer both. Profiling and admission ran separately.
