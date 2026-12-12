@@ -614,3 +614,13 @@ compile still left the process at 0.984×. The extended local suite passed
 Django and eth_utils. Coverage includes immediate math, indexed aggregation,
 record mutation, heterogeneous fields, identity, callback and exception
 order, and changes in selectivity after attachment.
+
+### Algebraic frontier — generator admission
+
+The previous workload census found three first-call native-hit failures on
+CPython 3.14.10. Its compiler can omit the leading None constant. Supporting
+the generator in either of the first two slots in both admission checks
+restored those hits. The existing test_aggregation and test_admission suites
+passed 24/24 on both 3.12.14 and 3.14.10, including monitoring, shadowing
+and differential controls. No performance claim from this admission check.
+See [research scope](../../docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md).

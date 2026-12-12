@@ -1006,8 +1006,11 @@ static inline int epona_sum_generator(PyCodeObject *code) {
         code->co_nfreevars || Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 2 ||
         code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE |
                           CO_VARARGS | CO_VARKEYWORDS) ||
-        PyTuple_GET_SIZE(code->co_consts) < 2 || PyTuple_GET_SIZE(code->co_consts) > 8) return 0;
-    PyObject *child = PyTuple_GET_ITEM(code->co_consts, 1);
+        PyTuple_GET_SIZE(code->co_consts) < 1 || PyTuple_GET_SIZE(code->co_consts) > 8) return 0;
+    /* 3.14 can omit the leading None from the constant pool. */
+    PyObject *child = PyTuple_GET_ITEM(code->co_consts, 0);
+    if (!PyCode_Check(child) && PyTuple_GET_SIZE(code->co_consts) > 1)
+        child = PyTuple_GET_ITEM(code->co_consts, 1);
     return PyCode_Check(child) && (((PyCodeObject *)child)->co_flags & CO_GENERATOR) &&
            Py_SIZE((PyCodeObject *)child) <= 128 && epona_code_has_sum_name(code);
 #else
