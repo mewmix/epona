@@ -626,3 +626,7 @@ Seven randomized blocks, 126 processes, five existing fixtures. All output diges
 ### 2026-12-12 — Exercise upstream web, data, tooling and loopback APIs in locked panels
 
 Pilot in 32 fresh interpreters. All available first and repeated results agreed. PyPy lacks orjson, LibYAML bindings, NumPy, pandas, Polars, SciPy and scikit-learn here. Record these as unavailable and avoid comparing unequal process panels. Full raw blocks follow. The sandbox denied local sockets, reran with loopback permission.
+
+### 2026-12-12 — Verify instrumented pyperformance workers and reproduce the independent panel
+
+All 280 fresh workers returned activation sidecars and pyperf results. Seven interleaved blocks for the five existing official definitions, one warmup then one value. Precompiled warm geometric means 1.081x on 3.12 and 1.106x on 3.14. This small panel is not the full suite. Compilation may still occur on the second invocation. Additional definition probes follow.
