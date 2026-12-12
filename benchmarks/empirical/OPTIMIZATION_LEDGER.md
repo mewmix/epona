@@ -638,3 +638,7 @@ All 280 fresh workers returned activation sidecars and pyperf results. Seven int
 ### 2026-12-12 — Verify Ethereum backends, mocked RPC and differential library outcomes
 
 Record seven full library blocks, stock compatibility sweep of other pyperformance definitions and eight further Ape test blocks. Fifteen paired test blocks give 0.986x precompiled [0.938,1.036]. The initial crypto assertion incorrectly assumed malformed ABI always raises. Stock and both Epona modes return 120 after Ape calldata and raise in isolation. Kept failed raw run, repeated all seven blocks with actual outcomes. All 17 matched. Coincurve and pure-Python ECC vectors agree. The first key conversion probe needed to_bytes().
+
+### 2026-12-12 — Join CPU profiles with admission decisions, allocation traces and native timing
+
+54 cases replayed with identical digests. Stock profiles and Memray captures are diagnostic. cProfile, tracing and monitoring stopped native hits on both Epona probes. Initial py-spy sandbox denial resolved using local process sampling permission, 542 samples and zero errors. Instrumented try_* boundaries sum to 0.11 percent of standalone Ape script wall in one diagnostic run. Counters include declined attempts, no all-tier coverage inference.
