@@ -118,6 +118,9 @@ class Tier3Pipeline:
                 and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
+        if (code.co_names == ("sum", "range") or (math_only and code.co_names == ("range",))):
+            if self._attach_range(code, sample_args, f_globals, f_builtins, full_name):
+                return
         if math_only:
             return
 
@@ -532,10 +535,36 @@ class Tier3Pipeline:
         decisions = saved[1] if saved is not None and saved[0]() is code else ()
         return report(hook.admission_status(code), decisions)
 
+    def _attach_range(self, code, args, namespace, builtin_namespace, full_name):
+        from epona.tier3.reductions import match_range, range_runner
+
+        started = time.perf_counter()
+        match = match_range(code, args, namespace, builtin_namespace)
+        if match is None:
+            return False
+        uses_sum = "sum" in code.co_names
+        runner = range_runner(match, uses_sum)
+        if runner is None:
+            return False
+        attach = hook.attach_callable if uses_sum else hook.attach_native_capsule
+        attach(code, runner, namespace, builtin_namespace, arg_types=(int,) * len(args),
+               watched_global_keys=code.co_names, watch_builtins=True)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_kernel_matches += 1
+        kernel = ("core." if uses_sum else "core.direct.") + match[0]
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=("i64",) * len(args), compile_ms=elapsed,
+            optimizations=(f"kernel:{kernel}",), reason=_kernel_reason(kernel),
+        ))
+        return True
+
     def _attach_aggregate(self, code, args, namespace, builtin_namespace, full_name):
         import dis
 
-        if code.co_code[::2].count(dis.opmap["FOR_ITER"]) != 2:
+        if "sum" not in code.co_names and code.co_code[::2].count(dis.opmap["FOR_ITER"]) != 2:
             return False
         from epona.tier3.aggregation import aggregate_runner, match_aggregate
 
@@ -543,7 +572,7 @@ class Tier3Pipeline:
         plan = match_aggregate(code, args, namespace, builtin_namespace)
         if plan is None:
             return False
-        watches_sum = code.co_names == ("sum",)
+        watches_sum = "sum" in code.co_names
         hook.attach_callable(code, aggregate_runner(plan), namespace, builtin_namespace,
                              batch_guard=1 + 2 * plan.op + plan.inner,
                              watched_global_keys=("sum",) if watches_sum else (), watch_builtins=watches_sum)
@@ -715,6 +744,13 @@ class Tier3Pipeline:
             plan = match_aggregate(code, sample_args, fn.__globals__, fn.__builtins__)
             if plan is not None:
                 return {"eligible": True, "qualname": code.co_qualname, **describe_aggregate(plan, sample_args)}
+        if type(fn) is types.FunctionType and code.co_names == ("sum", "range"):
+            from epona.tier3.reductions import match_range
+
+            match = match_range(code, sample_args, fn.__globals__, fn.__builtins__)
+            if match:
+                return {"eligible": True, "qualname": code.co_qualname,
+                        "dispatch_mode": f"precompiled:core.{match[0]}", "reason": _kernel_reason(match[0])}
         observed = tuple(observe_value_type(a) for a in sample_args)
         try:
             ir = lift_code_to_ir(

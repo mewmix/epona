@@ -648,6 +648,10 @@ static int screen_code(PyCodeObject *code, int *has_loop) {
         *has_loop = 0;
         return 1;
     }
+    if (g_math_callback && epona_sum_generator(code)) {
+        *has_loop = 1;
+        return 1;
+    }
     return epona_code_static_screen(code, g_supported_opcode, has_loop);
 }
 
@@ -655,7 +659,7 @@ static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int n
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
-        epona_two_iterators(code)) return 1;
+        (epona_two_iterators(code) || epona_sum_generator(code))) return 1;
     if (g_set_algebra && nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) > 0 && exact_sequence_size(args[1]) >= 16 &&
         PyAnySet_CheckExact(set_row_at(args[0], PyList_CheckExact(args[0]), 0))) return 1;
@@ -964,9 +968,36 @@ static EPONA_COLD void reject_sig_internal(CodeMeta *meta, PyObject *const *item
 typedef enum { MATH_NORMAL, MATH_WAIT, MATH_NOW } MathAdmission;
 
 static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject *const *args) {
-    if (!g_math_callback || !(meta->flags & META_FLAG_HAS_LOOP) || Py_SIZE(code) > 256 ||
-        code->co_argcount != 2 ||
-        !args[0] || !args[1]) return MATH_NORMAL;
+    if (!g_math_callback || Py_SIZE(code) > 256 ||
+        (code->co_argcount && !args[0])) return MATH_NORMAL;
+    if (!code->co_argcount || PyLong_CheckExact(args[0])) {
+        /* A size hint only. Exact range bounds are verified in the plan. */
+        Py_ssize_t names = PyTuple_GET_SIZE(code->co_names);
+        if (!names || names > 2 || Py_SIZE(code) > 128 ||
+            (names == 2 && !epona_code_has_sum_name(code)) ||
+            PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, names-1), "range"))
+            return MATH_NORMAL;
+        int large = 0;
+        for (int i = 0; i < code->co_argcount; i++) {
+            if (!args[i] || !PyLong_CheckExact(args[i])) return MATH_NORMAL;
+            int overflow;
+            long long v = PyLong_AsLongLongAndOverflow(args[i], &overflow);
+            if (overflow) return MATH_NORMAL;
+            if (v >= 8192 || v <= -8192) large = 1;
+        }
+        Py_ssize_t constants = PyTuple_GET_SIZE(code->co_consts);
+        if (constants > 16) return MATH_NORMAL;
+        for (Py_ssize_t i = 0; !large && i < constants; i++) {
+            PyObject *c = PyTuple_GET_ITEM(code->co_consts, i);
+            if (!PyLong_CheckExact(c)) continue;
+            int overflow;
+            long long v = PyLong_AsLongLongAndOverflow(c, &overflow);
+            if (!overflow && (v >= 8192 || v <= -8192)) large = 1;
+        }
+        return large ? MATH_NOW : MATH_NORMAL;
+    }
+    if (!(meta->flags & META_FLAG_HAS_LOOP) || code->co_argcount != 2 || !args[1])
+        return MATH_NORMAL;
     int waiting = meta->flags & META_FLAG_SMALL_BATCH;
     meta->flags &= ~META_FLAG_SMALL_BATCH;
     Py_ssize_t n = exact_sequence_size(args[0]), m = exact_sequence_size(args[1]);
@@ -975,7 +1006,7 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
         if (m >= 16 && m <= SET_MEMBER_LIMIT && n <= SET_MEMBER_LIMIT)
             return m >= 128 ? MATH_NOW : MATH_NORMAL;
     } else {
-        if (!waiting && !epona_two_iterators(code)) return MATH_NORMAL;
+        if (!waiting && !epona_two_iterators(code) && !epona_sum_generator(code)) return MATH_NORMAL;
         /* Even the cheapest factored plan must pay for input and output.
          * Try both domain orders before the complete matcher resolves them. */
         double cost, stock;

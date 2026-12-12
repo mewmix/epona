@@ -991,6 +991,25 @@ static inline int epona_code_has_sum_name(PyCodeObject *code) {
     }
     return 0;
 }
+
+/* Only the enclosing function is a candidate. Never hook generator frames.
+ * The complete matcher checks the child including its capture slots and
+ * exception cleanup before allowing any substitution. */
+static inline int epona_sum_generator(PyCodeObject *code) {
+#if EPONA_HAS_FUNC_WATCHERS
+    if (code->co_argcount > 8 || code->co_kwonlyargcount ||
+        code->co_nfreevars || Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 2 ||
+        code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE |
+                          CO_VARARGS | CO_VARKEYWORDS) ||
+        PyTuple_GET_SIZE(code->co_consts) < 2 || PyTuple_GET_SIZE(code->co_consts) > 8) return 0;
+    PyObject *child = PyTuple_GET_ITEM(code->co_consts, 1);
+    return PyCode_Check(child) && (((PyCodeObject *)child)->co_flags & CO_GENERATOR) &&
+           Py_SIZE((PyCodeObject *)child) <= 128 && epona_code_has_sum_name(code);
+#else
+    (void)code;
+    return 0;
+#endif
+}
 #endif /* EPONA_DEFINE_OPCODE_TABLES */
 
 #endif /* EPONA_PY_FRAME_ADAPTER_H */

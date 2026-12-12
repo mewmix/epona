@@ -216,16 +216,16 @@ def test_sum_shadowing_and_near_misses(isolated_gc):
 
 
 def test_first_expensive_call_and_pre_dispatch_size_guard(isolated_gc, monkeypatch):
-    import epona.tier3.aggregation as aggregation
+    import epona.tier3.reductions as reductions
 
     calls = []
-    original = aggregation.collection_pending
+    original = reductions.collection_pending
 
     def checked():
         calls.append(1)
         return original()
 
-    monkeypatch.setattr(aggregation, "collection_pending", checked)
+    monkeypatch.setattr(reductions, "collection_pending", checked)
     rows = [(0, 2)] * 1024
     queries = [0, 1] * 128
     with epona.install(enable_zig_jit=False, loop_threshold=20):
@@ -252,3 +252,170 @@ def test_first_call_prepared_set(isolated_gc):
         assert hits(overlap) == 1
         assert overlap(rows, pairs[:1]) == [125]
         assert hits(overlap) == 1
+
+
+def generated_totals(rows, queries):
+    return [sum(value for key, value in rows if key == query) for query in queries]
+
+
+def reversed_counts(queries, rows):
+    return [sum(1 for key in rows if query >= key) for query in queries]
+
+
+def generated_windows(rows, queries):
+    return [sum(v for k, v in rows if start <= k < stop) for start, stop in queries]
+
+
+def assigned_totals(rows, queries):
+    out = []
+    for query in queries:
+        total = 0
+        for key, value in rows:
+            if query == key:
+                total = total + value
+        out.append(total)
+    return out
+
+
+def appended_projection(rows, queries):
+    out = []
+    for q in queries:
+        out.append(sum(q * x for x in rows))
+    return out
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="generator region requires vectorcall")
+def test_generator_equivalents_on_first_call(isolated_gc):
+    rng = random.Random(87)
+    keys = [rng.randint(-10, 10) for _ in range(183)]
+    values = [rng.choice([-(1 << 63), (1 << 63) - 1, 4, -3]) for _ in keys]
+    rows = list(zip(keys, values))
+    queries = [rng.randint(-12, 12) for _ in range(129)]
+    cases = [(generated_totals, (rows, queries)), (assigned_totals, (rows, queries)),
+             (generated_windows, (rows, list(zip(queries, queries[::-1])))),
+             (reversed_counts, (queries, keys)), (appended_projection, (values, queries))]
+    expected = [fn(*args) for fn, args in cases]
+    with epona.install(enable_zig_jit=False, loop_threshold=20) as runtime:
+        for (fn, args), reference in zip(cases, expected):
+            gc.collect()
+            assert fn(*args) == reference
+            assert hits(fn) == 1
+            assert runtime.tier3.analyze_callable(fn, args)["dispatch_mode"] == "precompiled:indexed-aggregation"
+        rows[-1] = (queries[0], 10**90)
+        assert generated_totals(rows, queries)[0] == sum(v for k, v in rows if k == queries[0])
+        assert hits(generated_totals) == 1
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires sys.monitoring")
+def test_generator_monitoring_and_shadowing(isolated_gc):
+    import types
+
+    monitoring = sys.monitoring
+    child = next(c for c in generated_totals.__code__.co_consts if type(c) is types.CodeType)
+    tool = next(i for i in range(6) if monitoring.get_tool(i) is None)
+    events = []
+    args = ([(1, 1)] * 100, [1] * 100)
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert generated_totals(*args) == [100] * 100
+        assert hits(generated_totals) == 1
+        monitoring.use_tool_id(tool, "aggregate test")
+        try:
+            monitoring.register_callback(tool, monitoring.events.PY_START, lambda *a: events.append(1))
+            monitoring.set_local_events(tool, child, monitoring.events.PY_START)
+            assert generated_totals(*args) == [100] * 100
+            assert events and hits(generated_totals) == 1
+        finally:
+            monitoring.set_local_events(tool, child, 0)
+            monitoring.register_callback(tool, monitoring.events.PY_START, None)
+            monitoring.free_tool_id(tool)
+        globals()["sum"] = lambda values: next(values)
+        try:
+            assert generated_totals(*args) == [1] * 100
+        finally:
+            del globals()["sum"]
+
+
+def polynomial(n):
+    total = 7
+    for i in range(n):
+        total += (2 * i + 1) ** 3 - i**2
+    return total
+
+
+def generator_poly(start, stop, step, a):
+    return sum(a * i * i + 3 * i - 9 for i in range(start, stop, step))
+
+
+def list_affine(start, stop, step, a):
+    return sum([a * i + 2 for i in range(start, stop, step)])
+
+
+def generator_floor(n, a, b):
+    return sum((a * i + 3) // b for i in range(n))
+
+
+def bare_range(n):
+    return sum(range(n))
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="generator region requires vectorcall")
+def test_first_call_closed_forms_and_differential(isolated_gc):
+    def constant():
+        return sum(i**2 for i in range(20000))
+
+    cases = [(polynomial, (10000,)), (generator_poly, (20000, -2, -3, 7)),
+             (list_affine, (0, 20000, 2, -3)), (generator_floor, (12000, 5, 11)),
+             (bare_range, (20000,)), (constant, ())]
+    expected = [fn(*args) for fn, args in cases]
+    rng = random.Random(35)
+    inputs = [(rng.randint(-30, 30), rng.randint(-30, 30), rng.choice([-5, -1, 1, 3]),
+               rng.choice([-(1 << 63), -1, 2, (1 << 63) - 1, 1 << 100])) for _ in range(100)]
+    refs = [(generator_poly(*args), list_affine(*args)) for args in inputs]
+    with epona.install(enable_zig_jit=False, enable_scalar_evolution=True, loop_threshold=50) as runtime:
+        for (fn, args), reference in zip(cases, expected):
+            gc.collect()
+            assert fn(*args) == reference
+            assert hits(fn) == 1, fn
+        for args, reference in zip(inputs, refs):
+            assert (generator_poly(*args), list_affine(*args)) == reference
+        assert hits(generator_poly) > 50 and hits(list_affine) > 20
+        with pytest.raises(ValueError, match="range"):
+            generator_poly(1, 20, 0, 4)
+        with pytest.raises(ZeroDivisionError):
+            generator_floor(10, 2, 0)
+        assert generator_floor(0, 2, 0) == 0
+        assert runtime.tier3.analyze_callable(generator_floor, (12000, 5, 11))["dispatch_mode"].endswith(
+            "affine_floor_sum")
+        globals()["range"] = lambda *a: (3, 4)
+        try:
+            assert generator_poly(0, 100, 1, 1) == 28
+        finally:
+            del globals()["range"]
+
+
+def test_decline_generator_effects_and_non_polynomials(isolated_gc):
+    def calls(rows, queries):
+        return [sum(visit(x) for x in rows if x == q) for q in queries]
+
+    def visit(x):
+        seen.append(x)
+        return 3
+
+    def filtered(n):
+        return sum(i * i for i in range(n) if i % 2)
+
+    def fourth(n):
+        return sum(i**4 for i in range(n))
+
+    def floating(n):
+        return sum(i + 0.5 for i in range(n))
+
+    seen = []
+    cases = [(filtered, (10000,)), (fourth, (10000,)), (floating, (10000,))]
+    expected = [fn(*args) for fn, args in cases]
+    with epona.install(enable_zig_jit=False):
+        for (fn, args), reference in zip(cases, expected):
+            assert fn(*args) == reference and hits(fn) == 0
+        assert calls([1] * 100, [1] * 100) == [300] * 100
+        assert len(seen) == 10000 and hits(calls) == 0

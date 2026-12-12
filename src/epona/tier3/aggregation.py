@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import dis
-import sys
-import types
-from functools import lru_cache
 from typing import NamedTuple
 
 from epona.native_loader import GUARD_FALLBACK, core, hook
-from epona.tier3.prepared import _original_builtin, collection_pending, region_signature
+from epona.tier3.reductions import bindings_valid, pending, reduction, sum_expression, verify
 
 
 # Ordered as in native/aggregate.h. A sum of literal ones is a count.
@@ -21,6 +17,7 @@ class Plan(NamedTuple):
     inner: int
     op: int
     flags: int
+    child: object = None
 
     @property
     def strategy(self):
@@ -29,85 +26,94 @@ class Plan(NamedTuple):
         return "prefix" if self.op <= 5 else "factor"
 
 
-@lru_cache(maxsize=32)
-def _patterns(form, comparisons, unpack):
-    """Compile only bounded, runtime-owned templates on this interpreter."""
-    patterns = {}
-    for op, symbol in enumerate(_OPERATIONS):
-        if comparisons != (2 if op == 5 else int(op < 5)):
-            continue
-        pair = unpack - int(op == 5)
-        if pair not in (0, 1) or (op >= 6 and pair):
-            continue
-        key = "key" if pair else "v"
-        row = "key, v" if pair else "v"
-        query = "lo, hi" if op == 5 else "q"
-        if op < 6:
-            condition = f"{key} {symbol} q" if op < 5 else f"lo <= {key} < hi"
-            expressions = ("v", "1")
-        else:
-            condition = ""
-            expressions = (f"q {symbol} v", f"v {symbol} q")
-        for expr in expressions:
-            flags = pair | (_COUNT if expr == "1" else 0)
-            if form == "sum":
-                where = f" if {condition}" if condition else ""
-                body = f"    return [sum([{expr} for {row} in rows{where}]) for {query} in queries]"
-            elif form == "append":
-                update = f"total += {expr}"
-                if condition:
-                    update = f"if {condition}:\n                {update}"
-                body = (f"    out = []\n    for {query} in queries:\n        total = 0\n"
-                        f"        for {row} in rows:\n            {update}\n"
-                        f"        out.append(total)\n    return out")
-            elif op >= 6:
-                flags |= _SCALAR
-                body = (f"    total = 0\n    for q in queries:\n        for v in rows:\n"
-                        f"            total += {expr}\n    return total")
-            else:
-                continue
-            for inner, args in enumerate(("rows, queries", "queries, rows")):
-                namespace = {}
-                exec(f"def region({args}):\n{body}", namespace)
-                patterns[region_signature(namespace["region"].__code__)] = Plan(inner, op, flags)
-    return patterns
-
-
 def match_aggregate(code, args, namespace, builtin_namespace):
     if (not hasattr(core, "_aggregate_region") or not hasattr(hook, "_aggregate_provider")
-            or code.co_freevars or code.co_cellvars or code.co_kwonlyargcount or code.co_flags & 0x3AC
-            or len(args) != 2 or code.co_argcount != 2 or len(code.co_code) > 512 or len(code.co_consts) > 3
-            or type(namespace) is not dict or type(builtin_namespace) is not dict
+            or len(args) != 2 or code.co_argcount != 2
             or any(type(arg) is not list and type(arg) is not tuple for arg in args)
-            or any(type(name) is not str for name in code.co_names)
-            or any(c is not None and type(c) is not int for c in code.co_consts)
-            or code.co_names not in ((), ("sum",), ("append",))):
+            or code.co_names not in ((), ("sum",), ("append",), ("append", "sum"))):
         return None
-    ops = code.co_code[::2]
-    if ops.count(dis.opmap["FOR_ITER"]) != 2:
+    parts = reduction(code, namespace, builtin_namespace)
+    if parts is None:
         return None
-    form = code.co_names[0] if code.co_names else "scalar"
-    if form == "sum" and sys.version_info < (3, 12):
+    outer, body, child = parts
+    domains = [outer[i-1] for i, inst in enumerate(outer) if inst.opname == "GET_ITER" and i]
+    if (len(domains) != 2 or any(d.opname != "LOAD_FAST" for d in domains)
+            or {d.arg for d in domains} != {0, 1}):
         return None
-    templates = _patterns(form, ops.count(dis.opmap["COMPARE_OP"]), ops.count(dis.opmap["UNPACK_SEQUENCE"]))
-    plan = templates.get(region_signature(code))
-    if plan is None:
-        return None
-    if form == "sum":
-        if any(type(key) is not str for d in (namespace, builtin_namespace) for key in d):
+    inner = domains[1].arg
+    pair = body[0].opname == "UNPACK_SEQUENCE"
+    key = "key" if pair else "v"
+    row = "key, v" if pair else "v"
+    flags = _PAIRS if pair else 0
+    compares = [(i, ins.argval) for i, ins in enumerate(body) if ins.opname == "COMPARE_OP"]
+    query = "q"
+    update = ""
+    if "sum" not in code.co_names:
+        if len(body) < 5 or body[-2].argrepr not in ("+", "+="):
             return None
-        binding = namespace.get("sum", builtin_namespace.get("sum"))
-        if not _original_builtin("sum", binding):
+        update = "total += " if body[-2].argrepr == "+=" else "total = total + "
+        body = body[:-2]
+    if compares:
+        expr = "v"
+        if body[-1].opname == "LOAD_CONST":
+            flags |= _COUNT
+            expr = "1"
+        if len(compares) == 2:
+            query, op, predicate = "lo, hi", 5, f"lo <= {key} < hi"
+            # Closure slots are sorted by name. Preserve the captured order.
+            if child and child.co_freevars and next(
+                    (i.argval for i in body if i.opname == "LOAD_DEREF"), None) == child.co_freevars[0]:
+                query, predicate = "a, b", f"a <= {key} < b"
+        else:
+            pos, symbol = compares[0]
+            if pos < 2 or symbol not in _OPERATIONS[:5]:
+                return None
+            op = _OPERATIONS.index(symbol)
+            # A predicate written query-first reverses the range direction.
+            if body[pos-2].argval == body[1 if pair else 0].argval:
+                predicate = f"{key} {symbol} q"
+            else:
+                predicate = f"q {symbol} {key}"
+                op = (0, 3, 4, 1, 2)[op]
+    else:
+        if pair or len(body) < 4 or body[-1].argrepr not in ("*", "+"):
             return None
-    return plan
+        op = _OPERATIONS.index(body[-1].argrepr)
+        left, right = ("v", "q") if body[-3].argval == body[0].argval else ("q", "v")
+        expr = f"{left} {_OPERATIONS[op]} {right}"
+        predicate = ""
+    domain = f"{row} in rows"
+    if not code.co_names:
+        if predicate:
+            return None
+        flags |= _SCALAR
+        source = (f"    total = 0\n    for q in queries:\n        for {domain}:\n"
+                  f"            {update}{expr}\n    return total")
+    elif "sum" in code.co_names:
+        term = sum_expression(expr, domain + (f" if {predicate}" if predicate else ""), child)
+        if "append" in code.co_names:
+            source = (f"    out = []\n    for {query} in queries:\n"
+                      f"        out.append({term})\n    return out")
+        else:
+            source = f"    return [{term} for {query} in queries]"
+    else:
+        step = update + expr
+        if predicate:
+            step = f"if {predicate}:\n                {step}"
+        source = (f"    out = []\n    for {query} in queries:\n        total = 0\n"
+                  f"        for {domain}:\n            {step}\n        out.append(total)\n    return out")
+    if (verify(code, ("rows, queries", "queries, rows")[inner], source)
+            and bindings_valid(code, namespace, builtin_namespace)):
+        return Plan(inner, op, flags, child)
+    return None
 
 
 def aggregate_runner(plan):
     provider = hook._aggregate_provider()
-    inner, op, flags = plan
+    inner, op, flags, child = plan
 
     def run(a, b):
-        if collection_pending():
+        if pending(child):
             return GUARD_FALLBACK
         if inner:
             a, b = b, a
@@ -117,7 +123,7 @@ def aggregate_runner(plan):
 
 
 def describe_aggregate(plan, args):
-    inner, op, flags = plan
+    inner, op, flags, child = plan
     cost = hook._aggregate_cost(args[inner], args[1 - inner], op)
     report = dict(dispatch_mode="python", operation="count" if flags & _COUNT else "sum",
                   inner_argument=inner, expression=_OPERATIONS[op], representation=plan.strategy)
