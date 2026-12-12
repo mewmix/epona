@@ -36,3 +36,48 @@ For the example, both the squared difference and its expanded spelling yield (0,
 The full caller and optional generator must match the reconstructed function including control flow, locals, captures and cleanup. No Python code from the witness executes. Only verified zero-seeded sums over two exact lists or tuples of exact signed 64-bit integers qualify. Variable exponents, division, arbitrary calls, mutation and filtered quadratic sums are outside the proof. Empty, small or oversized domains follow the existing cost guards. Current inputs are validated again before arithmetic. A late miss lets CPython run the original function, including callbacks and exceptions. No result depends on a prior invocation.
 
 The snapshot bounds n + m by 2¹⁸, hence nm ≤ 2³⁴. The magnitude of each input and coefficient is at most 2⁶³. Each per-item square fits signed 128 bits. The existing first moment fits signed 128 bits, and the second moment, projection and accumulated total use signed 256 bits. The absolute sum of the six expanded contributions is bounded by 6 × 2²²³, below 2²⁵⁵. The same bound covers partial Horner evaluations. Results use the existing wide Python integer boxer. Floats, booleans, subclasses and larger integers stay in Python.
+
+## Qualification
+
+The [indexed runner](../../benchmarks/competitive/indexed_aggregation.py) now accepts `--moments`. It uses the existing 128-file standard-library token fixture. Each observation is the length of a distinct name in one module. A seeded shuffle supplies 1,024 observations and 512 candidate centers. The two new reductions measure squared error per center and total pairwise spread. The original product workload runs on the same integers as a precedence control. These are constructed mathematical workloads using real inputs. They do not establish how often this structure occurs in applications.
+
+Seven randomized blocks per interpreter ran stock, main `e61cf9a` and candidate `1d7744a` in fresh processes pinned to CPU 0 on Linux x86-64, AMD EPYC 9V74. Both Epona builds disabled Zig JIT and disk caching. Build tools were GCC 14.2 and Zig 0.14.1. The two interpreters have different standard library corpora. All modes within an interpreter received the same JSON input. Input digests, result hashes, individual calls and compilation records are in the raw [3.12](../../benchmarks/competitive/results/moments-c12.json.gz) and [3.14](../../benchmarks/competitive/results/moments-c14.json.gz) reports.
+
+| CPython | Stock ms | Main ms | Candidate ms | vs stock | vs main |
+|---|---:|---:|---:|---:|---:|
+| 3.12.14 | 1380.22 | 851.61 | 76.73 | 17.99× | 11.20× |
+| 3.14.10 | 1363.31 | 831.16 | 69.81 | 19.67× | 11.90× |
+
+Times are medians of complete processes. Speedups are medians of paired ratios. The main-to-candidate speedup ranged from 8.76× to 11.72× on 3.12 and 10.92× to 13.70× on 3.14. Process timings include startup, JSON decoding, activation, admission, repeated snapshots, computation, boxing, verification and teardown. Extraction of the source corpus is outside timing. Each workload has two initial calls and 18 warm calls per eligible size plus a 4 × 3 control with 1,000 warm calls.
+
+| Warm median | 256 × 128 | 512 × 256 | 1,024 × 512 |
+|---|---:|---:|---:|
+| 3.12 squared error, main | 1.404 ms | 5.632 ms | 22.589 ms |
+| 3.12 squared error, candidate | 7.04 µs | 10.53 µs | 22.40 µs |
+| 3.12 spread, main VM | 0.382 ms | 1.531 ms | 6.214 ms |
+| 3.12 spread, candidate | 4.78 µs | 8.97 µs | 17.32 µs |
+| 3.14 squared error, main | 1.356 ms | 5.496 ms | 21.779 ms |
+| 3.14 squared error, candidate | 5.32 µs | 10.29 µs | 20.75 µs |
+| 3.14 spread, main VM | 0.391 ms | 1.554 ms | 6.099 ms |
+| 3.14 spread, candidate | 4.70 µs | 8.75 µs | 18.14 µs |
+
+Main executed all 378 eligible warm scalar spread calls per interpreter in the VM. The new plan executed the same calls via moments. Doubling both dimensions roughly quadrupled VM time while projection time roughly doubled. Squared-error generator coverage rose from zero to 378/378 warm hits per interpreter. Both new reductions hit on every full-size first call. First-call squared error fell from 23.47 to 1.61 ms on 3.12 and 22.46 to 1.70 ms on 3.14. This first workload pays the lazy frontend import. The product control retained 378/378 warm hits on the original factor kernel per interpreter.
+
+**Small-input cost.** All tiny batches recorded zero native hits. After large inputs, 4 × 3 squared error took 1.31 µs against 1.08 µs stock on 3.12, and 1.25 µs against 1.05 µs stock on 3.14. Tiny scalar spread took 0.59 µs against 0.56 µs stock and 0.35 µs main on 3.12. The cost guard routes these calls back to Python, but the hook overhead remains.
+
+## Reproduction
+
+Use separate checkouts for the two builds. The commands below use a Python environment with Zig 0.14.1 and pytest installed. Run once per interpreter. In a normal build environment `python -m native.build_native` uses the interpreter's configured linker. The measured host used GCC because its configured Clang was absent.
+
+```bash
+git worktree add --detach /tmp/epona-base e61cf9a
+export EPONA_CACHE_DIR=/tmp/epona-algebra-cache
+for tree in /tmp/epona-base "$PWD"; do
+    (cd "$tree" && python -c 'import sysconfig; sysconfig.get_config_vars()["LDSHARED"]="gcc -shared"; from native.build_native import build_all; build_all()')
+done
+PYTHONPATH=src python -m pytest tests/test_aggregation.py tests/test_admission.py
+python benchmarks/competitive/indexed_aggregation.py --moments \
+    --baseline-src /tmp/epona-base/src --blocks 7 --output /tmp/moments.json
+```
+
+The tests compare independent Python executions of 64 generated terms, including negative coefficients and products of affine expressions. They also check wide results, coefficient overflow, monitoring, shadowing, mutation, empty domains, subclasses, callback order and unsupported computations. No hosted wheel campaign was run.

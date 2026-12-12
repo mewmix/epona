@@ -556,3 +556,31 @@ def test_quadratic_rejections_and_bridge():
     limit = -(1 << 63)
     expected = (1 + 2 * limit + 3 * limit**2) * limit * 10000
     assert core._aggregate_region(provider, *args, 8, 4, (limit,) * 6) == expected
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_randomized_quadratic_identities(isolated_gc):
+    """Generate independent Python bytecode for products and squares of affine forms."""
+    rng = random.Random(679)
+    values = [rng.randrange(-(1 << 63), 1 << 63) for _ in range(100)]
+    queries = tuple(rng.randrange(-(1 << 63), 1 << 63) for _ in range(96))
+
+    def linear():
+        a, b, c = (rng.randint(-20, 20) for _ in range(3))
+        return f"({a} * v + {b} * q + {c})"
+
+    cases = []
+    for i in range(64):
+        a, b = linear(), linear()
+        term = (f"{a} ** 2", f"-{a} * {b}", f"{a} * {b}", f"{a} - {b}")[i % 4]
+        namespace = {}
+        exec(f"def case(values, queries):\n    return [sum({term} for v in values) for q in queries]",
+             namespace)
+        fn = namespace["case"]
+        cases.append((term, fn, fn(values, queries)))
+
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False):
+        for term, fn, expected in cases:
+            gc.collect()
+            assert fn(values, queries) == expected, term
+            assert hits(fn) == 1, term

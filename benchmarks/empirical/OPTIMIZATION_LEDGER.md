@@ -639,3 +639,17 @@ follows separately. The initial broad 3.12 run had 11 JIT hit failures with
 the default cache path. Setting EPONA_CACHE_DIR to a writable temporary
 path restored 226 passes with one optional skip. The 3.14.10 admission,
 aggregation, set, VM/math and affine suites passed 79/79.
+
+### Algebraic frontier — qualified quadratic reduction
+
+[Proof, measurements, source fixture, raw results and reproduction](../../docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md#qualification).
+Seven interleaved blocks per interpreter, candidate 1d7744a against e61cf9a.
+Complete-process median paired speedups were 11.20× vs main and 17.99× vs
+stock on 3.12.14, and 11.90× vs main and 19.67× vs stock on 3.14.10.
+Each cohort recorded 756/756 eligible warm moment hits plus 378/378 on
+the existing product plan. Tiny controls stayed in Python, with a 0.23 µs
+median penalty vs stock for the 3.12 squared-error generator. All result
+digests agreed. Local 3.12 suite passed 227 with one optional eth_utils
+skip, then all five Ethereum tests passed in the locked Ape environment.
+The focused 3.14 suite passed 80 tests. Both include the 64 generated
+polynomial differentials. No extrapolation to application portfolios.
