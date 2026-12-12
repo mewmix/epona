@@ -518,3 +518,7 @@ The supplied independent corpus is now checked in with original SHA-256s and his
 ### Numeric snapshot and execution
 
 Hypothesis — repeated equality, interval and separable integer sums can amortize one validated snapshot per call. The hook reuses the bounded set key table for equality. The core consumes numeric arrays and uses Zig grouped sums, sorted prefixes or wide SIMD-backed reductions. On Linux x86-64 CPython 3.12.14, Zig 0.14.1 and GCC, the private bridge passed eight seeded differential cases (15 comparisons each), callback and lifetime checks and the existing prepared-set controls (37 passed, one optional NetworkX skip). No automatic dispatch or performance credit at this checkpoint.
+
+### Complete-region admission
+
+The matcher shares the prepared-set signature and GC guard, watches builtin sum and attaches a guarded callable before iterative lowering. It accepts only two sequence domains and two complete iterators, disjoint from the existing complete range and recurrence substitutions. Fifty randomized automatic calls across five workloads each recorded one hit with exact result and type parity. Small, empty, callback, float, oversized integer, shadowed builtin and malformed-row controls exercised fallback. Targeted aggregation, set, prepared, IR/math, scalar evolution, differential fuzz, eval hook, admission and affine suites passed (90 tests, same build environment). Performance qualification follows separately.

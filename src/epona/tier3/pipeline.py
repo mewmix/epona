@@ -137,6 +137,11 @@ class Tier3Pipeline:
                 and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
+        if (len(sample_args) == 2 and len(code.co_code) <= 512
+                and all(type(a) is list or type(a) is tuple for a in sample_args)
+                and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         if (self.config.enable_prepared_sequences and self.config.enable_ir_vm
                 and len(sample_args) == 2 and type(sample_args[0]) is types.FunctionType
                 and self._attach_prepared(code, sample_args, f_globals, f_builtins, full_name)):
@@ -523,6 +528,30 @@ class Tier3Pipeline:
         decisions = saved[1] if saved is not None and saved[0]() is code else ()
         return report(hook.admission_status(code), decisions)
 
+    def _attach_aggregate(self, code, args, namespace, builtin_namespace, full_name):
+        import dis
+
+        if code.co_code[::2].count(dis.opmap["FOR_ITER"]) != 2:
+            return False
+        from epona.tier3.aggregation import aggregate_runner, match_aggregate
+
+        started = time.perf_counter()
+        plan = match_aggregate(code, args, namespace, builtin_namespace)
+        if plan is None:
+            return False
+        watches_sum = code.co_names == ("sum",)
+        hook.attach_callable(code, aggregate_runner(plan), namespace, builtin_namespace,
+                             watched_global_keys=("sum",) if watches_sum else (), watch_builtins=watches_sum)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
+            optimizations=(f"aggregation:{plan.strategy}",), reason="Complete factorized integer reduction",
+        ))
+        return True
+
     def _attach_set_region(self, code, sample_args, namespace, builtin_namespace, full_name):
         from epona.tier3.prepared_sets import match_set_region, set_region_runner
 
@@ -674,6 +703,12 @@ class Tier3Pipeline:
             plan = match_set_region(code, sample_args, fn.__globals__, fn.__builtins__) if type(fn) is types.FunctionType else None
             if plan is not None:
                 return {"eligible": True, "qualname": code.co_qualname, **describe_set_region(plan, sample_args)}
+        if type(fn) is types.FunctionType and len(sample_args) == 2:
+            from epona.tier3.aggregation import describe_aggregate, match_aggregate
+
+            plan = match_aggregate(code, sample_args, fn.__globals__, fn.__builtins__)
+            if plan is not None:
+                return {"eligible": True, "qualname": code.co_qualname, **describe_aggregate(plan, sample_args)}
         observed = tuple(observe_value_type(a) for a in sample_args)
         try:
             ir = lift_code_to_ir(

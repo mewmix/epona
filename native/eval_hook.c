@@ -649,6 +649,9 @@ static int screen_code(PyCodeObject *code, int *has_loop) {
 
 static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int nargs) {
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
+    if (nargs == 2 && args[0] && args[1] &&
+        exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
+        epona_two_iterators(code)) return 1;
     if (g_set_algebra && nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) > 0 && exact_sequence_size(args[1]) >= 16 &&
         PyAnySet_CheckExact(set_row_at(args[0], PyList_CheckExact(args[0]), 0))) return 1;

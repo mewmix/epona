@@ -523,6 +523,24 @@ static EPONA_NOINLINE void epona_clear_and_pop_frame(
  * Version-correct in-place loop opcode scan (zero allocations)
  * ========================================================================= */
 
+/* A cold admission hint only. The Python matcher verifies the entire
+ * deoptimized code stream and exception table before attaching. */
+static inline int epona_two_iterators(PyCodeObject *code) {
+    if (Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 1) return 0;
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    int loops = 0;
+    for (Py_ssize_t i = 0; i < Py_SIZE(code);) {
+#if EPONA_PY_311
+        uint8_t op = _PyOpcode_Deopt[_Py_OPCODE(units[i])];
+#else
+        uint8_t op = _PyOpcode_Deopt[units[i].op.code];
+#endif
+        if (op == FOR_ITER) loops++;
+        i += 1 + _PyOpcode_Caches[op];
+    }
+    return loops == 2;
+}
+
 static inline int epona_code_likely_has_loop(PyCodeObject *code) {
     Py_ssize_t n = Py_SIZE(code);
     const _Py_CODEUNIT *units = _PyCode_CODE(code);

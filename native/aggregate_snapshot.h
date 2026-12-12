@@ -84,8 +84,10 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, int op, int flag
                 keys[i] = id;
             } else if (!aggregate_integer(key, &keys[i])) goto done;
             if (!outer) {
-                if (flags & AG_COUNT) a->values[i] = 1;
-                else if (!pair && !table) a->values[i] = keys[i];
+                if (flags & AG_COUNT) {
+                    if (pair && !aggregate_integer(value, &a->values[i])) goto done;
+                    a->values[i] = 1;
+                } else if (!pair && !table) a->values[i] = keys[i];
                 else if (!aggregate_integer(value, &a->values[i])) goto done;
             } else if (pair && !aggregate_integer(value, &a->upper[i])) goto done;
         }
