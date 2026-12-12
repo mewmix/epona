@@ -3079,7 +3079,7 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
 
     int zipped = batch_guard == 64 + AG_QUADRATIC || batch_guard == 64 + AG_PIECE;
     if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : batch_guard == -2 ? 1 : 2) ||
-                        batch_guard < -2 || (!zipped && batch_guard > 2 * (AG_OVERLAP + 1)))) {
+                        batch_guard < -2 || (!zipped && batch_guard > 2 * (AG_ANTI + 1)))) {
         PyErr_SetString(PyExc_ValueError, "invalid prepared batch guard");
         return NULL;
     }

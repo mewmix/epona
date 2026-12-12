@@ -698,3 +698,27 @@ def test_overlap_fallback(isolated_gc):
         rows[0] = (3, 1, 4)
         assert weighted_overlap(rows, windows)[1] == expected[1] + 2
         assert hits(weighted_overlap) == 1
+
+
+def grouped_square(rows, queries):
+    return [sum((v-q)**2 for k, v in rows if k == target) for target, q in queries]
+
+
+def semi(rows, queries):
+    return sum(1 for q in queries if q in rows)
+
+
+def anti(rows, queries):
+    return sum(1 for q in queries if q not in rows)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+@pytest.mark.parametrize("fn", [grouped_square, semi, anti])
+@pytest.mark.parametrize("convert", [int, str, lambda x: bytes([x])])
+def test_joins(fn, convert, isolated_gc):
+    rows = [convert(i % 301) if convert in (int, str) else convert(i % 210) for i in range(400)]
+    probes = rows[::-1] + [convert(251)] * 60
+    if fn is grouped_square:
+        rows = list(zip(rows, [-(1 << 63), 0] * 200))
+        probes = list(zip(probes, [(1 << 63)-1, -7] * 230))
+    check_batch(fn, (rows, probes))

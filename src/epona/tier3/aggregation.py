@@ -11,7 +11,7 @@ from epona.tier3.reductions import bindings_valid, pending, reduction, sum_expre
 
 # Ordered as in native/aggregate.h. A sum of literal ones is a count.
 _OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadratic", "partition", "vector",
-               "pair distance", "inversions", "closed overlap")
+               "pair distance", "inversions", "closed overlap", "grouped quadratic", "semi", "anti")
 _PAIRS, _COUNT, _SCALAR, _ZIP = 1, 2, 4, 8
 
 
@@ -30,7 +30,7 @@ class Plan(NamedTuple):
 
     @property
     def strategy(self):
-        if self.op == 0:
+        if self.op == 0 or self.op >= 14:
             return "hash"
         if self.op >= 11:
             return "order"
@@ -76,17 +76,26 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         if verify(code, "xs", source) and bindings_valid(code, namespace, builtin_namespace):
             return Plan(0, 11 if distance else 12, _SCALAR)
         return None
-    domains = [outer[i-1] for i, inst in enumerate(outer) if inst.opname == "GET_ITER" and i]
+    if child and len(args) == 2 and any(i.opname == "CONTAINS_OP" for i in body):
+        contains = next(i for i in body if i.opname == "CONTAINS_OP")
+        condition = "not in" if contains.arg else "in"
+        source = f"    return sum(1 for q in queries if q {condition} rows)"
+        if verify(code, "rows, queries", source) and bindings_valid(code, namespace, builtin_namespace):
+            return Plan(0, 16 if contains.arg else 15, _COUNT | _SCALAR, child)
+        return None
+    # GET_ITER is duplicated in 3.13 and can be absent in 3.15.
+    # The first argument load proposes the outer domain. The full witness
+    # below still proves both iterator sources, order and capture slots.
     zipped = len(args) == 3
     if zipped:
-        if not child or "zip" not in code.co_names or len(domains) != 2:
+        if not child or "zip" not in code.co_names:
             return None
         inner = 0
-    elif (len(domains) != 2 or any(d.opname != "LOAD_FAST" for d in domains)
-            or {d.arg for d in domains} != {0, 1}):
-        return None
     else:
-        inner = domains[1].arg
+        first = next((i.arg for i in outer if i.opname == "LOAD_FAST" and i.arg in (0, 1)), None)
+        if first is None:
+            return None
+        inner = 1 - first
     pair = body[0].opname == "UNPACK_SEQUENCE"
     key = "key" if pair else "v"
     row = "key, v" if pair else "v"
@@ -102,7 +111,15 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         body = body[:-2]
     if zipped and (compares or not pair):
         return None
-    if pair and child and len(compares) == 2 and all(op == "<=" for _, op in compares):
+    if pair and child and len(child.co_freevars) == 2 and compares == [(5, "==")]:
+        start = next((i+1 for i, ins in enumerate(body) if ins.opname == "JUMP_BACKWARD"), 7)
+        result = polynomial(body[start:], body[2].argval)
+        if not result or len(result[0]) != 6:
+            return None
+        coefficients, expr, _ = result
+        target = "a" if body[4].argval == child.co_freevars[0] else "z"
+        query, predicate, op = f"{target}, q", f"key == {target}", 14
+    elif pair and child and len(compares) == 2 and all(op == "<=" for _, op in compares):
         row, query = "a, b", "lo, hi"
         predicate, expr = "a <= hi and lo <= b", "1"
         flags, op = _PAIRS | _COUNT, 13

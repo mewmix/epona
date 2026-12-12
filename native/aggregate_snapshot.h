@@ -4,11 +4,18 @@
 static int aggregate_cost(PyObject *rows, PyObject *queries, int op,
                           double *prepare, double *stock) {
     Py_ssize_t n = exact_sequence_size(rows), m = exact_sequence_size(queries);
-    if (op < AG_EQ || op > AG_OVERLAP || n <= 0 || m <= 0 ||
+    if (op < AG_EQ || op > AG_ANTI || n <= 0 || m <= 0 ||
         n > 262144 || m > 262144 - n) return 0;
     /* Nanosecond estimates include dispatch, conversion and boxing. */
     *prepare = 4000.0 + 14.0 * n + 32.0 * m;
-    if (op == AG_EQ) *prepare += 55.0 * (n + m);
+    if (op >= AG_GROUP || op == AG_EQ) {
+        *prepare += (op == AG_GROUP ? 105.0 : 55.0) * (n + m);
+        if (op == AG_SEMI || op == AG_ANTI) {
+            // Membership short-circuits. Charge less than a full generator scan.
+            *stock = 2.0 * n * m;
+            return 1;
+        }
+    }
     else if (op == AG_VECTOR) *prepare += 25.0 * n + 50.0 * m;
     else if (op == AG_QUADRATIC) *prepare += 4.0 * n + 24.0 * m;
     else if (op <= AG_WINDOW || op >= AG_DISTANCE || op == AG_PIECE) {
@@ -64,7 +71,7 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
     SetKey *table = NULL;
     size_t capacity = 1;
     PyTypeObject *family = NULL;
-    if (op == AG_EQ) {
+    if (op == AG_EQ || op >= AG_GROUP) {
         while (capacity < 2 * (n + m)) capacity *= 2;
         table = PyMem_Calloc(capacity, sizeof(*table));
         if (!table) return 0;
@@ -73,7 +80,7 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
     for (int outer = 0; outer <= 1; outer++) {
         PyObject *domain = outer ? queries : rows;
         int list = PyList_CheckExact(domain);
-        int pair = outer ? (op == AG_WINDOW || op == AG_VECTOR || op == AG_OVERLAP) : flags & AG_PAIRS;
+        int pair = outer ? (op == AG_WINDOW || op == AG_VECTOR || op == AG_OVERLAP || op == AG_GROUP) : flags & AG_PAIRS;
         int64_t *keys = outer ? a->queries : a->keys;
         for (size_t i = 0; i < (outer ? m : n); i++) {
             PyObject *item = set_row_at(domain, list, (Py_ssize_t)i);

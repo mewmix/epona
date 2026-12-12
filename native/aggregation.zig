@@ -16,7 +16,7 @@ const Batch = extern struct {
     queries: [*]const i64,
     upper: [*]const i64,
 };
-const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic, piece, vector, distance, inversions, overlap };
+const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic, piece, vector, distance, inversions, overlap, group, semi, anti };
 const scalar = 4;
 
 const Row = struct {
@@ -160,10 +160,20 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
                 return k.boxRangeSum(if (op == .product) total * other else @as(i256, total) * a.m + other * a.n);
             }
         },
-        .eq => {
+        .group => {
+            stats = alloc.alloc(Moments, a.groups) catch return k.za_return_fallback(module);
+            @memset(stats, .{});
+            for (values, 0..) |v, i| stats[@intCast(a.keys[i])].add(v, 1, coeffs[3] != 0);
+        },
+        .semi, .anti, .eq => {
             groups = alloc.alloc(i128, a.groups) catch return k.za_return_fallback(module);
             @memset(groups, 0);
             for (values, 0..) |v, i| groups[@intCast(a.keys[i])] += v;
+            if (op != .eq) {
+                var count: i128 = 0;
+                for (queries) |q| count += @intFromBool((groups[@intCast(q)] != 0) == (op == .semi));
+                return k.boxRangeSum(count);
+            }
         },
         else => {
             rows = alloc.alloc(Row, a.n) catch return k.za_return_fallback(module);
@@ -209,7 +219,8 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
     if (output == null) return null;
     for (queries, 0..) |q, i| {
         const value: i256 = switch (op) {
-            .distance, .inversions => unreachable,
+            .distance, .inversions, .semi, .anti => unreachable,
+            .group => stats[@intCast(q)].between(.{}, coeffs[0..6]).at(a.upper[i]),
             .overlap => prefix(rows, a.upper[i], true) - prefix(ends, q, false),
             .vector => projection.at(q) + second.at(a.upper[i]),
             .quadratic => projection.at(q),

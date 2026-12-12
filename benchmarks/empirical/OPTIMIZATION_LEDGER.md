@@ -665,3 +665,7 @@ Test whether weighted mass, first and second moments and two independent project
 ### Algebraic frontier 6 — Count ordered ranks and project closed intervals
 
 The sorted index supports strict inversions via prefix multiplicity, unordered absolute differences via rank coefficients and closed interval probes via two endpoint sums. CPython 3.12.14 passed 98 focused tests including ties, signed overlap weights, touching endpoints and reversed intervals falling back. Ordered all-pairs sums use the existing two-domain scalar shape. General multidimensional dominance and alternate index-loop spellings remain deferred.
+
+### Algebraic frontier 7 — Aggregate duplicate joins and count existence predicates
+
+Group exact keys once and project the requested polynomial at each probe. Semi and anti counts preserve probe multiplicity. Homogeneous integer, byte and Unicode keys passed. Initial matrix failed 29 tests each on CPython 3.13 and 3.15 because GET_ITER multiplicity varied. Propose domain order from argument loads and keep full witness equality. After repair, focused passes on 3.11 through 3.15 were 65, 107, 106, 107, 106 respectively. Skips were 42, 0, 1, 0, 1. Short-circuit skew remains a profitability risk for membership.

@@ -17,9 +17,9 @@ static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
                           &op, &flags, &coeffs, &weights)) return NULL;
     if (!!weights != !!(flags & AG_ZIP) || (weights && (flags & AG_PAIRS)))
         return za_return_fallback(module);
-    if (op == AG_QUADRATIC || op == AG_PIECE || op == AG_VECTOR) {
+    if (op == AG_QUADRATIC || op == AG_PIECE || op == AG_VECTOR || op == AG_GROUP) {
         int count = op == AG_PIECE ? 20 : op == AG_VECTOR ? 12 : 6;
-        if (op == AG_VECTOR && flags != AG_PAIRS) return za_return_fallback(module);
+        if ((op == AG_VECTOR || op == AG_GROUP) && flags != AG_PAIRS) return za_return_fallback(module);
         if (!coeffs || !PyTuple_CheckExact(coeffs) || PyTuple_Size(coeffs) != count ||
             (flags & ~(AG_SCALAR | AG_PAIRS | AG_ZIP))) return za_return_fallback(module);
         for (int i = 0; i < count; i++) {
@@ -29,7 +29,7 @@ static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
             coefficients[i] = PyLong_AsLongLongAndOverflow(c, &overflow);
             if (overflow) return za_return_fallback(module);
             /* Weighted terms need one more i64 factor. Reserve 22 coefficient bits. */
-            if (op != AG_VECTOR && (flags & (AG_PAIRS | AG_ZIP)) &&
+            if (op != AG_GROUP && op != AG_VECTOR && (flags & (AG_PAIRS | AG_ZIP)) &&
                 (op != AG_PIECE || i >= 2) &&
                 (coefficients[i] < -4194304 || coefficients[i] > 4194304))
                 return za_return_fallback(module);
