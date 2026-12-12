@@ -114,6 +114,8 @@ def totals(rows, queries):
 
 Profitable complete reductions can specialize on the first call. On CPython 3.12+, the matcher also handles forms such as `[sum(v for k, v in rows if k == q) for q in queries]` and `sum(i * i for i in range(n))`. [First-call and complete-process measurements](docs/research/IMMEDIATE_MATH.md) cover indexed aggregation, prepared sets, affine and polynomial sums.
 
+[Quadratic reductions](docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md) such as `[sum((v - q) ** 2 for v in values) for q in centers]` can reduce O(nm) pair visits to O(n + m) work. Tier 3 recovers the polynomial from bytecode and computes the inner sum and sum of squares once.
+
 The precompiled path checks both domains on every call. It supports exact lists and tuples, homogeneous integer, text or bytes equality keys, integer range queries and bounded separable integer expressions. Small batches and unsupported inputs use Python. [Supported forms, costs, controls and qualification](docs/research/INDEXED_AGGREGATION.md).
 
 ### Prepared set algebra

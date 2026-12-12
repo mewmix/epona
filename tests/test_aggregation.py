@@ -424,3 +424,135 @@ def test_decline_generator_effects_and_non_polynomials(isolated_gc):
             assert fn(*args) == reference and hits(fn) == 0
         assert calls([1] * 100, [1] * 100) == [300] * 100
         assert len(seen) == 10000 and hits(calls) == 0
+
+
+def squared_distances(values, centers):
+    return [sum((v - c) ** 2 for v in values) for c in centers]
+
+
+def expanded_distances(values, centers):
+    return [sum([v * v - 2 * v * c + c * c for v in values]) for c in centers]
+
+
+def distances_loop(centers, values):
+    results = []
+    for c in centers:
+        total = 0
+        for v in values:
+            total = total + (c - v) * (c - v)
+        results.append(total)
+    return results
+
+
+def quadratic_total(xs, ys):
+    total = 0
+    for x in xs:
+        for y in ys:
+            total += (x + 2 * y - 3) * (x - y + 7)
+    return total
+
+
+def cancelled(xs, ys):
+    total = 0
+    for x in xs:
+        for y in ys:
+            total += (x + 1) * y - y
+    return total
+
+
+@pytest.mark.parametrize("fn", [squared_distances, expanded_distances, distances_loop, quadratic_total, cancelled])
+def test_moment_admission(fn, isolated_gc):
+    if sys.version_info < (3, 12) and fn in (squared_distances, expanded_distances):
+        pytest.skip("needs inlined comprehension")
+    rng = random.Random(31)
+    cases = []
+    for _ in range(6):
+        xs = [rng.randrange(-(1 << 63), 1 << 63) for _ in range(109)]
+        ys = tuple(rng.choice([-(1 << 63), (1 << 63) - 1, 0, 1]) for _ in range(101))
+        cases.append((xs, ys, fn(xs, ys)))
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False) as runtime:
+        gc.collect()
+        for xs, ys, expected in cases:
+            before = hits(fn)
+            result = fn(xs, ys)
+            assert type(result) is type(expected) and result == expected
+            if sys.version_info >= (3, 12):
+                assert hits(fn) == before + 1
+        report = runtime.tier3.analyze_callable(fn, (xs, ys))
+        if fn is cancelled:
+            assert report["representation"] == "factor" and report["expression"] == "*"
+        else:
+            assert report["representation"] == "moments"
+            if fn is not quadratic_total:
+                assert report["coefficients"] == (0, 0, 0, 1, -2, 1)
+        before = hits(fn)
+        assert fn([], []) == (0 if fn in (quadratic_total, cancelled) else [])
+        assert hits(fn) == before
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_moment_mutation_and_fallback(isolated_gc):
+    events = []
+
+    class Custom(int):
+        def __sub__(self, other):
+            events.append(other)
+            return int(self) - other
+
+    rows = [1] * 109
+    probes = list(range(101))
+    reference = squared_distances(rows, probes)
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert squared_distances(rows, probes) == reference
+        rows[0] = 3
+        probes[0] = 4
+        assert squared_distances(rows, probes)[0] == 108 * 9 + 1
+        assert hits(squared_distances) == 2
+        for v in (True, 1.5, 1 << 100, Custom(7)):
+            rows[-1] = v
+            result = squared_distances(rows, probes)
+            plain = int(v) if type(v) is Custom else v
+            expected = (3 - 4)**2 + 107 * (1 - 4)**2 + (plain - 4)**2
+            assert result[0] == expected and type(result[0]) is type(expected)
+        assert events == probes
+        rows[-1] = None
+        with pytest.raises(TypeError):
+            squared_distances(rows, probes)
+        assert squared_distances([], probes) == [0] * len(probes)
+        assert squared_distances(rows, []) == []
+        assert hits(squared_distances) == 2
+
+
+def test_quadratic_rejections_and_bridge():
+    from epona.tier3.aggregation import match_aggregate
+
+    def cubic(xs, ys):
+        return [sum((x-y)**3 for x in xs) for y in ys]
+
+    def divide(xs, ys):
+        return [sum(x // y for x in xs) for y in ys]
+
+    def callback(xs, ys):
+        return [sum(abs(x-y) for x in xs) for y in ys]
+
+    def coefficient_overflow(xs, ys):
+        return [sum((x * (1 << 62)) * 4 + y for x in xs) for y in ys]
+
+    def wrong_slot(xs, ys):
+        total = 0
+        for x in xs:
+            for y in ys:
+                total += (total - y) ** 2
+        return total
+
+    args = ([-(1 << 63)] * 100, [-(1 << 63)] * 100)
+    for fn in (cubic, divide, callback, coefficient_overflow, wrong_slot):
+        assert match_aggregate(fn.__code__, args, fn.__globals__, fn.__builtins__) is None
+
+    provider = hook._aggregate_provider()
+    for bad in (None, (1,), (1 << 90,) * 6, (True,) * 6):
+        assert core._aggregate_region(provider, *args, 8, 0, bad) is GUARD_FALLBACK
+    limit = -(1 << 63)
+    expected = (1 + 2 * limit + 3 * limit**2) * limit * 10000
+    assert core._aggregate_region(provider, *args, 8, 4, (limit,) * 6) == expected

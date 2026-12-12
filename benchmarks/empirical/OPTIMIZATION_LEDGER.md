@@ -624,3 +624,18 @@ restored those hits. The existing test_aggregation and test_admission suites
 passed 24/24 on both 3.12.14 and 3.14.10, including monitoring, shadowing
 and differential controls. No performance claim from this admission check.
 See [research scope](../../docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md).
+
+### Algebraic frontier — moment projection pilot
+
+Hypothesis: recovering a bivariate quadratic and summing its inner powers
+once removes repeated scans without another execution subsystem. Added a
+--moments panel to the existing indexed runner. One 3.12 block at the
+implementation checkpoint measured 1465 ms stock, 968 ms main and 80 ms
+candidate. All eligible candidate calls hit, all 4 × 3 batches declined.
+The tiny squared-error control slowed (1.82 µs vs 1.29 µs stock).
+[Raw pilot](../competitive/results/moments-pilot.json.gz) predates the
+implementation commit, so its candidate HEAD denotes the parent. Qualification
+follows separately. The initial broad 3.12 run had 11 JIT hit failures with
+the default cache path. Setting EPONA_CACHE_DIR to a writable temporary
+path restored 226 passes with one optional skip. The 3.14.10 admission,
+aggregation, set, VM/math and affine suites passed 79/79.

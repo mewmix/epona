@@ -49,6 +49,28 @@ def notional_cents(volumes, prices):
 WORKLOADS = (symbol_frequency, trailing_volume, dependency_bytes, notional_cents)
 
 
+def squared_error(lengths, centers):
+    return [sum((length - center) ** 2 for length in lengths) for center in centers]
+
+
+def pairwise_spread(left, right):
+    total = 0
+    for x in left:
+        for y in right:
+            total += (x - y) * (x - y)
+    return total
+
+
+def moment_fixtures():
+    from bitset_reference import real_sets
+
+    # One observation per distinct identifier per stdlib module. Use actual
+    # identifier lengths as candidate centers, with repetitions and order intact.
+    lengths = [len(name) for names in real_sets() for name in sorted(names)]
+    random.Random(2718).shuffle(lengths)
+    return [(lengths[:1024], lengths[1024:1536])] * 3
+
+
 def fixtures():
     import numpy as np
     from bitset_reference import real_sets
@@ -82,7 +104,7 @@ def digest(value):
     return hashlib.sha256(repr(value).encode()).hexdigest()
 
 
-def worker(mode):
+def worker(mode, workloads=WORKLOADS, strategies=("hash", "prefix", "hash", "factor")):
     batches = json.load(sys.stdin)
     start = perf_counter_ns()
     runtime = None
@@ -92,7 +114,7 @@ def worker(mode):
         runtime = epona.install(enable_zig_jit=False, enable_disk_cache=False)
     installed = perf_counter_ns() - start
     samples = []
-    for fn, (rows, probes) in zip(WORKLOADS, batches, strict=True):
+    for fn, (rows, probes) in zip(workloads, batches, strict=True):
         def stats():
             return (epona.hook.code_stats(fn.__code__) or {}) if runtime else {}
 
@@ -124,11 +146,11 @@ def worker(mode):
                                 sha256=digest(result), **counters))
     decisions = []
     if runtime:
-        names = {fn.__name__ for fn in WORKLOADS}
+        names = {fn.__name__ for fn in workloads}
         decisions = [row for row in runtime.stats()["tier3"]["functions"]
                      if row["qualname"].split(".")[-1] in names]
         if mode == "candidate":
-            for fn, strategy in zip(WORKLOADS, ("hash", "prefix", "hash", "factor"), strict=True):
+            for fn, strategy in zip(workloads, strategies, strict=True):
                 assert any(row["qualname"].split(".")[-1] == fn.__name__ and
                            f"aggregation:{strategy}" in row["optimizations"] for row in decisions)
         runtime.uninstall()
@@ -138,13 +160,19 @@ def worker(mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--worker")
+    parser.add_argument("--moments", action="store_true")
     parser.add_argument("--baseline-src", type=Path)
     parser.add_argument("--previous-src", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--blocks", type=int, default=5)
     args = parser.parse_args()
     if args.worker:
-        print(json.dumps(worker(args.worker)))
+        if args.moments:
+            result = worker(args.worker, (squared_error, pairwise_spread, notional_cents),
+                            ("moments", "moments", "factor"))
+        else:
+            result = worker(args.worker)
+        print(json.dumps(result))
         return
     if not args.baseline_src or not args.output:
         parser.error("supply --baseline-src and --output")
@@ -152,7 +180,7 @@ def main():
     if hasattr(os, "sched_getaffinity"):
         cpu = min(os.sched_getaffinity(0))
         os.sched_setaffinity(0, {cpu})
-    inputs = json.dumps(fixtures()).encode()
+    inputs = json.dumps(moment_fixtures() if args.moments else fixtures()).encode()
     sources = {"stock": None, "main": args.baseline_src.resolve()}
     if args.previous_src:
         sources["previous"] = args.previous_src.resolve()
@@ -165,7 +193,10 @@ def main():
         for mode in order:
             env = dict(os.environ, PYTHONPATH=str(sources[mode] or ""), PYTHONHASHSEED="0")
             start = perf_counter_ns()
-            raw = subprocess.check_output([sys.executable, __file__, "--worker", mode], input=inputs, env=env)
+            command = [sys.executable, __file__, "--worker", mode]
+            if args.moments:
+                command.append("--moments")
+            raw = subprocess.check_output(command, input=inputs, env=env)
             runs.append(dict(block=block, mode=mode, process_ns=perf_counter_ns()-start, **json.loads(raw)))
     for mode in sources:
         print(mode, "process ms", statistics.median(r["process_ns"] for r in runs if r["mode"] == mode) / 1e6)
@@ -177,7 +208,7 @@ def main():
               *(round(t / medians[-1], 2) for t in medians[:-1]))
     revisions = {mode: subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=path, text=True).strip()
                  for mode, path in sources.items() if path}
-    versions = {pkg: metadata.version(pkg) for pkg in ("matplotlib", "numpy", "packaging")}
+    versions = {} if args.moments else {pkg: metadata.version(pkg) for pkg in ("matplotlib", "numpy", "packaging")}
     report = dict(cpu=cpu, platform=platform.platform(), python=sys.version, revisions=revisions, versions=versions,
                   input_sha256=hashlib.sha256(inputs).hexdigest(), runs=runs)
     args.output.write_text(json.dumps(report, indent=2) + "\n")

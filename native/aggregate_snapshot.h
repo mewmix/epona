@@ -4,11 +4,12 @@
 static int aggregate_cost(PyObject *rows, PyObject *queries, int op,
                           double *prepare, double *stock) {
     Py_ssize_t n = exact_sequence_size(rows), m = exact_sequence_size(queries);
-    if (op < AG_EQ || op > AG_ADD || n <= 0 || m <= 0 ||
+    if (op < AG_EQ || op > AG_QUADRATIC || n <= 0 || m <= 0 ||
         n > 262144 || m > 262144 - n) return 0;
     /* Nanosecond estimates include dispatch, conversion and boxing. */
     *prepare = 4000.0 + 14.0 * n + 32.0 * m;
     if (op == AG_EQ) *prepare += 55.0 * (n + m);
+    else if (op == AG_QUADRATIC) *prepare += 4.0 * n + 24.0 * m;
     else if (op <= AG_WINDOW) {
         int levels = 0;
         for (Py_ssize_t size = n; size; size >>= 1) levels++;

@@ -7,19 +7,31 @@
 #include "set_batch.h"
 #include "aggregate.h"
 
-extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int);
+extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int, const int64_t *);
 
 static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
-    PyObject *capsule, *rows, *queries;
+    PyObject *capsule, *rows, *queries, *coeffs = NULL;
+    int64_t coefficients[6];
     int op, flags;
-    if (!PyArg_ParseTuple(args, "OOOii:_aggregate_region", &capsule, &rows, &queries,
-                          &op, &flags)) return NULL;
+    if (!PyArg_ParseTuple(args, "OOOii|O:_aggregate_region", &capsule, &rows, &queries,
+                          &op, &flags, &coeffs)) return NULL;
+    if (op == AG_QUADRATIC) {
+        if (!coeffs || !PyTuple_CheckExact(coeffs) || PyTuple_Size(coeffs) != 6 ||
+            (flags & ~AG_SCALAR)) return za_return_fallback(module);
+        for (int i = 0; i < 6; i++) {
+            PyObject *c = PyTuple_GetItem(coeffs, i);
+            if (!PyLong_CheckExact(c)) return za_return_fallback(module);
+            int overflow;
+            coefficients[i] = PyLong_AsLongLongAndOverflow(c, &overflow);
+            if (overflow) return za_return_fallback(module);
+        }
+    } else if (coeffs) return za_return_fallback(module);
     const EponaAggregateProvider *provider = PyCapsule_GetPointer(capsule, EPONA_AGGREGATE_PROVIDER);
     if (!provider) return NULL;
     EponaAggregate batch = {0};
     PyObject *result = NULL;
     if (provider->prepare(rows, queries, op, flags, &batch))
-        result = za_aggregate(module, &batch, op, flags);
+        result = za_aggregate(module, &batch, op, flags, coefficients);
     PyMem_Free(batch.keys);
     if (result) return result;
     if (PyErr_Occurred()) {

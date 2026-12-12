@@ -4,7 +4,7 @@
 /* Private GIL-held hook/core bridge. Only the hook inspects container storage.
  * Keep the operation order in sync with aggregation.py and aggregation.zig. */
 #define EPONA_AGGREGATE_PROVIDER "epona.aggregate_provider.v1"
-enum { AG_EQ, AG_LT, AG_LE, AG_GT, AG_GE, AG_WINDOW, AG_PRODUCT, AG_ADD };
+enum { AG_EQ, AG_LT, AG_LE, AG_GT, AG_GE, AG_WINDOW, AG_PRODUCT, AG_ADD, AG_QUADRATIC };
 enum { AG_PAIRS = 1, AG_COUNT = 2, AG_SCALAR = 4 };
 typedef struct {
     size_t n, m, groups;

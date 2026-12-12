@@ -16,7 +16,7 @@ const Batch = extern struct {
     queries: [*]const i64,
     upper: [*]const i64,
 };
-const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add };
+const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic };
 const scalar = 4;
 
 const Row = struct {
@@ -41,7 +41,35 @@ fn prefix(rows: []const Row, key: i64, inclusive: bool) i128 {
     return if (lo == 0) 0 else rows[lo - 1].sum;
 }
 
-export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flags: c_int) k.Object {
+// After summing over v, the remaining expression is a polynomial in q.
+// Each of six terms has at most one i64 coefficient, two i64 factors
+// and n*m <= 2^34 repetitions. Even their absolute sum fits in i256.
+const Projection = struct {
+    constant: i256,
+    linear: i256,
+    square: i256,
+
+    fn project(values: []const i64, c: *const [6]i64) Projection {
+        const n: i256 = values.len;
+        const sum: i256 = simd.sumI64Wide(values);
+        var squares: i256 = 0;
+        if (c[3] != 0) {
+            for (values) |v| squares += @as(i128, v) * v;
+        }
+        // Basis: 1, v, q, v*v, v*q, q*q.
+        return .{
+            .constant = c[0] * n + c[1] * sum + c[3] * squares,
+            .linear = c[2] * n + c[4] * sum,
+            .square = c[5] * n,
+        };
+    }
+
+    fn at(self: Projection, q: i64) i256 {
+        return (self.square * q + self.linear) * q + self.constant;
+    }
+};
+
+export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flags: c_int, coeffs: *const [6]i64) k.Object {
     const op: Op = @enumFromInt(operation);
     const values = a.values[0..a.n];
     const queries = a.queries[0..a.m];
@@ -50,7 +78,16 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
     defer alloc.free(groups);
     defer alloc.free(rows);
     var total: i128 = 0;
+    var projection: Projection = undefined;
     switch (op) {
+        .quadratic => {
+            projection = Projection.project(values, coeffs);
+            if (flags & scalar != 0) {
+                var result: i256 = 0;
+                for (queries) |q| result += projection.at(q);
+                return k.boxRangeSum(result);
+            }
+        },
         .product, .add => {
             total = simd.sumI64Wide(values);
             if (flags & scalar != 0) {
@@ -78,6 +115,7 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
     if (output == null) return null;
     for (queries, 0..) |q, i| {
         const value: i256 = switch (op) {
+            .quadratic => projection.at(q),
             .eq => groups[@intCast(q)],
             .lt, .le => prefix(rows, q, op == .le),
             .gt, .ge => total - prefix(rows, q, op == .gt),

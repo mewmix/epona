@@ -3051,7 +3051,7 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     }
 
     if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != 2 ||
-                        batch_guard < -1 || batch_guard > 16)) {
+                        batch_guard < -1 || batch_guard > 2 * (AG_QUADRATIC + 1))) {
         PyErr_SetString(PyExc_ValueError, "invalid prepared batch guard");
         return NULL;
     }
