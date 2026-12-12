@@ -651,3 +651,50 @@ def test_weighted_and_vector(fn, isolated_gc):
     else:
         args = (pairs, values if fn is weighted_abs else pairs[::-1])
     check_batch(fn, args)
+
+
+def pair_distance(xs):
+    total = 0
+    for i in range(len(xs)):
+        for j in range(i+1, len(xs)):
+            total += abs(xs[j] - xs[i])
+    return total
+
+
+def inversions(xs):
+    total = 0
+    for i in range(len(xs)):
+        for j in range(i+1, len(xs)):
+            if xs[i] > xs[j]:
+                total += 1
+    return total
+
+
+def overlaps(rows, windows):
+    return [sum(1 for a, b in rows if a <= hi and lo <= b) for lo, hi in windows]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires immediate admission")
+@pytest.mark.parametrize("fn", [pair_distance, inversions, overlaps])
+def test_order(fn, isolated_gc):
+    xs = [-(1 << 63), (1 << 63)-1, -6, 0, 0, 5] * 32
+    windows = [(-8, -6), (-6, 0), (0, 0), (1, 6)] * 48
+    check_batch(fn, (windows, windows[::-1]) if fn is overlaps else (xs,))
+
+
+def weighted_overlap(rows, windows):
+    return [sum(w for a, b, w in rows if a <= hi and lo <= b) for lo, hi in windows]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_overlap_fallback(isolated_gc):
+    rows = [(1, 1, 2), (1, 4, -5), (0, 2, 1 << 62)] * 50
+    windows = [(1, 1), (0, 4), (3, 3)] * 40
+    expected = weighted_overlap(rows, windows)
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert weighted_overlap(rows, windows) == expected
+        assert hits(weighted_overlap) == 1
+        rows[0] = (3, 1, 4)
+        assert weighted_overlap(rows, windows)[1] == expected[1] + 2
+        assert hits(weighted_overlap) == 1

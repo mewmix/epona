@@ -10,7 +10,8 @@ from epona.tier3.reductions import bindings_valid, pending, reduction, sum_expre
 
 
 # Ordered as in native/aggregate.h. A sum of literal ones is a count.
-_OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadratic", "partition", "vector")
+_OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadratic", "partition", "vector",
+               "pair distance", "inversions", "closed overlap")
 _PAIRS, _COUNT, _SCALAR, _ZIP = 1, 2, 4, 8
 
 
@@ -23,12 +24,16 @@ class Plan(NamedTuple):
 
     @property
     def batch_guard(self):
+        if self.op in (11, 12):
+            return -2
         return 64 + self.op if self.flags & _ZIP else 1 + 2 * self.op + self.inner
 
     @property
     def strategy(self):
         if self.op == 0:
             return "hash"
+        if self.op >= 11:
+            return "order"
         if self.op == 9:
             return "partition"
         if self.coefficients:
@@ -52,14 +57,25 @@ def _vector(term, first, second):
 
 def match_aggregate(code, args, namespace, builtin_namespace):
     if (not hasattr(core, "_aggregate_region") or not hasattr(hook, "_aggregate_provider")
-            or len(args) not in (2, 3) or code.co_argcount != len(args)
+            or len(args) not in (1, 2, 3) or code.co_argcount != len(args)
             or any(type(arg) is not list and type(arg) is not tuple for arg in args)
-            or any(name not in ("sum", "append", "abs", "min", "max", "zip") for name in code.co_names)):
+            or any(name not in ("sum", "append", "abs", "min", "max", "zip", "len", "range") for name in code.co_names)):
+        return None
+    if len(args) == 1 and code.co_names[:2] != ("range", "len"):
         return None
     parts = reduction(code, namespace, builtin_namespace)
     if parts is None:
         return None
     outer, body, child = parts
+    if len(args) == 1:
+        distance = "abs" in code.co_names
+        step = ("total += abs(xs[j] - xs[i])" if distance else
+                "if xs[i] > xs[j]:\n                total += 1")
+        source = ("    total = 0\n    for i in range(len(xs)):\n"
+                  f"        for j in range(i+1, len(xs)):\n            {step}\n    return total")
+        if verify(code, "xs", source) and bindings_valid(code, namespace, builtin_namespace):
+            return Plan(0, 11 if distance else 12, _SCALAR)
+        return None
     domains = [outer[i-1] for i, inst in enumerate(outer) if inst.opname == "GET_ITER" and i]
     zipped = len(args) == 3
     if zipped:
@@ -86,7 +102,13 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         body = body[:-2]
     if zipped and (compares or not pair):
         return None
-    if pair and not compares:
+    if pair and child and len(compares) == 2 and all(op == "<=" for _, op in compares):
+        row, query = "a, b", "lo, hi"
+        predicate, expr = "a <= hi and lo <= b", "1"
+        flags, op = _PAIRS | _COUNT, 13
+        if body[0].arg == 3:
+            row, expr, flags = "a, b, w", "w", _PAIRS
+    elif pair and not compares:
         if not child or len(body) < 6 or body[0].arg != 2:
             return None
         first, second = body[1].argval, body[2].argval
@@ -188,6 +210,13 @@ def aggregate_runner(plan):
     provider = hook._aggregate_provider()
     inner, op, flags, child, coefficients = plan
 
+    if plan.batch_guard == -2:
+        def triangular(rows):
+            if pending(child):
+                return GUARD_FALLBACK
+            return core._aggregate_region(provider, rows, rows, op, flags)
+        return triangular
+
     if flags & _ZIP:
         def zipped(rows, weights, queries):
             if pending(child):
@@ -209,7 +238,7 @@ def aggregate_runner(plan):
 
 def describe_aggregate(plan, args):
     inner, op, flags, child, coefficients = plan
-    rows, queries = args[inner], args[1 - inner]
+    rows, queries = args[inner], args[0 if len(args) == 1 else 1 - inner]
     if flags & _ZIP:
         rows, queries = min(args[:2], key=len), args[2]
     cost = hook._aggregate_cost(rows, queries, op)

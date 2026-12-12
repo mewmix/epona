@@ -16,7 +16,7 @@ const Batch = extern struct {
     queries: [*]const i64,
     upper: [*]const i64,
 };
-const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic, piece, vector };
+const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic, piece, vector, distance, inversions, overlap };
 const scalar = 4;
 
 const Row = struct {
@@ -104,12 +104,30 @@ fn partition(rows: []const Row, stats: []const Moments, c: [*]const i64, q: i64)
         stats[rows.len].between(stats[b], c[14..20]).at(q);
 }
 
+// The sorted keys supply coordinate compression. The Fenwick tree stores
+// multiplicities of already visited positions, preserving original order.
+fn inversions(rows: []Row, values: []const i64) i128 {
+    for (rows) |*row| row.sum = 0;
+    var result: i128 = 0;
+    for (values, 0..) |value, i| {
+        const rank = boundary(rows, value, true);
+        result += i;
+        var j = rank;
+        while (j > 0) : (j &= j - 1) result -= rows[j - 1].sum;
+        j = rank;
+        while (j <= rows.len) : (j += j & (0 -% j)) rows[j - 1].sum += 1;
+    }
+    return result;
+}
+
 export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flags: c_int, coeffs: [*]const i64) k.Object {
     const op: Op = @enumFromInt(operation);
     const values = a.values[0..a.n];
     const queries = a.queries[0..a.m];
     var groups: []i128 = &.{};
     var rows: []Row = &.{};
+    var ends: []Row = &.{};
+    defer alloc.free(ends);
     var stats: []Moments = &.{};
     defer alloc.free(stats);
     defer alloc.free(groups);
@@ -151,6 +169,22 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
             rows = alloc.alloc(Row, a.n) catch return k.za_return_fallback(module);
             for (values, 0..) |v, i| rows[i] = .{ .key = a.keys[i], .sum = v };
             std.mem.sortUnstable(Row, rows, {}, Row.less);
+            if (op == .distance) {
+                var sum: i128 = 0;
+                for (rows, 0..) |row, i| sum += (@as(i128, i) * 2 + 1 - a.n) * row.key;
+                return k.boxRangeSum(sum);
+            }
+            if (op == .inversions) return k.boxRangeSum(inversions(rows, a.keys[0..a.n]));
+            if (op == .overlap) {
+                ends = alloc.alloc(Row, a.n) catch return k.za_return_fallback(module);
+                for (values, 0..) |v, i| ends[i] = .{ .key = a.keys[a.n + i], .sum = v };
+                std.mem.sortUnstable(Row, ends, {}, Row.less);
+                var ended: i128 = 0;
+                for (ends) |*row| {
+                    ended += row.sum;
+                    row.sum = ended;
+                }
+            }
             if (op == .piece) {
                 stats = alloc.alloc(Moments, rows.len + 1) catch return k.za_return_fallback(module);
                 stats[0] = .{};
@@ -175,6 +209,8 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
     if (output == null) return null;
     for (queries, 0..) |q, i| {
         const value: i256 = switch (op) {
+            .distance, .inversions => unreachable,
+            .overlap => prefix(rows, a.upper[i], true) - prefix(ends, q, false),
             .vector => projection.at(q) + second.at(a.upper[i]),
             .quadratic => projection.at(q),
             .piece => partition(rows, stats, coeffs, q),

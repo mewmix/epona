@@ -115,7 +115,7 @@ class Tier3Pipeline:
                 and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
-        if (len(sample_args) in (2, 3) and len(code.co_code) <= 512
+        if (len(sample_args) in (1, 2, 3) and len(code.co_code) <= 512
                 and all(type(a) is list or type(a) is tuple for a in sample_args)
                 and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
             return
@@ -773,7 +773,7 @@ class Tier3Pipeline:
             plan = match_set_region(code, sample_args, fn.__globals__, fn.__builtins__) if type(fn) is types.FunctionType else None
             if plan is not None:
                 return {"eligible": True, "qualname": code.co_qualname, **describe_set_region(plan, sample_args)}
-        if type(fn) is types.FunctionType and len(sample_args) in (2, 3):
+        if type(fn) is types.FunctionType and len(sample_args) in (1, 2, 3):
             from epona.tier3.aggregation import describe_aggregate, match_aggregate
 
             plan = match_aggregate(code, sample_args, fn.__globals__, fn.__builtins__)

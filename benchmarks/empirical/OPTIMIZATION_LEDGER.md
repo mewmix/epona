@@ -661,3 +661,7 @@ Test whether three inclusive pieces can share one sorted prefix table. On 3.12.1
 ### Algebraic frontier 5 — Project weighted and two-coordinate reductions
 
 Test whether weighted mass, first and second moments and two independent projections can replace the inner loop. All 94 focused tests pass on CPython 3.12.14, including first-call hits for truncated zip, weighted absolute errors, two-coordinate squared norms and dot products. The private capsule moved to v2 to carry an optional weight column. Coefficients above 2^22 in weighted terms decline. Arbitrary dimension, weight placement and cross-coordinate products remain open.
+
+### Algebraic frontier 6 — Count ordered ranks and project closed intervals
+
+The sorted index supports strict inversions via prefix multiplicity, unordered absolute differences via rank coefficients and closed interval probes via two endpoint sums. CPython 3.12.14 passed 98 focused tests including ties, signed overlap weights, touching endpoints and reversed intervals falling back. Ordered all-pairs sums use the existing two-domain scalar shape. General multidimensional dominance and alternate index-loop spellings remain deferred.

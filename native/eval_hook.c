@@ -657,6 +657,8 @@ static int screen_code(PyCodeObject *code, int *has_loop) {
 }
 
 static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int nargs) {
+    if (nargs == 1 && args[0] && exact_sequence_size(args[0]) >= 0 && epona_two_iterators(code))
+        return 1;
     if (nargs == 3 && args[0] && args[1] && args[2] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
         exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) return 1;
@@ -1005,6 +1007,8 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
         }
         return large ? MATH_NOW : MATH_NORMAL;
     }
+    if (code->co_argcount == 1 && (meta->flags & META_FLAG_HAS_LOOP) &&
+        exact_sequence_size(args[0]) >= 128 && epona_two_iterators(code)) return MATH_NOW;
     if (code->co_argcount == 3 && args[1] && args[2] && epona_sum_generator(code)) {
         Py_ssize_t n = exact_sequence_size(args[0]), w = exact_sequence_size(args[1]);
         Py_ssize_t m = exact_sequence_size(args[2]);
@@ -1037,6 +1041,10 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
 }
 
 static int batch_profitable(int guard, PyObject *const *args) {
+    if (guard == -2) {
+        Py_ssize_t n = args[0] ? exact_sequence_size(args[0]) : -1;
+        return n >= 128 && n <= 131072;
+    }
     if (!args[0] || !args[1]) return 0;
     if (guard >= 64) {
         if (!args[2]) return 0;
@@ -3070,8 +3078,8 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     }
 
     int zipped = batch_guard == 64 + AG_QUADRATIC || batch_guard == 64 + AG_PIECE;
-    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : 2) ||
-                        batch_guard < -1 || (!zipped && batch_guard > 2 * (AG_VECTOR + 1)))) {
+    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : batch_guard == -2 ? 1 : 2) ||
+                        batch_guard < -2 || (!zipped && batch_guard > 2 * (AG_OVERLAP + 1)))) {
         PyErr_SetString(PyExc_ValueError, "invalid prepared batch guard");
         return NULL;
     }

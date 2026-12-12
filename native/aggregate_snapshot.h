@@ -4,14 +4,14 @@
 static int aggregate_cost(PyObject *rows, PyObject *queries, int op,
                           double *prepare, double *stock) {
     Py_ssize_t n = exact_sequence_size(rows), m = exact_sequence_size(queries);
-    if (op < AG_EQ || op > AG_VECTOR || n <= 0 || m <= 0 ||
+    if (op < AG_EQ || op > AG_OVERLAP || n <= 0 || m <= 0 ||
         n > 262144 || m > 262144 - n) return 0;
     /* Nanosecond estimates include dispatch, conversion and boxing. */
     *prepare = 4000.0 + 14.0 * n + 32.0 * m;
     if (op == AG_EQ) *prepare += 55.0 * (n + m);
     else if (op == AG_VECTOR) *prepare += 25.0 * n + 50.0 * m;
     else if (op == AG_QUADRATIC) *prepare += 4.0 * n + 24.0 * m;
-    else if (op <= AG_WINDOW || op == AG_PIECE) {
+    else if (op <= AG_WINDOW || op >= AG_DISTANCE || op == AG_PIECE) {
         int levels = 0;
         for (Py_ssize_t size = n; size; size >>= 1) levels++;
         *prepare += (op == AG_PIECE ? 16.0 : 6.0) * levels * (n + (op == AG_WINDOW || op == AG_PIECE ? 2 : 1) * m);
@@ -54,9 +54,11 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
         }
     }
     /* The caller owns the single allocation even on a late guard miss. */
-    a->keys = PyMem_Malloc((2*n + 2*m) * sizeof(int64_t));
+    /* For overlap keep starts and ends adjacent, followed by the weights. */
+    size_t endpoints = op == AG_OVERLAP ? 2*n : n;
+    a->keys = PyMem_Malloc((endpoints + n + 2*m) * sizeof(int64_t));
     if (!a->keys) return 0;
-    a->values = a->keys + n;
+    a->values = a->keys + endpoints;
     a->queries = a->values + n;
     a->upper = a->queries + m;
     SetKey *table = NULL;
@@ -71,7 +73,7 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
     for (int outer = 0; outer <= 1; outer++) {
         PyObject *domain = outer ? queries : rows;
         int list = PyList_CheckExact(domain);
-        int pair = outer ? (op == AG_WINDOW || op == AG_VECTOR) : flags & AG_PAIRS;
+        int pair = outer ? (op == AG_WINDOW || op == AG_VECTOR || op == AG_OVERLAP) : flags & AG_PAIRS;
         int64_t *keys = outer ? a->queries : a->keys;
         for (size_t i = 0; i < (outer ? m : n); i++) {
             PyObject *item = set_row_at(domain, list, (Py_ssize_t)i);
@@ -79,7 +81,8 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
             if (!outer && weights) {
                 value = set_row_at(weights, PyList_CheckExact(weights), (Py_ssize_t)i);
             } else if (pair) {
-                if (exact_sequence_size(item) != 2) goto done;
+                int triple = !outer && op == AG_OVERLAP && !(flags & AG_COUNT);
+                if (exact_sequence_size(item) != (triple ? 3 : 2)) goto done;
                 key = set_row_at(item, PyList_CheckExact(item), 0);
                 value = set_row_at(item, PyList_CheckExact(item), 1);
             }
@@ -97,12 +100,20 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
                 keys[i] = id;
             } else if (!aggregate_integer(key, &keys[i])) goto done;
             if (!outer) {
-                if (flags & AG_COUNT) {
+                if (op == AG_OVERLAP) {
+                    if (!pair || !aggregate_integer(value, &keys[n+i]) || keys[i] > keys[n+i]) goto done;
+                    if (flags & AG_COUNT) a->values[i] = 1;
+                    else if (!aggregate_integer(set_row_at(item, PyList_CheckExact(item), 2),
+                                                &a->values[i])) goto done;
+                } else if (flags & AG_COUNT) {
                     if (pair && !aggregate_integer(value, &a->values[i])) goto done;
                     a->values[i] = 1;
                 } else if (!pair && !table && !weights) a->values[i] = keys[i];
                 else if (!aggregate_integer(value, &a->values[i])) goto done;
-            } else if (pair && !aggregate_integer(value, &a->upper[i])) goto done;
+            } else if (pair) {
+                if (!aggregate_integer(value, &a->upper[i])) goto done;
+                if (op == AG_OVERLAP && keys[i] > a->upper[i]) goto done;
+            }
         }
     }
     ok = 1;
