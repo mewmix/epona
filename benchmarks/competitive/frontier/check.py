@@ -42,3 +42,14 @@ def audit(rows):
 
 if __name__ == "__main__":
     audit(load(sys.argv[1]))
+
+
+def verify_ape(rows):
+    assert all(r.get("exit")==0 for r in rows)
+    assert len({r["help"] for r in rows if r["panel"]=="ape-help"})==1
+    assert len({r["contracts"] for r in rows if r["panel"] in ("ape-compile","ape-cached")})==1
+    scenarios = [r for r in rows if r["panel"] in ("ape-test","ape-foundry","ape-script")]
+    assert len({json.dumps(r["state"]["canonical"],sort_keys=True) for r in scenarios})==1
+    for panel in ("ape-test","ape-foundry","ape-script"):
+        for key in ("trace","gas","signed_bytes"):
+            assert len({r["state"][key] for r in scenarios if r["panel"]==panel})==1

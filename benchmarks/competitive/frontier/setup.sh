@@ -12,7 +12,8 @@ for pair in c12:3.12.14 c14:3.14.10 pp:pypy@3.12.14 ape:3.12.14; do
     uv venv --python "${pair#*:}" "$envdir"
     uv pip sync --python "$envdir/bin/python" "$F/locks/${pair%:*}.txt"
 done
-npm install --prefix "$W" --ignore-scripts @foundry-rs/anvil-linux-amd64@1.5.1
+cp benchmarks/competitive/ethereum/package*.json "$W/"
+npm ci --prefix "$W" --ignore-scripts
 ln -sf "$W/node_modules/@foundry-rs/anvil-linux-amd64/bin/anvil" "$W/bin/anvil"
 curl -fsSL 'https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v0.8.28+commit.7893614a' -o "$HOME/.solcx/solc-v0.8.28"
 echo "9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  $HOME/.solcx/solc-v0.8.28" | sha256sum -c -

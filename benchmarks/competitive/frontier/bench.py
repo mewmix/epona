@@ -99,7 +99,7 @@ def execute(panel, cohort, mode, block, root):
     cmd = [venv/"python", Path(__file__).resolve(), "worker", panel, mode, out]
     if panel.startswith("ape-"):
         cwd = root / "project"
-        source = C / "ethereum/project" if panel == "ape-compile" else W / "compiled"
+        source = W / "fixture" if panel == "ape-compile" else W / "compiled"
         shutil.copytree(source, cwd)
         env.pop("PYTEST_DISABLE_PLUGIN_AUTOLOAD")
         env.update(PYTHONPATH=f"{src}:{F}:{cwd}", FRONTIER_RESULT=str(root/"state.json"))
@@ -116,6 +116,11 @@ def execute(panel, cohort, mode, block, root):
             row["log"] = (process.stdout+process.stderr).decode(errors="replace")[-1800:]
         elif mode == "direct" or panel == "ape-help":
             row["help"] = digest(process.stdout)
+        if panel in ("ape-compile","ape-cached") and not process.returncode:
+            manifest = json.loads((cwd/".build/__local__.json").read_text())
+            types = manifest["contractTypes"]
+            assert {"Store","Cash","Ticket","Vault"} <= types.keys()
+            row["contracts"] = digest(json.dumps(types, sort_keys=True))
         if (root/"state.json").exists():
             row["state"] = json.loads((root/"state.json").read_text())
     except subprocess.TimeoutExpired:

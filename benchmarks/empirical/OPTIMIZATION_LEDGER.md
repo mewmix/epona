@@ -630,3 +630,7 @@ Pilot in 32 fresh interpreters. All available first and repeated results agreed.
 ### 2026-12-12 — Verify instrumented pyperformance workers and reproduce the independent panel
 
 All 280 fresh workers returned activation sidecars and pyperf results. Seven interleaved blocks for the five existing official definitions, one warmup then one value. Precompiled warm geometric means 1.081x on 3.12 and 1.106x on 3.14. This small panel is not the full suite. Compilation may still occur on the second invocation. Additional definition probes follow.
+
+### 2026-12-12 — Qualify genuine Ape CLI, compilation and local provider lifecycles
+
+154 fresh processes. All exits clean, help, compiled contract records and canonical scenarios agreed, including per-provider gas and trace checks. The first fixture used a balance getter shadowed by Ape and an invalid ape.plugins reference. Fixed only the new fixture and driver before timing. Median paired precompiled test ratio 1.008x [0.954, 1.036]. Anvil includes frame traversal unavailable in eth-tester. Additional test blocks scheduled due to uncertainty.
