@@ -722,3 +722,13 @@ def test_joins(fn, convert, isolated_gc):
         rows = list(zip(rows, [-(1 << 63), 0] * 200))
         probes = list(zip(probes, [(1 << 63)-1, -7] * 230))
     check_batch(fn, (rows, probes))
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_derive_statistics():
+    from epona.tier3.aggregation import match_aggregate
+    for fn, required in [(weighted_abs, (0, 1)), (bilinear, (1,)), (grouped_square, (0, 1, 2))]:
+        plan = match_aggregate(fn.__code__, ([], []), fn.__globals__, fn.__builtins__)
+        assert plan.moments.required_orders == required
+        assert plan.moments.grouped == (fn is grouped_square)
+        assert plan.moments.weighted == (fn is weighted_abs)

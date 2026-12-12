@@ -1,5 +1,7 @@
 """Bounded polynomial arithmetic on inclusive integer partitions of v - q."""
 
+from epona.tier3.ir import MomentIR
+
 # Order shared with Projection.project in native/aggregation.zig.
 _BASIS = ((0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2))
 
@@ -133,7 +135,7 @@ def _conditional(term, name):
     return [(cut, a[0][0][1]), (_END, b[0][0][1])], text, "" if split else test
 
 
-def polynomial(term, name):
+def polynomial(term, name, *, weighted=False, grouped=False):
     """Derive moments and a compiler witness. The caller checks the entire region."""
     if not 1 <= len(term) <= 32:
         return None
@@ -148,11 +150,13 @@ def polynomial(term, name):
         if not match:
             return None
         parts, text = match
+    if weighted and any(abs(c) > 1 << 22 for _, p in parts for c in p):
+        return None
     if len(parts) == 1:
-        return parts[0][1], text, predicate
+        return MomentIR((parts[0][1],), (), weighted, grouped), text, predicate
     if len(parts) == 2:
         parts.insert(1, (parts[0][0], _ZERO))
     (a, first), (b, mid), (_, last) = parts
     if -(1 << 63) <= a <= b < 1 << 63:
-        return (a, b) + first + mid + last, text, predicate
+        return MomentIR((first, mid, last), (a, b), weighted, grouped), text, predicate
     return None

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from epona.native_loader import GUARD_FALLBACK, core, hook
+from epona.tier3.ir import MomentIR
 from epona.tier3.moments import polynomial
 from epona.tier3.reductions import bindings_valid, pending, reduction, sum_expression, verify
 
@@ -20,7 +21,7 @@ class Plan(NamedTuple):
     op: int
     flags: int
     child: object = None
-    coefficients: tuple[int, ...] = ()
+    moments: MomentIR | None = None
 
     @property
     def batch_guard(self):
@@ -36,7 +37,7 @@ class Plan(NamedTuple):
             return "order"
         if self.op == 9:
             return "partition"
-        if self.coefficients:
+        if self.moments:
             return "moments"
         return "prefix" if self.op <= 5 else "factor"
 
@@ -47,12 +48,29 @@ def _vector(term, first, second):
         return None
     for i in range(1, len(term)-1):
         a = polynomial(term[:i], first)
-        if not a or len(a[0]) != 6:
+        if not a or a[0].cuts:
             continue
         b = polynomial(term[i:-1], second)
-        if b and len(b[0]) == 6:
-            return a[0] + b[0], f"({a[1]} + {b[1].replace('v', 'u').replace('q', 'r')})"
+        if b and not b[0].cuts:
+            moments = MomentIR(a[0].projections + b[0].projections, (), False, False)
+            return moments, f"({a[1]} + {b[1].replace('v', 'u').replace('q', 'r')})"
     return None
+
+
+def _select_projection(moments):
+    if moments.grouped:
+        return 14, moments
+    if moments.cuts:
+        return 9, moments
+    if len(moments.projections) > 1:
+        return 10, moments
+    # Keep the cheaper SIMD-only plans even after algebraic cancellation.
+    if not moments.weighted:
+        if moments.projections[0] == (0, 0, 0, 0, 1, 0):
+            return _OPERATIONS.index("*"), None
+        if moments.projections[0] == (0, 1, 1, 0, 0, 0):
+            return _OPERATIONS.index("+"), None
+    return 8, moments
 
 
 def match_aggregate(code, args, namespace, builtin_namespace):
@@ -67,6 +85,8 @@ def match_aggregate(code, args, namespace, builtin_namespace):
     if parts is None:
         return None
     outer, body, child = parts
+    if not body:
+        return None
     if len(args) == 1:
         distance = "abs" in code.co_names
         step = ("total += abs(xs[j] - xs[i])" if distance else
@@ -103,7 +123,7 @@ def match_aggregate(code, args, namespace, builtin_namespace):
     compares = [(i, ins.argval) for i, ins in enumerate(body) if ins.opname == "COMPARE_OP"]
     query = "q"
     update = ""
-    coefficients = ()
+    moments = None
     if "sum" not in code.co_names:
         if len(body) < 5 or body[-2].argrepr not in ("+", "+="):
             return None
@@ -113,12 +133,12 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         return None
     if pair and child and len(child.co_freevars) == 2 and compares == [(5, "==")]:
         start = next((i+1 for i, ins in enumerate(body) if ins.opname == "JUMP_BACKWARD"), 7)
-        result = polynomial(body[start:], body[2].argval)
-        if not result or len(result[0]) != 6:
+        result = polynomial(body[start:], body[2].argval, grouped=True)
+        if not result or result[0].cuts:
             return None
-        coefficients, expr, _ = result
+        moments, expr, _ = result
         target = "a" if body[4].argval == child.co_freevars[0] else "z"
-        query, predicate, op = f"{target}, q", f"key == {target}", 14
+        query, predicate = f"{target}, q", f"key == {target}"
     elif pair and child and len(compares) == 2 and all(op == "<=" for _, op in compares):
         row, query = "a, b", "lo, hi"
         predicate, expr = "a <= hi and lo <= b", "1"
@@ -134,18 +154,15 @@ def match_aggregate(code, args, namespace, builtin_namespace):
             result = _vector(term, first, second)
             if not result:
                 return None
-            coefficients, expr = result
-            row, query, op = "v, u", "q, r", 10
+            moments, expr = result
+            row, query = "v, u", "q, r"
         else:
             if term[-1].argrepr != "*" or term[0].argval != second:
                 return None
-            result = polynomial(term[1:-1], first)
+            result = polynomial(term[1:-1], first, weighted=True)
             if not result or result[2]:
                 return None
-            coefficients, text, _ = result
-            if any(abs(c) > 1 << 22 for c in coefficients[-(18 if len(coefficients) == 20 else 6):]):
-                return None
-            op = 9 if len(coefficients) == 20 else 8
+            moments, text, _ = result
             row, expr = "v, w", f"w * {text}"
             flags = _ZIP if zipped else _PAIRS
         predicate = ""
@@ -156,8 +173,7 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         result = polynomial(body[1:], body[0].argval)
         if not result:
             return None
-        coefficients, expr, predicate = result
-        op = 9 if len(coefficients) == 20 else 8
+        moments, expr, predicate = result
     elif compares:
         expr = "v"
         if body[-1].opname == "LOAD_CONST":
@@ -187,15 +203,9 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         result = polynomial(term, body[0].argval)
         if result is None:
             return None
-        coefficients, expr, predicate = result
-        # Keep the cheaper SIMD-only plans even after algebraic cancellation.
-        if coefficients == (0, 0, 0, 0, 1, 0):
-            op, coefficients = _OPERATIONS.index("*"), ()
-        elif coefficients == (0, 1, 1, 0, 0, 0):
-            op, coefficients = _OPERATIONS.index("+"), ()
-        else:
-            op = 9 if len(coefficients) == 20 else 8
-        predicate = ""
+        moments, expr, predicate = result
+    if moments:
+        op, moments = _select_projection(moments)
     domain = f"{row} in zip(rows, weights)" if zipped else f"{row} in rows"
     if "sum" not in code.co_names and "append" not in code.co_names:
         if predicate:
@@ -219,13 +229,14 @@ def match_aggregate(code, args, namespace, builtin_namespace):
     parameters = "rows, weights, queries" if zipped else ("rows, queries", "queries, rows")[inner]
     if (verify(code, parameters, source)
             and bindings_valid(code, namespace, builtin_namespace)):
-        return Plan(inner, op, flags, child, coefficients)
+        return Plan(inner, op, flags, child, moments)
     return None
 
 
 def aggregate_runner(plan):
     provider = hook._aggregate_provider()
-    inner, op, flags, child, coefficients = plan
+    inner, op, flags, child, moments = plan
+    coefficients = moments.lower() if moments else ()
 
     if plan.batch_guard == -2:
         def triangular(rows):
@@ -254,7 +265,8 @@ def aggregate_runner(plan):
 
 
 def describe_aggregate(plan, args):
-    inner, op, flags, child, coefficients = plan
+    inner, op, flags, child, moments = plan
+    coefficients = moments.lower() if moments else ()
     rows, queries = args[inner], args[0 if len(args) == 1 else 1 - inner]
     if flags & _ZIP:
         rows, queries = min(args[:2], key=len), args[2]
@@ -262,7 +274,9 @@ def describe_aggregate(plan, args):
     report = dict(dispatch_mode="python", operation="count" if flags & _COUNT else "sum",
                   inner_argument=inner, expression=_OPERATIONS[op], representation=plan.strategy)
     if coefficients:
-        report["coefficients"] = coefficients
+        report.update(coefficients=coefficients, moment_orders=moments.required_orders,
+                      cuts=moments.cuts, weighted=moments.weighted, grouped=moments.grouped,
+                      arithmetic="i64 inputs, i256 projection")
     if cost:
         prepare, stock = cost
         report.update(estimated_preparation_ns=prepare, estimated_stock_ns=stock)

@@ -669,3 +669,7 @@ The sorted index supports strict inversions via prefix multiplicity, unordered a
 ### Algebraic frontier 7 — Aggregate duplicate joins and count existence predicates
 
 Group exact keys once and project the requested polynomial at each probe. Semi and anti counts preserve probe multiplicity. Homogeneous integer, byte and Unicode keys passed. Initial matrix failed 29 tests each on CPython 3.13 and 3.15 because GET_ITER multiplicity varied. Propose domain order from argument loads and keep full witness equality. After repair, focused passes on 3.11 through 3.15 were 65, 107, 106, 107, 106 respectively. Skips were 42, 0, 1, 0, 1. Short-circuit skew remains a profitability risk for membership.
+
+### Algebraic frontier 8 — Lower bounded moment IR through the existing batch bridge
+
+The bytecode interpreter produces one IR descriptor carrying partitions, weight and grouping roles, and independent coordinate projections. Derive required moment orders from nonzero columns and select the cheaper product/add plans after cancellation. Offline SymPy expansion verified weighted partition additivity and rank coefficients. Focused suite passes across 3.11–3.15 were 65, 108, 107, 108 and 107. No additional runtime dependency.
