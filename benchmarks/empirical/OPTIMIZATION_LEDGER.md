@@ -618,3 +618,7 @@ order, and changes in selectivity after attachment.
 ### 2026-12-12 — Workload frontier, runtime probes
 
 Research only at e61cf9a. See competitive/frontier and competitive/results/workload-frontier for locked cohorts, activation timings, perf denial, PyPy and 3.14 Ethereum build failures and dated download counts. CinderX auto compiled the arithmetic probe. This is an activation check, no performance claim.
+
+### 2026-12-12 — Reproduce competitive controls across isolated tiers and runtime cohorts
+
+Seven randomized blocks, 126 processes, five existing fixtures. All output digests agreed across both cohorts. See frontier/check.py controls and results/workload-frontier/controls.jsonl.gz. Keep this intentionally math-heavy panel separate from application aggregates.

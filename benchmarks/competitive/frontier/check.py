@@ -1,0 +1,44 @@
+"""Audit every sample, including errors, before constructing any ratios."""
+import gzip
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+from statistics import median
+
+B = Path(__file__).resolve().parents[1] / "results/workload-frontier"
+
+
+def load(label):
+    with gzip.open(B/(label+".jsonl.gz"), "rt") as f:
+        return [json.loads(line) for line in f]
+
+
+def audit(rows):
+    outputs = defaultdict(set)
+    times = defaultdict(list)
+    errors = defaultdict(set)
+    for row in rows:
+        key = (row["panel"],row["cohort"],row["mode"])
+        times[key].append(row["process"])
+        if row.get("exit") != 0 or "log" in row:
+            errors[key].add(row.get("log", "failure")[-200:])
+        for name, data in row.get("cases", {}).items():
+            if "error" in data:
+                errors[key+(name,)].add(data["error"][-150:])
+            else:
+                for phase in ("first", "warm"):
+                    outputs[name].add(data[phase]["digest"])
+        if "state" in row:
+            outputs[row["panel"]].add(json.dumps(row["state"]["canonical"], sort_keys=True))
+        if "help" in row:
+            outputs["help"].add(row["help"])
+    for key, series in sorted(times.items()):
+        print(*key,len(series),round(median(series),4))
+    print("Errors",dict(errors))
+    print("Disagreements",{k:len(v) for k,v in outputs.items() if len(v)>1})
+    return errors, outputs
+
+
+if __name__ == "__main__":
+    audit(load(sys.argv[1]))
