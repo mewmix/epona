@@ -109,11 +109,11 @@ def _operand(ins, params):
     return None
 
 
-def _token(value):
-    return f"p{value[0]}" if type(value) is tuple else str(value)
+def _token(value, names):
+    return names[value[0]] if type(value) is tuple else str(value)
 
 
-def _term(body, index, params):
+def _term(body, index, params, names):
     """Map the one straight-line expression to the existing polynomial proof."""
     from epona.tier3.ir import IRInst
     from epona.tier3.kernel_matcher import _eval_poly_term, _i64_operand
@@ -130,7 +130,7 @@ def _term(body, index, params):
         elif value is not None:
             regs[reg] = (IRInst("load_slot", reg, args=value) if type(value) is tuple
                          else IRInst("const_i64", reg, args=(value,)))
-            text = _token(value)
+            text = _token(value, names)
         elif ins.opname == "BINARY_OP" and ins.argrepr in binary and len(stack) >= 2:
             right, y = stack.pop()
             left, x = stack.pop()
@@ -164,6 +164,10 @@ def match_range(code, args, namespace, builtin_namespace):
         return None
     outer, body, child = parts
     params = {name: i for i, name in enumerate(code.co_varnames[:len(args)])}
+    # CPython orders the generator's free variables lexically. Keep argument
+    # positions for native operands but use their name ranks in the witness.
+    order = sorted(params)
+    names = [f"p{order.index(name)}" for name in params]
     start = next((i for i, x in enumerate(outer) if x.opname == "LOAD_GLOBAL" and x.argval == "range"), None)
     if start is None or (body and (body[0].opname != "STORE_FAST" or body[0].argval in params)):
         return None
@@ -177,7 +181,7 @@ def match_range(code, args, namespace, builtin_namespace):
         bounds.append(operand)
     if not 1 <= len(bounds) <= 3:
         return None
-    call = f"range({', '.join(map(_token, bounds))})"
+    call = f"range({', '.join(_token(x, names) for x in bounds)})"
     domain = f"i in {call}"
     if len(bounds) == 1:
         bounds.insert(0, 0)
@@ -188,7 +192,7 @@ def match_range(code, args, namespace, builtin_namespace):
         term = "i", (0, 1, 0, 0), None
         source = f"    return sum({call})"
     elif "sum" in code.co_names:
-        term = _term(body[1:], body[0].argval, params)
+        term = _term(body[1:], body[0].argval, params, names)
         if term is None:
             return None
         source = f"    return {sum_expression(term[0], domain, child)}"
@@ -196,12 +200,12 @@ def match_range(code, args, namespace, builtin_namespace):
         seed = _operand(outer[0], params)
         if type(seed) is not int or not -5 <= seed <= 256 or body[-2].argrepr not in ("+=", "+"):
             return None
-        term = _term(body[2:-2], body[0].argval, params)
+        term = _term(body[2:-2], body[0].argval, params, names)
         if term is None:
             return None
         update = "total += " if body[-2].argrepr == "+=" else "total = total + "
         source = f"    total = {seed}\n    for {domain}:\n        {update}{term[0]}\n    return total"
-    if not verify(code, ", ".join(f"p{i}" for i in range(len(args))), source):
+    if not verify(code, ", ".join(names), source):
         return None
     if not bindings_valid(code, namespace, builtin_namespace):
         return None

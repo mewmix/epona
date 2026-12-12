@@ -351,6 +351,10 @@ def list_affine(start, stop, step, a):
     return sum([a * i + 2 for i in range(start, stop, step)])
 
 
+def generator_affine(start, stop, step, scale, bias):
+    return sum(scale * i + bias for i in range(start, stop, step))
+
+
 def generator_floor(n, a, b):
     return sum((a * i + 3) // b for i in range(n))
 
@@ -366,6 +370,7 @@ def test_first_call_closed_forms_and_differential(isolated_gc):
 
     cases = [(polynomial, (10000,)), (generator_poly, (20000, -2, -3, 7)),
              (list_affine, (0, 20000, 2, -3)), (generator_floor, (12000, 5, 11)),
+             (generator_affine, (150000, -150000, -3, 7, -19)),
              (bare_range, (20000,)), (constant, ())]
     expected = [fn(*args) for fn, args in cases]
     rng = random.Random(35)
