@@ -261,3 +261,47 @@ def test_math_attribute_guard_and_trace_events(monkeypatch):
         assert "call" in seen and "return" in seen
         monkeypatch.setattr(math, "sqrt", lambda x: 42)
         assert root(4.) == 42
+
+
+def test_compiler_free_float_boundaries(monkeypatch):
+    from epona.tier3 import compiler
+
+    # Exercise the VM even on machines with ziglang installed.
+    monkeypatch.setattr(compiler, "find_zig_executable", lambda: None)
+
+    def quotient(a, b):
+        return a // b, a % b
+
+    def divide(a, b):
+        return a / b
+
+    def less(a, b):
+        return a < b
+
+    def convert(x):
+        return int(x)
+
+    values = [0., -0., 1., -3., math.inf, -math.inf, math.nan, 5e-324, -5e-324,
+              sys.float_info.min, sys.float_info.max]
+    samples = [(421921819685.27045, 1.5661471693233366)]
+    samples.extend((a, b) for a in values for b in values if b)
+    expected = [(tuple(x.hex() for x in quotient(a, b)), divide(a, b).hex(), less(a, b))
+                for a, b in samples]
+    with epona.install(hot_threshold=1, enable_disk_cache=False) as runtime:
+        for (a, b), (pair, ratio, order) in zip(samples, expected):
+            assert tuple(x.hex() for x in quotient(a, b)) == pair
+            assert divide(a, b).hex() == ratio
+            assert less(a, b) is order
+        for zero in (0., -0.):
+            for fn in (divide, quotient):
+                with pytest.raises(ZeroDivisionError):
+                    fn(-1., zero)
+        for x in values:
+            if math.isfinite(x):
+                assert convert(x) == int(x)
+            else:
+                with pytest.raises(ValueError if math.isnan(x) else OverflowError):
+                    convert(x)
+        assert epona.hook.code_stats(quotient.__code__)["hits"] == len(samples)
+        assert any(row["tier"] == "tier3-vm" and row["qualname"].endswith(".quotient")
+                   for row in runtime.stats()["tier3"]["functions"])

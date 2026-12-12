@@ -681,3 +681,7 @@ Executed ten upstream workloads in 63 timed fresh processes and separate stock p
 ### Algebraic frontier 10 — Qualify bounded algebraic plans and compact plain snapshots
 
 Seven randomized process blocks verified unchanged functions against stock, 5a7cc1e and independent manual Python and Zig. Full synthetic panels reached 19.3–24.0× on 3.12–3.15. The two-loop 3.11 panel reached 7.9×. No qualifying native-hit misses. The separate final recheck also matched all outputs. Initial warm squared error lost 5–7%, recovered to within 1% by omitting unused columns. Cold overhead, small declines, short-circuit membership regressions and zero application exposure preclude production recommendation. Twelve-suite passes totaled 703 across five versions with pinned Zig. A no-Zig float signed-zero failure also occurs on the baseline. See docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md for hypotheses, exactness, limits, raw evidence and reproduction.
+
+### Semantic lifting 8 — Restore signed zero and quotient rounding in the compiler-free VM
+
+Base ed85fb7 returned +0.0 for -0.0 // 3.0 in tier3-vm. Adding opposite signed zeros erased the sign. Return copysign directly on zero and use CPython's near-integral quotient correction, matching the generated backend. On 3.11–3.15 both focused tests passed, including 100 VM quotient hits per interpreter with Zig discovery disabled, subnormals, infinities, NaNs, signed-zero exceptions, comparison, conversion and boxing. No new kernel.
