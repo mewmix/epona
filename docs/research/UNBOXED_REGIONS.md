@@ -86,3 +86,99 @@ python benchmarks/independent/paired_objects.py \
   --cpu 0 --blocks 7 --case packets --case regex --case sensor \
   --calls 12 --output /tmp/region-short.json
 ```
+
+## Projecting dictionary rows
+
+The same VM record operations also consume exact lists and tuples of exact
+dictionaries on CPython 3.12. Admission currently requires one positional
+input, one iteration, no closure, at most 512 bytecode bytes, 128 through
+262,144 rows and one to eight literal string field names. Each projected
+field has a typed slot so the existing initialization proof covers reads
+in conditional blocks and through local aliases. The projected columns
+do not determine the dictionary's length or iteration order. Operations
+that require the full object, including returning a field by identity,
+stay in Python.
+
+The guarded hook checks every row under the GIL. Only CPython tables with
+exact Unicode keys qualify. A cached entry position is usable only when
+the entry holds the actual requested key. Reordered, split or separately
+decoded keys use the existing guarded dictionary lookup. General-key
+tables, dict subclasses, missing keys, integer subclasses, booleans,
+noncompact integers and other projected value types cause fallback.
+Unreferenced values can have arbitrary types. Each call packs just the
+requested compact integers as native-endian signed 32-bit fields. The
+VM widens them to checked i64 values. The temporary buffer is bounded by
+8 MiB and released on every exit. No row or value is cached across calls.
+
+One private append-only integer list with a single ownership transfer can
+be reduced to checked sum and count slots. Mutation through another name,
+escaping the list, or an unsupported read prevents this rewrite. Python
+replays the original loop after a guard failure, so a missing key on an
+untaken branch raises no error. A callback that changes a later row sees
+the original objects. The tests include equality collisions, heterogeneous
+values, callback ordering, repeated aliases, key deletion and reinsertion,
+arbitrary-precision overflow, and preservation of returned identity.
+
+### Retention decision
+
+The unchanged [dataflow runner](../../benchmarks/competitive/dataflow.py)
+labels the record fixtures as diagnostics. Its `records` function filters
+rows, appends a computed value to a local list and returns its sum and
+length. The `decode_records` fixture also decodes JSON on every invocation.
+This is separate from the original independent packet application.
+
+Seven randomized fresh-process blocks compared CPython, the packet
+checkpoint `24c298f` (labelled `packet`) and this extension on Linux x86-64,
+CPU 0, CPython 3.12.14. Native builds used Zig 0.14.1 ReleaseFast and GCC.
+The benchmark disables runtime compilation. Each worker makes a first call,
+three attachment/warmup calls and 32 timed calls. Total process time includes
+startup, setup, the entire invocation series, telemetry and shutdown.
+
+| Fixture | Stock process ms | 24c298f process ms | New process ms | Paired process gain vs 24c298f | Warm ms before → after | Hits before → after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50,000 list rows | 173.96 | 178.10 | 132.73 | 1.330× | 2.761 → 1.478 | 0 → 35 |
+| 50,000 tuple rows | 168.34 | 172.22 | 130.39 | 1.318× | 2.736 → 1.451 | 0 → 35 |
+| Decode and process 50,000 rows | 666.48 | 697.80 | 640.88 | 1.069× | 17.007 → 15.368 | 0 → 35 |
+| 50,000 rows, 1% selected | 106.74 | 109.05 | 112.43 | 0.984× | 0.910 → 0.924 | 0 → 0 |
+| 32 list rows | 58.61 | 62.25 | 62.85 | 0.980× | 0.0015 → 0.0014 | 0 → 0 |
+
+Times are column medians. Gains are medians of within-block ratios.
+All three large dense workloads improved in all seven blocks against both
+controls. Digests matched. The only native function in these runs was
+`records`, with the projected-record and append-only optimizations. JSON
+decoding stayed in CPython. The list workload had a 3.260 ms median first
+call, 2.85 ms median compile time and 8.723 ms total for the following
+three invocations. The first call still runs interpreted.
+
+In the pilot, eager projection hurt sparse inputs. The final cost check
+looks for an IR branch where zero in one column skips the rest of a row.
+With multiple requested columns it samples at most 31 evenly spaced rows
+and declines if fewer than four sampled values are nonzero. This heuristic
+is rechecked on each invocation and cannot bypass full validation. It
+recovered warm parity on the sparse case. The first specialization still
+cost 3.01 ms there. The 32-row case never compiled.
+
+The unchanged packet application retained 120 of 120 timed native hits
+in every block. Median process times were 131.00 ms before and 130.78 ms
+after, a paired 1.002×. Warm medians were 0.3023 and 0.3061 ms, a paired
+0.981×. Both comparisons varied across blocks.
+
+[Record samples](../../benchmarks/competitive/results/dictionary-regions.json.gz)
+· [Pilot before the sparse guard](../../benchmarks/competitive/results/dictionary-pilot.json.gz)
+· [Packet control](../../benchmarks/competitive/results/dict-packet-control.json.gz)
+
+To reproduce with a built `24c298f` worktree at `../epona-packet` and the
+same interpreter in both builds, run the following from the candidate root.
+
+```sh
+python benchmarks/competitive/dataflow.py \
+  --engine stock=$PWD/.venv/bin/python \
+  --engine packet=$PWD/.venv/bin/python,$PWD/../epona-packet/src \
+  --engine candidate=$PWD/.venv/bin/python,$PWD/src \
+  --case records:50000:list --case decode_records:50000:list \
+  --case records:32:list --case records:50000:sparse --case records:50000:tuple \
+  --cpu 0 --calls 32 --samples 7 --output /tmp/dictionary-regions.json
+python benchmarks/independent/paired_objects.py --baseline-src ../epona-packet/src \
+  --candidate-src src --cpu 0 --blocks 7 --case packets --calls 120 \
+  --output /tmp/dict-packet-control.json
+```

@@ -233,6 +233,62 @@ def simplify_empty_jumps(ir: IRFunction) -> bool:
     return changed
 
 
+def replace_append_only_list(ir):
+    """Replace one private append-only i64 buffer by its sum and length.
+
+    The allocation and sole ownership transfer must be in the entry block.
+    Leave unused None results for ordinary DCE. Keep possibly raising operations.
+    """
+    entry = ir.blocks[ir.entry_block]
+    fresh = {sid for sid, slot in ir.slots.items() if slot.is_fresh_list}
+    if len(fresh) != 2:
+        return False
+    moves = [i for i in entry.insts if i.op == "alias_list"]
+    if len(moves) != 1 or set(moves[0].args) != fresh:
+        return False
+    dst, source = moves[0].args
+    pos = entry.insts.index(moves[0])
+    if (pos == 0 or entry.insts[pos - 1].op != "list_new" or entry.insts[pos - 1].args != (source,)
+            or ir.slots[dst].ty != TypeKind.LIST_I64):
+        return False
+    reads = {"fresh_list_sum_i64": dst, "fresh_list_len": source}
+    for block in ir.blocks.values():
+        for i in block.insts:
+            if i is moves[0] or i is entry.insts[pos - 1]:
+                continue
+            if i.op in reads or i.op == "list_append":
+                if i.args[0] != dst or (i.op == "list_append" and ir.reg_types[i.args[1]] != TypeKind.I64):
+                    return False
+            elif "list" in i.op or (i.op in ("load_slot", "store_slot") and i.args[0] in fresh):
+                return False
+    init = entry.insts[pos - 1]
+    for sid in fresh:
+        ir.slots[sid] = IRSlot(sid, "_reduction", TypeKind.I64)
+    zero, one = ir.new_reg(TypeKind.I64), ir.new_reg(TypeKind.I64)
+    for block in ir.blocks.values():
+        new = []
+        for i in block.insts:
+            if i is init:
+                new.extend((IRInst("const_i64", zero, TypeKind.I64, (0,)),
+                            IRInst("const_i64", one, TypeKind.I64, (1,)),
+                            IRInst("store_slot", args=(dst, zero)), IRInst("store_slot", args=(source, zero))))
+            elif i is moves[0]:
+                continue
+            elif i.op in reads:
+                new.append(IRInst("load_slot", i.dst, TypeKind.I64, (reads[i.op],)))
+            elif i.op == "list_append":
+                for sid, increment in ((dst, i.args[1]), (source, one)):
+                    cur, nxt = ir.new_reg(TypeKind.I64), ir.new_reg(TypeKind.I64)
+                    new.extend((IRInst("load_slot", cur, TypeKind.I64, (sid,)),
+                                IRInst("i64_add", nxt, TypeKind.I64, (cur, increment)),
+                                IRInst("store_slot", args=(sid, nxt))))
+            else:
+                new.append(i)
+        block.insts = new
+    ir.virtual_objects.add("append_only")
+    return True
+
+
 def _drop_unused_fields(ir):
     """Skip decoding fields assigned only to unread loop targets.
 
@@ -257,7 +313,7 @@ def optimize_ir(ir: IRFunction) -> IRFunction:
     """Canonicalize IR before complete-kernel recognition or backend lowering."""
     fuse_list_sum_comprehensions(ir)
     constant_fold(ir)
-    if ir.record_layout:
+    if ir.record_layout or ir.record_keys:
         _drop_unused_fields(ir)
     dead_code_eliminate(ir)
     simplify_empty_jumps(ir)

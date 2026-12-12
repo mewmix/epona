@@ -593,3 +593,24 @@ to bool twice. Dead-field removal and interval propagation eliminated both.
 Local CPython 3.12 suite passed 206 with three optional skips (Django,
 Jinja2/MarkupSafe, eth_utils). Cases include random buffers, reinitialization,
 late misses, big endian, IEEE order, changed builtins and transitive calls.
+
+### Dictionary projection over the existing record VM
+
+The hypothesis was that reusing checked record reads and replacing a private
+filtered list by its sum and count would repay per-call field validation.
+[Methods, timings, raw samples and reproduction](../../docs/research/UNBOXED_REGIONS.md#projecting-dictionary-rows).
+Retained on CPython 3.12.14 after seven paired blocks. Relative to 24c298f,
+the unchanged 50k-row list and tuple fixtures improved 1.330× and 1.318×
+in complete processes. Including JSON decoding improved 1.069×. Each gained
+35 native calls from zero with no other native functions. All outputs
+matched stock. Packet process performance was 1.002× and warm was 0.981×
+with 120/120 hits. The 32-row control stayed in Python at 0.980× process.
+
+Rejected unconditional projection for multi-column filters with many zeros.
+At 1% selectivity the pilot was 0.799× warm and 0.904× process. A bounded
+IR-directed sample restored 1.002× warm with zero hits, but the initial
+compile still left the process at 0.984×. The extended local suite passed
+217 tests. Three optional tests skipped for missing Jinja2/MarkupSafe,
+Django and eth_utils. Coverage includes immediate math, indexed aggregation,
+record mutation, heterogeneous fields, identity, callback and exception
+order, and changes in selectivity after attachment.

@@ -385,7 +385,14 @@ class Tier3Pipeline:
                         elif owner is not fg and type(owner) is not types.CellType:
                             hook.reject_signature(code, sample_args)
                             return
-                    vm_cap = hook._guarded_region_kernel(vm_cap, tuple(guards), *ir.record_layout)
+                    skip = -1
+                    if ir.record_keys:
+                        from epona.tier3.profitability import record_skip_index
+
+                        skip = record_skip_index(ir)
+                    vm_cap = hook._guarded_region_kernel(
+                        vm_cap, tuple(guards), ir.record_keys, skip, *ir.record_layout
+                    )
                     if vm_cap is None or not assumptions_still_valid():
                         return
                     dependencies = ()

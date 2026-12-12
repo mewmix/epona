@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import builtins
 import math
+import sys
 import types
 from _struct import Struct
 
@@ -528,7 +529,7 @@ def _verify_products(ir):
             if inst.op == "store_slot" and not (block is entry and inst.args[0] in overwritten):
                 writes.setdefault(inst.args[0], []).append(inst.args[1])
             if inst.op not in {
-                "const_i64", "const_f64", "const_bool", "load_slot", "store_slot",
+                "const_i64", "const_f64", "const_bool", "const_none", "load_slot", "store_slot",
                 "i64_add", "i64_sub", "i64_mul", "i64_neg", "i64_floordiv", "i64_mod",
                 "i64_bitand", "i64_bitor", "i64_bitxor", "i64_invert", "i64_min", "i64_max",
                 "f64_add", "f64_sub", "f64_mul", "f64_div", "f64_neg",
@@ -542,17 +543,17 @@ def _verify_products(ir):
     seen = set()
     while pending:
         r = pending.pop()
+        inst = producers[r]
+        if inst.op == "const_i64" and -5 <= inst.args[0] <= 256:
+            continue
         if r in seen:
             raise LiftError("shared result identity or cyclic alias")
         seen.add(r)
-        inst = producers[r]
         if inst.op == "load_slot":
             sid = inst.args[0]
             if r not in returned or ir.slots[sid].is_param or sid not in writes:
                 raise LiftError("result may preserve argument identity")
             pending.extend(writes[sid])
-        elif inst.op == "const_i64" and -5 <= inst.args[0] <= 256:
-            continue
         elif inst.op not in ("i64_add", "i64_sub", "i64_mul", "i64_bitand", "i64_bitor",
                              "i64_bitxor", "f64_add", "f64_sub", "f64_mul", "f64_div"):
             raise LiftError("result may preserve boxed identity")
@@ -736,7 +737,19 @@ def lift_code_to_ir(
         ir.slots[i] = slot
 
     next_synth_slot_base = max(code.co_nlocals, len(code.co_varnames)) + 1
-    if "iter_unpack" in code.co_names:
+    if TypeKind.LIST_RECORDS in arg_types or TypeKind.TUPLE_RECORDS in arg_types:
+        if (len(arg_types) != 1 or code.co_freevars or len(code.co_code) > 512
+                or sum(i.opname == "FOR_ITER" for i in raw_insts) != 1):
+            raise LiftError("expected a single dictionary stream")
+        # Project literal reads only. Every other subscript must independently
+        # resolve against this same set, or lifting the complete region fails.
+        ir.record_keys = tuple(dict.fromkeys(
+            a.argval for a, b in zip(raw_insts, raw_insts[1:])
+            if a.opname == "LOAD_CONST" and type(a.argval) is str and b.opname == "BINARY_SUBSCR"
+        ))
+        if not 1 <= len(ir.record_keys) <= 8:
+            raise LiftError("no bounded static field projection")
+    elif "iter_unpack" in code.co_names:
         ir.record_layout = _record_layout(code, closure_values)
         if ir.record_layout[3] >= 0:
             data_slot = IRSlot(next_synth_slot_base, "_buffer", TypeKind.BYTES, is_param=True)
@@ -767,8 +780,13 @@ def lift_code_to_ir(
         ir.lift_assumptions.clear()
         ir.inlined_calls = 0
         ir.virtual_objects.clear()
+        projected_slots = {}
+        if ir.record_keys:
+            ir.virtual_objects.add("projected_record")
+            record_format = ("<" if sys.byteorder == "little" else ">") + "i" * len(ir.record_keys)
         if ir.record_layout:
             ir.virtual_objects.add("binary_record")
+            record_format = ir.record_layout[1]
         ir.uses_builtins = False
         ir.has_loop = False
         ir.is_recursive = False
@@ -832,7 +850,7 @@ def lift_code_to_ir(
             raise LiftError(f"cannot implicitly cast {val.ty.value} to {target_ty.value}")
 
         def emit_sequence_length(blk: IRBlock, val: Any) -> int | None:
-            if _product(val):
+            if _product(val) and val.kind != "projected_record":
                 ir.virtual_objects.add(val.kind)
                 r = ir.new_reg(TypeKind.I64)
                 blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(len(val.items),)))
@@ -1120,6 +1138,14 @@ def lift_code_to_ir(
                         continue
                     if inline:
                         raise LiftError("helper reads an uninitialized local")
+                    if sid in projected_slots:
+                        fields = []
+                        for field_slot in projected_slots[sid]:
+                            r = ir.new_reg(TypeKind.I64)
+                            blk.insts.append(IRInst("load_slot", dst=r, ty=TypeKind.I64, args=(field_slot,)))
+                            fields.append(_Reg(r, TypeKind.I64))
+                        stack.append(_TupleVal(tuple(fields), "projected_record", ir.record_keys))
+                        continue
                     if sid in bound_list_methods:
                         stack.append(bound_list_methods[sid])
                         continue
@@ -1143,6 +1169,19 @@ def lift_code_to_ir(
                     if not stack:
                         raise LiftError("stack underflow on STORE_FAST")
                     val = stack.pop()
+                    if not inline and sid in projected_slots:
+                        raise LiftError("projected row rebinding")
+                    if not inline and _product(val) and val.kind == "projected_record":
+                        # A row may be read in a conditional block. Reuse the
+                        # normal slot initialization proof for every field.
+                        if (sid in ir.slots or any(i.opname == "STORE_FAST" and i.arg == sid and i is not ins
+                                                 for i in raw_insts)):
+                            raise LiftError("row alias has multiple definitions")
+                        slots = [alloc_slot("_field", TypeKind.I64) for _ in val.items]
+                        for field_slot, item in zip(slots, val.items):
+                            blk.insts.append(IRInst("store_slot", args=(field_slot, item.reg)))
+                        projected_slots[sid] = slots
+                        continue
                     if inline or _product(val):
                         if not (_product(val) or _scalar(val)):
                             raise LiftError("unsupported helper binding")
@@ -1162,6 +1201,8 @@ def lift_code_to_ir(
                     if isinstance(val, _SavedLocal):
                         continue
                     if isinstance(val, _BoundListMethodRef):
+                        if ir.record_keys:
+                            raise LiftError("bound method escape")
                         bound_list_methods[sid] = val
                         continue
                     bound_list_methods.pop(sid, None)
@@ -1360,7 +1401,7 @@ def lift_code_to_ir(
                 if op == "UNPACK_SEQUENCE":
                     count = int(ins.arg)
                     val = stack.pop()
-                    if isinstance(val, _TupleVal) and val.kind != "record" and len(val.items) == count:
+                    if isinstance(val, _TupleVal) and val.kind in ("tuple", "list") and len(val.items) == count:
                         for item in reversed(val.items):
                             stack.append(item)
                         continue
@@ -1450,6 +1491,8 @@ def lift_code_to_ir(
                     val = stack.pop()
                     if not isinstance(val, _Reg):
                         raise LiftError(f"{op} on non-value")
+                    if val.is_char and op != "UNARY_NOT":
+                        raise LiftError("unary arithmetic on an ASCII character")
                     if op == "UNARY_NOT":
                         breg = emit_truthy(blk, val)
                         r = ir.new_reg(TypeKind.BOOL)
@@ -1563,7 +1606,7 @@ def lift_code_to_ir(
                     idx_val = stack.pop()
                     seq_val = stack.pop()
                     if _product(seq_val):
-                        if seq_val.kind == "record":
+                        if seq_val.kind in ("record", "projected_record"):
                             key = idx_val.value if isinstance(idx_val, _Keys) else None
                             if isinstance(idx_val, _Reg) and idx_val.is_char:
                                 key = next((chr(i.args[0]) for i in blk.insts
@@ -1718,6 +1761,8 @@ def lift_code_to_ir(
 
                     if isinstance(callee, _BuiltinRef):
                         bname = callee.name
+                        if bname not in ("ord", "bool") and any(isinstance(a, _Reg) and a.is_char for a in call_args):
+                            raise LiftError("character cannot be used as a numeric argument")
                         if bname == "iter_unpack" and nargs == 1:
                             if not isinstance(call_args[0], _Reg) or call_args[0].ty != TypeKind.BYTES:
                                 raise LiftError("record source requires exact bytes")
@@ -1877,7 +1922,7 @@ def lift_code_to_ir(
                         lslot = ir.slots[callee.slot_id]
                         if callee.method == "append" and nargs == 1:
                             val = call_args[0]
-                            if not isinstance(val, _Reg):
+                            if not isinstance(val, _Reg) or val.is_char:
                                 raise LiftError("list.append requires typed scalar value")
                             want = TypeKind.LIST_I64 if val.ty == TypeKind.I64 else TypeKind.LIST_F64 if val.ty == TypeKind.F64 else None
                             if want is None:
@@ -1940,8 +1985,10 @@ def lift_code_to_ir(
                     iid = next_iter_id
                     next_iter_id += 1
                     ir.has_loop = True
+                    if isinstance(src, _Reg) and src.ty in (TypeKind.LIST_RECORDS, TypeKind.TUPLE_RECORDS):
+                        src = _RecordSource(src)
                     if isinstance(src, _RecordSource) and src.data is not None:
-                        stride = sum(_FIELD_WIDTH[k] for k in ir.record_layout[1][1:])
+                        stride = sum(_FIELD_WIDTH[k] for k in record_format[1:])
                         idx_s = alloc_slot(f"_offset_{iid}", TypeKind.I64)
                         stop_s = alloc_slot(f"_limit_{iid}", TypeKind.I64)
                         step_s = alloc_slot(f"_stride_{iid}", TypeKind.I64)
@@ -2029,7 +2076,7 @@ def lift_code_to_ir(
                         offset = ir.new_reg(TypeKind.I64)
                         blk.insts.append(IRInst("range_next", dst=offset, ty=TypeKind.I64,
                                                 args=(it.idx_slot, it.step_slot)))
-                        fmt = ir.record_layout[1]
+                        fmt = record_format
                         items = []
                         displacement = 0
                         for field in fmt[1:]:
@@ -2039,7 +2086,8 @@ def lift_code_to_ir(
                                                     attrs={"offset": displacement, "format": field, "big": fmt[0] == ">"}))
                             items.append(_Reg(r, ty))
                             displacement += _FIELD_WIDTH[field]
-                        yielded = _TupleVal(tuple(items))
+                        yielded = (_TupleVal(tuple(items), "projected_record", ir.record_keys)
+                                   if ir.record_keys else _TupleVal(tuple(items)))
                     elif it.kind == "range":
                         blk.insts.append(IRInst("range_has_next", dst=cond_r, ty=TypeKind.BOOL, args=(it.idx_slot, it.stop_slot, it.step_slot)))
                         val_r = ir.new_reg(TypeKind.I64)
@@ -2305,7 +2353,14 @@ def lift_code_to_ir(
                 cur.add(int(inst.args[2]))
 
     if ir.virtual_objects:
-        if need_retry or code.co_exceptiontable:
+        if sys.version_info[:2] != (3, 12):
+            raise LiftError("guarded product regions require CPython 3.12")
+        if need_retry or code.co_exceptiontable or bound_list_methods:
             raise LiftError("unproven product lifetime")
+        if any(s.is_fresh_list for s in ir.slots.values()):
+            from epona.tier3.optimizer import replace_append_only_list
+
+            if not replace_append_only_list(ir):
+                raise LiftError("cannot prove private append-only lifetime")
         _verify_products(ir)
     return ir

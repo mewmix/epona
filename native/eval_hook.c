@@ -693,6 +693,11 @@ static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int n
             if (n == 0) return 0;
             PyObject *e0 = is_list ? PyList_GET_ITEM(v, 0) : PyTuple_GET_ITEM(v, 0);
             PyTypeObject *etp = Py_TYPE(e0);
+#if EPONA_PY_312
+            if (nargs == 1 && etp == &PyDict_Type &&
+                n >= EPONA_MIN_RECORD_ROWS && n <= EPONA_MAX_RECORD_ROWS &&
+                code->co_nfreevars == 0 && Py_SIZE(code) <= 256) continue;
+#endif
             Py_ssize_t limit = n < 16 ? n : 16;
             if (!is_list && n == 2 && etp == &PyLong_Type) {
                 PyObject *e1 = PyTuple_GET_ITEM(v, 1);

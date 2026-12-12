@@ -87,7 +87,7 @@ class IRFunction:
         "return_type", "return_tuple_types", "watched_globals", "dependencies",
         "lift_assumptions", "stream_inputs", "inlined_calls", "uses_builtins",
         "has_loop", "is_recursive", "can_release_gil", "optimizations_applied",
-        "reg_types", "next_reg", "virtual_objects", "record_layout",
+        "reg_types", "next_reg", "virtual_objects", "record_layout", "record_keys",
     )
 
     def __init__(
@@ -133,6 +133,7 @@ class IRFunction:
         self.optimizations_applied = [] if optimizations_applied is None else optimizations_applied
         self.reg_types = {} if reg_types is None else reg_types
         self.record_layout = ()
+        self.record_keys = ()
         self.virtual_objects: set[str] = set()
         self.next_reg = next_reg
 

@@ -37,6 +37,9 @@ _TY_MAP = {
     TypeKind.F64: TY_F64,
     TypeKind.BOOL: TY_BOOL,
     TypeKind.BYTES: TY_BYTES,
+    # Both enter the VM as an invocation-local projected buffer.
+    TypeKind.LIST_RECORDS: TY_BYTES,
+    TypeKind.TUPLE_RECORDS: TY_BYTES,
     TypeKind.BYTEARRAY: TY_BYTEARRAY,
     TypeKind.STR: TY_STR,
     TypeKind.LIST_I64: TY_LIST_I64,

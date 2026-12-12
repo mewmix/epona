@@ -274,3 +274,247 @@ def test_unrelated_record_widths_and_float_order():
         for _ in range(4):
             assert read(data) == expected
         assert hits(read)
+
+
+def summarize(rows):
+    values = []
+    for row in rows:
+        if row["active"] > 0:
+            values.append(row["value"] * 2 - 1)
+    return sum(values), len(values)
+
+
+def test_projected_record_updates_and_late_guard_misses():
+    rng = random.Random(101)
+    rows = [{"active": i % 2, "value": rng.randrange(-50, 100)} for i in range(256)]
+    expected = summarize(rows)
+    with epona.install(enable_zig_jit=False, loop_threshold=1) as rt:
+        for _ in range(4):
+            assert summarize(rows) == expected
+        assert hits(summarize)
+        assert any("virtual:append_only" in r["optimizations"] for r in rt.stats()["tier3"]["functions"])
+        prev = rows[-1]["value"]
+        rows[-1] = {"other": object(), "value": -19, "active": 1}
+        assert summarize(rows) == (expected[0] + 2 * (-19 - prev), expected[1])
+        rows[-1]["value"] = 1 << 90
+        assert summarize(rows) == (expected[0] + 2 * ((1 << 90) - prev), expected[1])
+        del rows[-1]["value"]
+        with pytest.raises(KeyError, match="value"):
+            summarize(rows)
+        rows[-1]["active"] = 0
+        assert summarize(rows) == (expected[0] - 2 * prev + 1, expected[1] - 1)
+        assert summarize([]) == (0, 0)
+
+
+def test_no_speculative_dictionary_callbacks():
+    calls = []
+
+    class Key(str):
+        def __hash__(self):
+            return str.__hash__(self)
+
+        def __eq__(self, other):
+            calls.append(other)
+            return str.__eq__(self, other)
+
+    class Row(dict):
+        def __getitem__(self, k):
+            calls.append(k)
+            return super().__getitem__(k)
+
+    rows = [{"active": 1, "value": 8}] * 200
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(4):
+            assert summarize(rows) == (3000, 200)
+        assert hits(summarize)
+        rows[-1] = Row(active=0)
+        assert summarize(rows) == (2985, 199)
+        assert calls == ["active"]
+        calls.clear()
+        rows[-1] = {Key("active"): 1, "value": 0}
+        assert summarize(rows) == (2984, 200)
+        assert calls == ["active"]
+
+
+def test_record_shape_and_list_escape_fall_back():
+    def sizes(rows):
+        total = 0
+        for row in rows:
+            total += len(row) + row["a"]
+        return total
+
+    def escape(rows):
+        values = []
+        for row in rows:
+            values.append(row["a"])
+        return values
+
+    rows = [{"a": int("999"), "b": 0}] * 500
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(3):
+            assert sizes(rows) == 500 * 1001
+            assert escape(rows)[0] is rows[0]["a"]
+        assert hits(sizes) == hits(escape) == 0
+
+
+def test_numeric_projection_does_not_reinterpret_character_values():
+    def invalid(rows):
+        selected = []
+        for row in rows:
+            if row["active"]:
+                selected.append("x")
+        return sum(selected)
+
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(3):
+            with pytest.raises(TypeError):
+                invalid([{"active": 1}] * 128)
+        assert not hits(invalid)
+
+
+def test_projection_heterogeneous_fields_and_general_tables():
+    rows = [{"active": 1, "value": i, "extra": object()} for i in range(128)]
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(4):
+            assert summarize(rows) == (16128, 128)
+        assert hits(summarize)
+        # General-key dicts, noncompact ints and non-ints must take Python's
+        # actual arithmetic path, even if their values compare equal to ints.
+        for value in (True, 1.25, -(1 << 75), 1 << 30, 1 + 2j):
+            rows[-1]["value"] = value
+            before = hits(summarize)
+            result, count = summarize(rows)
+            expected = 16128 - 253 + (value * 2 - 1)
+            assert type(result) is type(expected) and result == expected and count == 128
+            assert hits(summarize) == before
+        rows[-1] = {"active": 1, "value": 127, 5: "extra"}
+        before = hits(summarize)
+        assert summarize(rows) == (16128, 128)
+        assert hits(summarize) == before
+
+
+def test_mutation_during_callback_and_exception_order():
+    rows = [{"active": 1, "value": 1} for _ in range(150)]
+    calls = []
+
+    class Mutator(int):
+        def __mul__(self, rhs):
+            calls.append(rhs)
+            rows[-1]["value"] = 123
+            return 4
+
+    class Collision:
+        def __hash__(self):
+            return hash("value")
+
+        def __eq__(self, other):
+            calls.append(other)
+            raise RuntimeError("equality was reached")
+
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(3):
+            assert summarize(rows) == (150, 150)
+        before = hits(summarize)
+        assert before
+        rows[-1].pop("value")
+        rows[-2]["value"] = Mutator(2)
+        assert summarize(rows) == (148 + 3 + 245, 150)
+        assert calls == [2]
+        rows[-2] = {"active": 0, Collision(): 9}
+        assert summarize(rows) == (148 + 245, 149)
+        assert calls == [2]
+        rows[-2]["active"] = 1
+        del rows[0]["active"]
+        with pytest.raises(KeyError) as exc:
+            summarize(rows)
+        assert exc.value.args == ("active",) and calls == [2]
+        rows[0]["active"] = 1
+        with pytest.raises(RuntimeError, match="equality was reached"):
+            summarize(rows)
+        assert calls == [2, "value"]
+        assert hits(summarize) == before
+
+
+def test_unicode_keys_reordered_rows_and_aliases():
+    def total(rows):
+        s = 0
+        for row in rows:
+            alias = row
+            if alias["判定"]:
+                s += row["π"] * 3
+        return s
+
+    repeated = {"π": 19, "判定": 1}
+    rows = [repeated] * 135
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(4):
+            assert total(rows) == 7695
+        before = hits(total)
+        assert before
+        del repeated["π"]
+        repeated[bytes("π", "utf-8").decode()] = -7
+        assert total(rows) == -2835
+        assert hits(total) == before + 1
+        rows[-1] = {"判定": 0}
+        assert total(rows) == -2814
+        assert hits(total) == before + 1
+
+
+def test_projected_identity_and_mutation_are_observable():
+    def last(rows):
+        for row in rows:
+            value = row["a"]
+        return value
+
+    def change(rows):
+        for row in rows:
+            row["a"] += 1
+        return row["a"]
+
+    shared = {"a": int("23456")}
+    rows = [shared] * 150
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(3):
+            assert last(rows) is shared["a"]
+            old = shared["a"]
+            assert change(rows) == old + len(rows) == shared["a"]
+        assert hits(last) == hits(change) == 0
+
+
+@pytest.mark.parametrize("container", (list, tuple))
+def test_sparse_cost_guard_is_per_invocation(container):
+    rows = container({"active": int(i == 0), "value": 12} for i in range(512))
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for _ in range(3):
+            assert summarize(rows) == (23, 1)
+        assert not hits(summarize)
+        for row in rows:
+            row["active"] = 1
+        gc.collect()
+        assert summarize(rows) == (23 * 512, 512)
+        assert hits(summarize) == 1
+        for row in rows:
+            row["active"] = 0
+        assert summarize(rows) == (0, 0)
+        assert hits(summarize) == 1
+
+
+def test_differential_fields_through_helper_and_overflow():
+    def weighted(rows):
+        total = 0
+        for row in rows:
+            total += cost(row["score"])
+        return total
+
+    rng = random.Random(51)
+    batches = [[{"score": rng.randrange(-300, 300)} for _ in range(n)] for n in range(128, 180)]
+    expected = [weighted(rows) for rows in batches]
+    with epona.install(enable_zig_jit=False, loop_threshold=1):
+        for rows, result in zip(batches, expected):
+            assert weighted(rows) == result
+        assert hits(weighted) >= 40
+        rows = batches[-1]
+        rows[-1]["score"] = 2**29
+        before = hits(weighted)
+        assert weighted(rows) == sum(cost(r["score"]) for r in rows)
+        assert hits(weighted) == before
