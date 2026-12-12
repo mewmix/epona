@@ -622,3 +622,7 @@ Research only at e61cf9a. See competitive/frontier and competitive/results/workl
 ### 2026-12-12 — Reproduce competitive controls across isolated tiers and runtime cohorts
 
 Seven randomized blocks, 126 processes, five existing fixtures. All output digests agreed across both cohorts. See frontier/check.py controls and results/workload-frontier/controls.jsonl.gz. Keep this intentionally math-heavy panel separate from application aggregates.
+
+### 2026-12-12 — Exercise upstream web, data, tooling and loopback APIs in locked panels
+
+Pilot in 32 fresh interpreters. All available first and repeated results agreed. PyPy lacks orjson, LibYAML bindings, NumPy, pandas, Polars, SciPy and scikit-learn here. Record these as unavailable and avoid comparing unequal process panels. Full raw blocks follow. The sandbox denied local sockets, reran with loopback permission.
