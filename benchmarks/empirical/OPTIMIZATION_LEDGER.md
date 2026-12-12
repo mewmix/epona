@@ -677,3 +677,7 @@ The bytecode interpreter produces one IR descriptor carrying partitions, weight 
 ### Algebraic frontier 9 — Check executed upstream workloads for algebraic exposure
 
 Executed ten upstream workloads in 63 timed fresh processes and separate stock profiles. Canonical outputs agreed. Recovered an omitted target-directory RDFLib profile by correcting the file filter. Zero candidate aggregation attachments, so all new plans remain branch-only research. Ape process median was 2.278 seconds versus 2.224 stock and 2.167 base. Full results and limitations in the frontier report.
+
+### Algebraic frontier 10 — Qualify bounded algebraic plans and compact plain snapshots
+
+Seven randomized process blocks verified unchanged functions against stock, 5a7cc1e and independent manual Python and Zig. Full synthetic panels reached 19.3–24.0× on 3.12–3.15. The two-loop 3.11 panel reached 7.9×. No qualifying native-hit misses. The separate final recheck also matched all outputs. Initial warm squared error lost 5–7%, recovered to within 1% by omitting unused columns. Cold overhead, small declines, short-circuit membership regressions and zero application exposure preclude production recommendation. Twelve-suite passes totaled 703 across five versions with pinned Zig. A no-Zig float signed-zero failure also occurs on the baseline. See docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md for hypotheses, exactness, limits, raw evidence and reproduction.

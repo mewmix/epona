@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import NamedTuple
-
 from epona.native_loader import GUARD_FALLBACK, core, hook
 from epona.tier3.ir import MomentIR
 from epona.tier3.moments import polynomial
@@ -16,12 +14,15 @@ _OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadrati
 _PAIRS, _COUNT, _SCALAR, _ZIP = 1, 2, 4, 8
 
 
-class Plan(NamedTuple):
-    inner: int
-    op: int
-    flags: int
-    child: object = None
-    moments: MomentIR | None = None
+class Plan:
+    __slots__ = ("inner", "op", "flags", "child", "moments")
+
+    def __init__(self, inner: int, op: int, flags: int, child=None, moments: MomentIR | None = None):
+        self.inner = inner
+        self.op = op
+        self.flags = flags
+        self.child = child
+        self.moments = moments
 
     @property
     def batch_guard(self):
@@ -235,7 +236,8 @@ def match_aggregate(code, args, namespace, builtin_namespace):
 
 def aggregate_runner(plan):
     provider = hook._aggregate_provider()
-    inner, op, flags, child, moments = plan
+    inner, op, flags = plan.inner, plan.op, plan.flags
+    child, moments = plan.child, plan.moments
     coefficients = moments.lower() if moments else ()
 
     if plan.batch_guard == -2:
@@ -265,7 +267,8 @@ def aggregate_runner(plan):
 
 
 def describe_aggregate(plan, args):
-    inner, op, flags, child, moments = plan
+    inner, op, flags = plan.inner, plan.op, plan.flags
+    child, moments = plan.child, plan.moments
     coefficients = moments.lower() if moments else ()
     rows, queries = args[inner], args[0 if len(args) == 1 else 1 - inner]
     if flags & _ZIP:

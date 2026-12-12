@@ -61,6 +61,22 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weight
         }
     }
     /* The caller owns the single allocation even on a late guard miss. */
+    /* Plain factorizations need no parallel key or upper-bound column.
+     * Keep their conversion loop independent of pair and weight decoding. */
+    if ((op == AG_PRODUCT || op == AG_ADD || op == AG_QUADRATIC) &&
+        !(flags & (AG_PAIRS | AG_COUNT | AG_ZIP))) {
+        a->keys = PyMem_Malloc((n + m) * sizeof(int64_t));
+        if (!a->keys) return 0;
+        a->values = a->keys;
+        a->queries = a->keys + n;
+        a->upper = a->queries;
+        int row_list = PyList_CheckExact(rows), query_list = PyList_CheckExact(queries);
+        for (size_t i = 0; i < n; i++)
+            if (!aggregate_integer(set_row_at(rows, row_list, (Py_ssize_t)i), &a->values[i])) return 0;
+        for (size_t i = 0; i < m; i++)
+            if (!aggregate_integer(set_row_at(queries, query_list, (Py_ssize_t)i), &a->queries[i])) return 0;
+        return 1;
+    }
     /* For overlap keep starts and ends adjacent, followed by the weights. */
     size_t endpoints = op == AG_OVERLAP ? 2*n : n;
     a->keys = PyMem_Malloc((endpoints + n + 2*m) * sizeof(int64_t));
