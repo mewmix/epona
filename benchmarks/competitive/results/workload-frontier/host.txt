@@ -1,0 +1,19 @@
+Linux 6.18.64 x86_64 GNU/Linux
+model name	: AMD EPYC 9V74 80-Core Processor
+pid 10510's current affinity list: 0-2
+200000 100000
+8589934592
+gcc (Debian 14.2.0-19) 14.2.0
+uv 0.13.9 (x86_64-unknown-linux-gnu)
+instructions: Operation not permitted (errno=1)
+cycles: Operation not permitted (errno=1)
+cache-misses: Operation not permitted (errno=1)
+branch-misses: Operation not permitted (errno=1)
+solc, the solidity compiler commandline interface
+Version: 0.8.28+commit.7893614a.Linux.g++
+anvil Version: 1.5.1-v1.5.1
+Commit SHA: b0a9dd9ceda36f63e2326ce530c10e6916f4b8a2
+Build Timestamp: 2025-12-19T14:07:55.455914129Z (1766153275)
+Build Profile: maxperf
+9a0fb7e0db2c0641dbae1c5cc645dc686820c83af516226abb1c0a2f76636f25  /tmp/wf/home/.solcx/solc-v0.8.28
+b47362d2159aa0f2f575320e5e529bb5a91093cb62dc6bd30c0022018aa9f738  /tmp/wf/bin/anvil

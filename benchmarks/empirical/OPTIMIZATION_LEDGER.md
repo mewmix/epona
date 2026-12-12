@@ -614,3 +614,7 @@ compile still left the process at 0.984×. The extended local suite passed
 Django and eth_utils. Coverage includes immediate math, indexed aggregation,
 record mutation, heterogeneous fields, identity, callback and exception
 order, and changes in selectivity after attachment.
+
+### 2026-12-12 — Workload frontier, runtime probes
+
+Research only at e61cf9a. See competitive/frontier and competitive/results/workload-frontier for locked cohorts, activation timings, perf denial, PyPy and 3.14 Ethereum build failures and dated download counts. CinderX auto compiled the arithmetic probe. This is an activation check, no performance claim.
