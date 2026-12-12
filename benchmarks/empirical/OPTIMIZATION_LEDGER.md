@@ -685,3 +685,7 @@ Seven randomized process blocks verified unchanged functions against stock, 5a7c
 ### Semantic lifting 8 — Restore signed zero and quotient rounding in the compiler-free VM
 
 Base ed85fb7 returned +0.0 for -0.0 // 3.0 in tier3-vm. Adding opposite signed zeros erased the sign. Return copysign directly on zero and use CPython's near-integral quotient correction, matching the generated backend. On 3.11–3.15 both focused tests passed, including 100 VM quotient hits per interpreter with Zig discovery disabled, subnormals, infinities, NaNs, signed-zero exceptions, comparison, conversion and boxing. No new kernel.
+
+### Semantic lifting 1 — Attribute executed workload and algebraic frames
+
+Joined the 957 ranked observations at 6386f77 to their recorded rejection categories and mapped all 4,597 algebraic profile observations back to CPython 3.12 bytecode by location and qualified name. The broad reduction screen flagged 301 for review. Classification is a single triage hypothesis per observation, not dynamic proof or additive CPU attribution. No numeric width is inferred from an opcode. Dynamic dispatch, mutation and binding objects dominate the observed boundaries. See benchmarks/competitive/lifting/attribute.py and results/lifting/attribution.jsonl.gz.
