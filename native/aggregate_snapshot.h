@@ -4,11 +4,12 @@
 static int aggregate_cost(PyObject *rows, PyObject *queries, int op,
                           double *prepare, double *stock) {
     Py_ssize_t n = exact_sequence_size(rows), m = exact_sequence_size(queries);
-    if (op < AG_EQ || op > AG_PIECE || n <= 0 || m <= 0 ||
+    if (op < AG_EQ || op > AG_VECTOR || n <= 0 || m <= 0 ||
         n > 262144 || m > 262144 - n) return 0;
     /* Nanosecond estimates include dispatch, conversion and boxing. */
     *prepare = 4000.0 + 14.0 * n + 32.0 * m;
     if (op == AG_EQ) *prepare += 55.0 * (n + m);
+    else if (op == AG_VECTOR) *prepare += 25.0 * n + 50.0 * m;
     else if (op == AG_QUADRATIC) *prepare += 4.0 * n + 24.0 * m;
     else if (op <= AG_WINDOW || op == AG_PIECE) {
         int levels = 0;
@@ -36,13 +37,22 @@ static int aggregate_integer(PyObject *value, int64_t *out) {
     return !overflow && !PyErr_Occurred();
 }
 
-static int prepare_aggregate(PyObject *rows, PyObject *queries, int op, int flags,
+static int prepare_aggregate(PyObject *rows, PyObject *queries, PyObject *weights, int op, int flags,
                              EponaAggregate *a) {
     double prepare, stock;
     if (!aggregate_cost(rows, queries, op, &prepare, &stock) || prepare >= 0.65 * stock)
         return 0;
     size_t n = a->n = (size_t)exact_sequence_size(rows);
     size_t m = a->m = (size_t)exact_sequence_size(queries);
+    if (weights) {
+        Py_ssize_t length = exact_sequence_size(weights);
+        if (length <= 0) return 0;
+        if ((size_t)length < n) {
+            if (!aggregate_cost(weights, queries, op, &prepare, &stock) || prepare >= 0.65 * stock)
+                return 0;
+            a->n = n = (size_t)length;
+        }
+    }
     /* The caller owns the single allocation even on a late guard miss. */
     a->keys = PyMem_Malloc((2*n + 2*m) * sizeof(int64_t));
     if (!a->keys) return 0;
@@ -61,12 +71,14 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, int op, int flag
     for (int outer = 0; outer <= 1; outer++) {
         PyObject *domain = outer ? queries : rows;
         int list = PyList_CheckExact(domain);
-        int pair = outer ? op == AG_WINDOW : flags & AG_PAIRS;
+        int pair = outer ? (op == AG_WINDOW || op == AG_VECTOR) : flags & AG_PAIRS;
         int64_t *keys = outer ? a->queries : a->keys;
         for (size_t i = 0; i < (outer ? m : n); i++) {
             PyObject *item = set_row_at(domain, list, (Py_ssize_t)i);
             PyObject *key = item, *value = item;
-            if (pair) {
+            if (!outer && weights) {
+                value = set_row_at(weights, PyList_CheckExact(weights), (Py_ssize_t)i);
+            } else if (pair) {
                 if (exact_sequence_size(item) != 2) goto done;
                 key = set_row_at(item, PyList_CheckExact(item), 0);
                 value = set_row_at(item, PyList_CheckExact(item), 1);
@@ -88,7 +100,7 @@ static int prepare_aggregate(PyObject *rows, PyObject *queries, int op, int flag
                 if (flags & AG_COUNT) {
                     if (pair && !aggregate_integer(value, &a->values[i])) goto done;
                     a->values[i] = 1;
-                } else if (!pair && !table) a->values[i] = keys[i];
+                } else if (!pair && !table && !weights) a->values[i] = keys[i];
                 else if (!aggregate_integer(value, &a->values[i])) goto done;
             } else if (pair && !aggregate_integer(value, &a->upper[i])) goto done;
         }

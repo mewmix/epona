@@ -622,3 +622,32 @@ def test_nested_builtin_invalidation(isolated_gc):
         ns["abs"] = lambda x: 17
         assert fn(xs, xs) == [1700] * 100
         assert hits(fn) <= 1
+
+
+def weighted(values, weights, centers):
+    return [sum(w * (v - q)**2 for v, w in zip(values, weights)) for q in centers]
+
+
+def weighted_abs(rows, centers):
+    return [sum(w * abs(v - q) for v, w in rows) for q in centers]
+
+
+def vector(rows, centers):
+    return [sum((x-a)**2 + (y-b)**2 for x, y in rows) for a, b in centers]
+
+
+def bilinear(rows, centers):
+    return [sum(x*a + y*b for x, y in rows) for a, b in centers]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+@pytest.mark.parametrize("fn", [weighted, weighted_abs, vector, bilinear])
+def test_weighted_and_vector(fn, isolated_gc):
+    values = [-(1 << 63), (1 << 63)-1, -6, 0, 0, 5] * 24
+    weights = tuple(reversed(values[2:]))
+    pairs = list(zip(values, weights))
+    if fn is weighted:
+        args = (values + [None], weights, values)
+    else:
+        args = (pairs, values if fn is weighted_abs else pairs[::-1])
+    check_batch(fn, args)

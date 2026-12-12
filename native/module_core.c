@@ -10,28 +10,36 @@
 extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int, const int64_t *);
 
 static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
-    PyObject *capsule, *rows, *queries, *coeffs = NULL;
+    PyObject *capsule, *rows, *queries, *coeffs = NULL, *weights = NULL;
     int64_t coefficients[20];
     int op, flags;
-    if (!PyArg_ParseTuple(args, "OOOii|O:_aggregate_region", &capsule, &rows, &queries,
-                          &op, &flags, &coeffs)) return NULL;
-    if (op == AG_QUADRATIC || op == AG_PIECE) {
-        int count = op == AG_PIECE ? 20 : 6;
+    if (!PyArg_ParseTuple(args, "OOOii|OO:_aggregate_region", &capsule, &rows, &queries,
+                          &op, &flags, &coeffs, &weights)) return NULL;
+    if (!!weights != !!(flags & AG_ZIP) || (weights && (flags & AG_PAIRS)))
+        return za_return_fallback(module);
+    if (op == AG_QUADRATIC || op == AG_PIECE || op == AG_VECTOR) {
+        int count = op == AG_PIECE ? 20 : op == AG_VECTOR ? 12 : 6;
+        if (op == AG_VECTOR && flags != AG_PAIRS) return za_return_fallback(module);
         if (!coeffs || !PyTuple_CheckExact(coeffs) || PyTuple_Size(coeffs) != count ||
-            (flags & ~AG_SCALAR)) return za_return_fallback(module);
+            (flags & ~(AG_SCALAR | AG_PAIRS | AG_ZIP))) return za_return_fallback(module);
         for (int i = 0; i < count; i++) {
             PyObject *c = PyTuple_GetItem(coeffs, i);
             if (!PyLong_CheckExact(c)) return za_return_fallback(module);
             int overflow;
             coefficients[i] = PyLong_AsLongLongAndOverflow(c, &overflow);
             if (overflow) return za_return_fallback(module);
+            /* Weighted terms need one more i64 factor. Reserve 22 coefficient bits. */
+            if (op != AG_VECTOR && (flags & (AG_PAIRS | AG_ZIP)) &&
+                (op != AG_PIECE || i >= 2) &&
+                (coefficients[i] < -4194304 || coefficients[i] > 4194304))
+                return za_return_fallback(module);
         }
-    } else if (coeffs) return za_return_fallback(module);
+    } else if (coeffs || weights) return za_return_fallback(module);
     const EponaAggregateProvider *provider = PyCapsule_GetPointer(capsule, EPONA_AGGREGATE_PROVIDER);
     if (!provider) return NULL;
     EponaAggregate batch = {0};
     PyObject *result = NULL;
-    if (provider->prepare(rows, queries, op, flags, &batch))
+    if (provider->prepare(rows, queries, weights, op, flags, &batch))
         result = za_aggregate(module, &batch, op, flags, coefficients);
     PyMem_Free(batch.keys);
     if (result) return result;

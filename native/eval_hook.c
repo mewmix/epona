@@ -657,6 +657,9 @@ static int screen_code(PyCodeObject *code, int *has_loop) {
 }
 
 static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int nargs) {
+    if (nargs == 3 && args[0] && args[1] && args[2] &&
+        exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
+        exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) return 1;
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
@@ -1002,6 +1005,15 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
         }
         return large ? MATH_NOW : MATH_NORMAL;
     }
+    if (code->co_argcount == 3 && args[1] && args[2] && epona_sum_generator(code)) {
+        Py_ssize_t n = exact_sequence_size(args[0]), w = exact_sequence_size(args[1]);
+        Py_ssize_t m = exact_sequence_size(args[2]);
+        if (n > w) n = w;
+        if (n < 0 || m < 0 || n > 262144 || m > 262144 - n) return MATH_NORMAL;
+        if (n * m >= 8192) return MATH_NOW;
+        meta->flags |= META_FLAG_SMALL_BATCH;
+        return MATH_WAIT;
+    }
     if (!(meta->flags & META_FLAG_HAS_LOOP) || code->co_argcount != 2 || !args[1])
         return MATH_NORMAL;
     int waiting = meta->flags & META_FLAG_SMALL_BATCH;
@@ -1026,6 +1038,13 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
 
 static int batch_profitable(int guard, PyObject *const *args) {
     if (!args[0] || !args[1]) return 0;
+    if (guard >= 64) {
+        if (!args[2]) return 0;
+        Py_ssize_t n = exact_sequence_size(args[0]), w = exact_sequence_size(args[1]);
+        double cost, stock;
+        return aggregate_cost(args[n > w], args[2], guard - 64, &cost, &stock) &&
+               cost < 0.65 * stock;
+    }
     if (guard < 0) {
         Py_ssize_t n = exact_sequence_size(args[0]), m = exact_sequence_size(args[1]);
         return n > 0 && n <= SET_MEMBER_LIMIT && m >= 16 && m <= SET_MEMBER_LIMIT;
@@ -3050,8 +3069,9 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
         return NULL;
     }
 
-    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != 2 ||
-                        batch_guard < -1 || batch_guard > 2 * (AG_PIECE + 1))) {
+    int zipped = batch_guard == 64 + AG_QUADRATIC || batch_guard == 64 + AG_PIECE;
+    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : 2) ||
+                        batch_guard < -1 || (!zipped && batch_guard > 2 * (AG_VECTOR + 1)))) {
         PyErr_SetString(PyExc_ValueError, "invalid prepared batch guard");
         return NULL;
     }

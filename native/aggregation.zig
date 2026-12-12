@@ -16,7 +16,7 @@ const Batch = extern struct {
     queries: [*]const i64,
     upper: [*]const i64,
 };
-const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic, piece };
+const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic, piece, vector };
 const scalar = 4;
 
 const Row = struct {
@@ -116,9 +116,19 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
     defer alloc.free(rows);
     var total: i128 = 0;
     var projection: Projection = undefined;
+    var second: Projection = undefined;
+    const weighted = flags & (1 | 8) != 0;
     switch (op) {
+        .vector => {
+            projection = Projection.project(a.keys[0..a.n], coeffs[0..6]);
+            second = Projection.project(values, coeffs[6..12]);
+        },
         .quadratic => {
-            projection = Projection.project(values, coeffs[0..6]);
+            if (weighted) {
+                var stats_all: Moments = .{};
+                for (values, 0..) |w, i| stats_all.add(a.keys[i], w, coeffs[3] != 0);
+                projection = stats_all.between(.{}, coeffs[0..6]);
+            } else projection = Projection.project(values, coeffs[0..6]);
             if (flags & scalar != 0) {
                 var result: i256 = 0;
                 for (queries) |q| result += projection.at(q);
@@ -147,7 +157,7 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
                 const squares = coeffs[5] != 0 or coeffs[11] != 0 or coeffs[17] != 0;
                 for (rows, 0..) |row, i| {
                     stats[i + 1] = stats[i];
-                    stats[i + 1].add(row.key, 1, squares);
+                    stats[i + 1].add(row.key, if (weighted) @intCast(row.sum) else 1, squares);
                 }
                 if (flags & scalar != 0) {
                     var result: i256 = 0;
@@ -165,6 +175,7 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
     if (output == null) return null;
     for (queries, 0..) |q, i| {
         const value: i256 = switch (op) {
+            .vector => projection.at(q) + second.at(a.upper[i]),
             .quadratic => projection.at(q),
             .piece => partition(rows, stats, coeffs, q),
             .eq => groups[@intCast(q)],

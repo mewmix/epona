@@ -10,8 +10,8 @@ from epona.tier3.reductions import bindings_valid, pending, reduction, sum_expre
 
 
 # Ordered as in native/aggregate.h. A sum of literal ones is a count.
-_OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadratic", "partition")
-_PAIRS, _COUNT, _SCALAR = 1, 2, 4
+_OPERATIONS = ("==", "<", "<=", ">", ">=", "lo <= key < hi", "*", "+", "quadratic", "partition", "vector")
+_PAIRS, _COUNT, _SCALAR, _ZIP = 1, 2, 4, 8
 
 
 class Plan(NamedTuple):
@@ -20,6 +20,10 @@ class Plan(NamedTuple):
     flags: int
     child: object = None
     coefficients: tuple[int, ...] = ()
+
+    @property
+    def batch_guard(self):
+        return 64 + self.op if self.flags & _ZIP else 1 + 2 * self.op + self.inner
 
     @property
     def strategy(self):
@@ -32,21 +36,41 @@ class Plan(NamedTuple):
         return "prefix" if self.op <= 5 else "factor"
 
 
+def _vector(term, first, second):
+    # Two independent projections, verified together against the original slots.
+    if not term or term[-1].argrepr != "+" or len(term) > 32:
+        return None
+    for i in range(1, len(term)-1):
+        a = polynomial(term[:i], first)
+        if not a or len(a[0]) != 6:
+            continue
+        b = polynomial(term[i:-1], second)
+        if b and len(b[0]) == 6:
+            return a[0] + b[0], f"({a[1]} + {b[1].replace('v', 'u').replace('q', 'r')})"
+    return None
+
+
 def match_aggregate(code, args, namespace, builtin_namespace):
     if (not hasattr(core, "_aggregate_region") or not hasattr(hook, "_aggregate_provider")
-            or len(args) != 2 or code.co_argcount != 2
+            or len(args) not in (2, 3) or code.co_argcount != len(args)
             or any(type(arg) is not list and type(arg) is not tuple for arg in args)
-            or any(name not in ("sum", "append", "abs", "min", "max") for name in code.co_names)):
+            or any(name not in ("sum", "append", "abs", "min", "max", "zip") for name in code.co_names)):
         return None
     parts = reduction(code, namespace, builtin_namespace)
     if parts is None:
         return None
     outer, body, child = parts
     domains = [outer[i-1] for i, inst in enumerate(outer) if inst.opname == "GET_ITER" and i]
-    if (len(domains) != 2 or any(d.opname != "LOAD_FAST" for d in domains)
+    zipped = len(args) == 3
+    if zipped:
+        if not child or "zip" not in code.co_names or len(domains) != 2:
+            return None
+        inner = 0
+    elif (len(domains) != 2 or any(d.opname != "LOAD_FAST" for d in domains)
             or {d.arg for d in domains} != {0, 1}):
         return None
-    inner = domains[1].arg
+    else:
+        inner = domains[1].arg
     pair = body[0].opname == "UNPACK_SEQUENCE"
     key = "key" if pair else "v"
     row = "key, v" if pair else "v"
@@ -60,7 +84,33 @@ def match_aggregate(code, args, namespace, builtin_namespace):
             return None
         update = "total += " if body[-2].argrepr == "+=" else "total = total + "
         body = body[:-2]
-    if (compares and not pair and len(compares) == 1 and child
+    if zipped and (compares or not pair):
+        return None
+    if pair and not compares:
+        if not child or len(body) < 6 or body[0].arg != 2:
+            return None
+        first, second = body[1].argval, body[2].argval
+        term = body[3:]
+        if len(child.co_freevars) == 2 and not zipped:
+            result = _vector(term, first, second)
+            if not result:
+                return None
+            coefficients, expr = result
+            row, query, op = "v, u", "q, r", 10
+        else:
+            if term[-1].argrepr != "*" or term[0].argval != second:
+                return None
+            result = polynomial(term[1:-1], first)
+            if not result or result[2]:
+                return None
+            coefficients, text, _ = result
+            if any(abs(c) > 1 << 22 for c in coefficients[-(18 if len(coefficients) == 20 else 6):]):
+                return None
+            op = 9 if len(coefficients) == 20 else 8
+            row, expr = "v, w", f"w * {text}"
+            flags = _ZIP if zipped else _PAIRS
+        predicate = ""
+    elif (compares and not pair and len(compares) == 1 and child
             and compares[0][1] in _OPERATIONS[1:5]
             and (body[-1].opname not in ("LOAD_CONST", "LOAD_FAST") or
                  any(i.opname == "JUMP_FORWARD" for i in body))):
@@ -107,7 +157,7 @@ def match_aggregate(code, args, namespace, builtin_namespace):
         else:
             op = 9 if len(coefficients) == 20 else 8
         predicate = ""
-    domain = f"{row} in rows"
+    domain = f"{row} in zip(rows, weights)" if zipped else f"{row} in rows"
     if "sum" not in code.co_names and "append" not in code.co_names:
         if predicate:
             return None
@@ -127,7 +177,8 @@ def match_aggregate(code, args, namespace, builtin_namespace):
             step = f"if {predicate}:\n                {step}"
         source = (f"    out = []\n    for {query} in queries:\n        total = 0\n"
                   f"        for {domain}:\n            {step}\n        out.append(total)\n    return out")
-    if (verify(code, ("rows, queries", "queries, rows")[inner], source)
+    parameters = "rows, weights, queries" if zipped else ("rows, queries", "queries, rows")[inner]
+    if (verify(code, parameters, source)
             and bindings_valid(code, namespace, builtin_namespace)):
         return Plan(inner, op, flags, child, coefficients)
     return None
@@ -136,6 +187,13 @@ def match_aggregate(code, args, namespace, builtin_namespace):
 def aggregate_runner(plan):
     provider = hook._aggregate_provider()
     inner, op, flags, child, coefficients = plan
+
+    if flags & _ZIP:
+        def zipped(rows, weights, queries):
+            if pending(child):
+                return GUARD_FALLBACK
+            return core._aggregate_region(provider, rows, queries, op, flags, coefficients, weights)
+        return zipped
 
     def run(a, b):
         if pending(child):
@@ -151,7 +209,10 @@ def aggregate_runner(plan):
 
 def describe_aggregate(plan, args):
     inner, op, flags, child, coefficients = plan
-    cost = hook._aggregate_cost(args[inner], args[1 - inner], op)
+    rows, queries = args[inner], args[1 - inner]
+    if flags & _ZIP:
+        rows, queries = min(args[:2], key=len), args[2]
+    cost = hook._aggregate_cost(rows, queries, op)
     report = dict(dispatch_mode="python", operation="count" if flags & _COUNT else "sum",
                   inner_argument=inner, expression=_OPERATIONS[op], representation=plan.strategy)
     if coefficients:

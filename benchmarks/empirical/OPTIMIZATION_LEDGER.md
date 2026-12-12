@@ -657,3 +657,7 @@ polynomial differentials. No extrapolation to application portfolios.
 ### Algebraic frontier 4 — Partition quadratic moments at integer crossings
 
 Test whether three inclusive pieces can share one sorted prefix table. On 3.12.14 the five focused suites passed 90 tests including nine partition forms, i64 endpoints and child builtin invalidation. Differential failures exposed a reversed minimum selection, fixed before committing. Only affine differences in v-q can split a piece. Single-sided filtered squares exercise range restriction. Independent two-bound windows still use the existing sums and counts. Speed and exposure gates remain open.
+
+### Algebraic frontier 5 — Project weighted and two-coordinate reductions
+
+Test whether weighted mass, first and second moments and two independent projections can replace the inner loop. All 94 focused tests pass on CPython 3.12.14, including first-call hits for truncated zip, weighted absolute errors, two-coordinate squared norms and dot products. The private capsule moved to v2 to carry an optional weight column. Coefficients above 2^22 in weighted terms decline. Arbitrary dimension, weight placement and cross-coordinate products remain open.
