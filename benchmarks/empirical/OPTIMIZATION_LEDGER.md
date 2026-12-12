@@ -646,3 +646,7 @@ Record seven full library blocks, stock compatibility sweep of other pyperforman
 ### 2026-12-12 — Compare 42 independent worker definitions, library panels and Ape with cold and warm costs
 
 Seven interleaved blocks per engine, 2,352 official workers and 280 longer warmup workers. Precompiled geometric means 1.017x and 1.012x warm but 0.947x and 0.938x process. All eight spectral vector digests agree. Of 97 definitions, 96 ran at least once on both stock versions after isolated dependency and socket retries. Fixed WebSocket port in use. The remaining 54 working stock definitions are compatibility probes only. Profiling and qualification limits in the research notes.
+
+### 2026-12-12 — Test three reversible post-profile hypotheses in isolated workers
+
+63 fresh processes. Native schema success screening plus residual regex measured 3.164x vs stock. Materialized integer key intersections measured 1.172x. Reject regex rule grouping at 0.953x process. All first and final digests agree. Added malformed record and lexer differential checks. An initial Schema probe needed its bound try_check method. No changes to upstream or Epona sources.
