@@ -189,6 +189,8 @@ def _prepare_row(fn, kind, scalar_evolution):
         ir = lift_code_to_ir(child_code, (kind,), fn.__globals__, fn.__builtins__, fn)
     except LiftError:
         return None
+    if ir.virtual_objects:
+        return None  # Requires the complete-region invocation guards.
     optimize_ir(ir)
     # The ordinary lifter resolves builtins through its input namespace. In
     # a composed region, require canonical builtin objects even when a

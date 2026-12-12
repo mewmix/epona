@@ -206,10 +206,46 @@ class _IterState(_Val):
 
 
 class _TupleVal(_Val):
-    __slots__ = ("items",)
+    """An immutable SSA snapshot, never a reference to a mutable local slot."""
+    __slots__ = ("items", "kind", "keys")
 
-    def __init__(self, items: tuple[Any, ...]) -> None:
+    def __init__(self, items, kind="tuple", keys=()):
         self.items = items
+        self.kind = kind
+        self.keys = keys
+
+
+class _Keys(_Val):
+    __slots__ = ("value",)
+
+    def __init__(self, value):
+        self.value = value
+
+
+def _scalar(value):
+    return isinstance(value, _Reg) and value.ty.is_numeric and not value.is_char
+
+
+def _product(value):
+    return (isinstance(value, _TupleVal) and 0 < len(value.items) <= 8
+            and all(_scalar(item) for item in value.items))
+
+
+def _constant_index(block, index):
+    """Propagate singleton integer intervals through checked SSA arithmetic."""
+    if not _scalar(index) or index.ty != TypeKind.I64:
+        return None
+    known = {}
+    for inst in block.insts:
+        if inst.op == "const_i64":
+            known[inst.dst] = inst.args[0]
+        elif inst.op in ("i64_add", "i64_sub", "i64_mul"):
+            x, y = (known.get(r) for r in inst.args)
+            if x is not None and y is not None:
+                n = x + y if inst.op == "i64_add" else x - y if inst.op == "i64_sub" else x * y
+                if -(1 << 63) <= n < (1 << 63):
+                    known[inst.dst] = n
+    return known.get(index.reg)
 
 
 _SUPPORTED_BUILTINS = {
@@ -374,46 +410,93 @@ def _find_reachable_blocks(
     return off_to_bid, idx_to_bid, blocks_raw, block_end_idx
 
 
-def _inline_leaf(ir, block, fn, arguments):
-    """Splice a bounded straight-line scalar leaf into its caller's SSA values."""
+_INLINE_OPS = frozenset({
+    "RESUME", "NOP", "CACHE", "PRECALL", "LOAD_FAST", "STORE_FAST", "LOAD_CONST",
+    "LOAD_GLOBAL", "PUSH_NULL", "CALL", "RETURN_VALUE", "RETURN_CONST", "BINARY_OP",
+    "UNARY_NEGATIVE", "UNARY_POSITIVE", "UNARY_INVERT", "BUILD_TUPLE", "BUILD_LIST",
+    "BUILD_CONST_KEY_MAP", "UNPACK_SEQUENCE", "BINARY_SUBSCR", "COPY", "SWAP",
+})
+
+
+def _inline_body(ir, fn, arguments, namespace, builtin_namespace):
+    """Only straight-line, positional helpers. All nested calls share one budget."""
     code = fn.__code__
-    if (ir.inlined_calls >= 4 or len(code.co_code) > 128 or code.co_names
-            or code.co_freevars or code.co_cellvars or code.co_kwonlyargcount
-            or code.co_exceptiontable or len(arguments) != code.co_argcount
-            or any(not isinstance(a, _Reg) or not a.ty.is_numeric or a.is_char for a in arguments)):
-        raise LiftError("callee exceeds scalar leaf inlining budget")
-    leaf = lift_code_to_ir(code, tuple(a.ty for a in arguments), funcobj=fn)
-    body = leaf.blocks[leaf.entry_block]
-    if (len(leaf.blocks) != 1 or not body.term or body.term.op != "return"
-            or body.term.ret_reg is None or not leaf.return_type.is_numeric):
-        raise LiftError("callee requires non-scalar or branching lowering")
-    values = {}
-    slots = {i: arg.reg for i, arg in enumerate(arguments)}
-    arithmetic = {
-        "i64_add", "i64_sub", "i64_mul", "i64_floordiv", "i64_mod", "i64_neg",
-        "i64_abs", "i64_bitand", "i64_bitor", "i64_bitxor", "i64_lshift", "i64_rshift",
-        "f64_add", "f64_sub", "f64_mul", "f64_div", "f64_neg", "f64_abs",
-        "cast_i64_to_f64",
-    }
-    for ins in body.insts:
-        if ins.op == "store_slot":
-            slots[ins.args[0]] = values[ins.args[1]]
-        elif ins.op == "load_slot" and ins.args[0] in slots:
-            values[ins.dst] = slots[ins.args[0]]
-        elif ins.op in arithmetic or ins.op in ("const_i64", "const_f64"):
-            args = ins.args if ins.op.startswith("const_") else tuple(values[r] for r in ins.args)
-            dest = ir.new_reg(ins.ty)
-            block.insts.append(IRInst(ins.op, dst=dest, args=args, ty=ins.ty))
-            values[ins.dst] = dest
-        else:
-            raise LiftError("unsupported scalar leaf operation")
-    ir.dependencies.extend(leaf.dependencies)
+    if (ir.inlined_calls >= 4 or len(code.co_code) > 128 or code.co_freevars
+            or code.co_cellvars or code.co_kwonlyargcount or code.co_exceptiontable
+            or code.co_flags & (0x20 | 0x80 | 0x100 | 0x200 | 0x04 | 0x08)
+            or len(arguments) != code.co_argcount
+            or not all(_scalar(a) or _product(a) for a in arguments)
+            or (code.co_names and (fn.__globals__ is not namespace or fn.__builtins__ is not builtin_namespace))):
+        raise LiftError("callee exceeds straight-line inlining budget")
+    body = normalize_bytecode(code)
+    if not body or any(i.opname not in _INLINE_OPS for i in body):
+        raise LiftError("unsupported control flow in scalar helper")
     ir.dependencies.append((fn, None, code))
-    ir.lift_assumptions.extend(leaf.lift_assumptions)
     ir.lift_assumptions.append(("fn_code", fn, None, code))
     ir.lift_assumptions.append(("fn_globals", fn, None, fn.__globals__))
     ir.inlined_calls += 1
-    return _Reg(values[body.term.ret_reg], leaf.return_type)
+    ir.virtual_objects.update(a.kind for a in arguments if _product(a))
+    if code.co_names:
+        ir.virtual_objects.add("call")
+    return body
+
+
+def _verify_products(ir):
+    """Check lifetime and identity at the outer boundary, before optimization.
+
+    Follow slot aliases backwards, including the zero-trip definitions. Only
+    fresh arithmetic or a canonical small integer may cross this boundary.
+    """
+    if (ir.is_recursive or not ir.has_loop or ir.return_tuple_types
+            or not ir.return_type.is_numeric or any(s.is_fresh_list for s in ir.slots.values())):
+        raise LiftError("region requires a scalar computation without escaping containers")
+    from epona.tier3.prepared import _original_builtin
+
+    for kind, owner, name, value in ir.lift_assumptions:
+        if kind == "dict_val" and type(value) is not types.FunctionType and not _original_builtin(name, value):
+            raise LiftError("noncanonical global in product region")
+        if kind == "cell" and type(value) is not types.FunctionType:
+            raise LiftError("unverified captured value in product region")
+    producers = {}
+    writes = {}
+    pending = []
+    for block in ir.blocks.values():
+        if block.term.op == "return":
+            pending.append(block.term.ret_reg)
+        for inst in block.insts:
+            if inst.dst is not None:
+                producers[inst.dst] = inst
+            if inst.op == "store_slot":
+                writes.setdefault(inst.args[0], []).append(inst.args[1])
+            if inst.op not in {
+                "const_i64", "const_f64", "const_bool", "load_slot", "store_slot",
+                "i64_add", "i64_sub", "i64_mul", "i64_neg", "i64_floordiv", "i64_mod",
+                "i64_bitand", "i64_bitor", "i64_bitxor", "i64_invert", "i64_min", "i64_max",
+                "f64_add", "f64_sub", "f64_mul", "f64_div", "f64_neg",
+                "i64_to_bool", "f64_to_bool", "bool_not",
+                "i64_lt", "i64_le", "i64_eq", "i64_ne", "i64_gt", "i64_ge",
+                "f64_lt", "f64_le", "f64_eq", "f64_ne", "f64_gt", "f64_ge",
+                "range_init", "range_has_next", "range_next", "seq_len", "seq_has_next",
+                "seq_next", "zip_next_0", "zip_next_1", "enum_next_cnt",
+            }:
+                raise LiftError("unsupported arithmetic in product region")
+    seen = set()
+    while pending:
+        r = pending.pop()
+        if r in seen:
+            continue
+        seen.add(r)
+        inst = producers[r]
+        if inst.op == "load_slot":
+            sid = inst.args[0]
+            if ir.slots[sid].is_param or sid not in writes:
+                raise LiftError("result may preserve argument identity")
+            pending.extend(writes[sid])
+        elif inst.op == "const_i64" and -5 <= inst.args[0] <= 256:
+            continue
+        elif inst.op not in ("i64_add", "i64_sub", "i64_mul", "i64_bitand", "i64_bitor",
+                             "i64_bitxor", "f64_add", "f64_sub", "f64_mul", "f64_div"):
+            raise LiftError("result may preserve boxed identity")
 
 
 def _prove_lookup_return(raw, start):
@@ -617,6 +700,7 @@ def lift_code_to_ir(
         ir.dependencies.clear()
         ir.lift_assumptions.clear()
         ir.inlined_calls = 0
+        ir.virtual_objects.clear()
         ir.uses_builtins = False
         ir.has_loop = False
         ir.is_recursive = False
@@ -680,6 +764,11 @@ def lift_code_to_ir(
             raise LiftError(f"cannot implicitly cast {val.ty.value} to {target_ty.value}")
 
         def emit_sequence_length(blk: IRBlock, val: Any) -> int | None:
+            if _product(val):
+                ir.virtual_objects.add(val.kind)
+                r = ir.new_reg(TypeKind.I64)
+                blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(len(val.items),)))
+                return r
             if isinstance(val, _Reg) and val.ty.is_sequence:
                 r = ir.new_reg(TypeKind.I64)
                 blk.insts.append(IRInst("seq_len", dst=r, ty=TypeKind.I64, args=(val.reg,), attrs={"src_ty": val.ty}))
@@ -759,19 +848,24 @@ def lift_code_to_ir(
                     else:
                         raise LiftError(f"inconsistent stack values at bb{tgt_bid}[{si}]: {prev!r} vs {cur!r}")
 
-        def lift_block(bid: int) -> None:
+        def lift_block(recurse, bid: int, body=None, arguments=()):
+            # Helpers execute the same abstract interpreter with an isolated
+            # stack and local bindings, writing into the caller's basic block.
             nonlocal next_iter_id, need_retry, inferred_return_type
-            if bid in lifted_blocks:
-                return
-            lifted_blocks.add(bid)
+            inline = body is not None
+            bindings = dict(enumerate(arguments))
+            if not inline:
+                if bid in lifted_blocks:
+                    return
+                lifted_blocks.add(bid)
             blk = ir.blocks[bid]
-            stack = list(entry_stacks[bid])
+            stack = [] if inline else list(entry_stacks[bid])
             for si, item in enumerate(stack):
                 if isinstance(item, _MergeSlotRef):
                     r = ir.new_reg(item.ty)
                     blk.insts.append(IRInst("load_slot", dst=r, ty=item.ty, args=(item.slot_id,)))
                     stack[si] = _Reg(r, item.ty, is_char=item.is_char)
-            chunk = raw_blocks[bid]
+            chunk = body if inline else raw_blocks[bid]
 
             # Cold error-raising block (e.g. `if x < 0: raise ValueError(...)`):
             # Since Tier 3 functions have zero externally-observable side effects before return,
@@ -893,6 +987,8 @@ def lift_code_to_ir(
                         r = ir.new_reg(TypeKind.I64)
                         blk.insts.append(IRInst("const_i64", dst=r, ty=TypeKind.I64, args=(ord(val),)))
                         stack.append(_Reg(r, TypeKind.I64, is_char=True))
+                    elif tp is str or (tp is tuple and 0 < len(val) <= 8 and all(type(k) is str for k in val)):
+                        stack.append(_Keys(val))
                     elif tp is tuple and 0 < len(val) <= 8:
                         items = []
                         ok = True
@@ -934,6 +1030,11 @@ def lift_code_to_ir(
 
                 if op in ("LOAD_FAST", "LOAD_FAST_CHECK"):
                     sid = int(ins.arg)
+                    if sid in bindings:
+                        stack.append(bindings[sid])
+                        continue
+                    if inline:
+                        raise LiftError("helper reads an uninitialized local")
                     if sid in bound_list_methods:
                         stack.append(bound_list_methods[sid])
                         continue
@@ -957,6 +1058,22 @@ def lift_code_to_ir(
                     if not stack:
                         raise LiftError("stack underflow on STORE_FAST")
                     val = stack.pop()
+                    if inline or _product(val):
+                        if not (_product(val) or _scalar(val)):
+                            raise LiftError("unsupported helper binding")
+                        if not inline:
+                            # Block-local aliases only. No loop-carried object,
+                            # conditional rebinding, or load on a different edge.
+                            if (sid in ir.slots or sid in bound_list_methods or
+                                    any(i.arg == sid and "FAST" in i.opname
+                                        for other, parts in enumerate(raw_blocks) if other != bid for i in parts)):
+                                raise LiftError("product escapes its defining block")
+                        if _product(val):
+                            ir.virtual_objects.add(val.kind)
+                        bindings[sid] = val
+                        continue
+                    if sid in bindings:
+                        raise LiftError("product local changes representation")
                     if isinstance(val, _SavedLocal):
                         continue
                     if isinstance(val, _BoundListMethodRef):
@@ -983,6 +1100,9 @@ def lift_code_to_ir(
                     push_null = ins.push_null
                     gname = str(ins.argval)
                     loaded: Any
+                    if (inline and type(f_globals.get(gname)) is not types.FunctionType
+                            and not (gname == "len" and gname not in f_globals)):
+                        raise LiftError("unsupported helper global")
                     if gname in f_globals:
                         ir.watched_globals.add(gname)
                         gval = f_globals[gname]
@@ -1083,6 +1203,24 @@ def lift_code_to_ir(
                         continue
                     raise LiftError(f"unsupported attribute access '.{attr_name}' on {obj!r}")
 
+                if op == "BUILD_CONST_KEY_MAP" or (op == "BUILD_LIST" and ins.arg >= 2):
+                    count = int(ins.arg)
+                    kind = "record" if op == "BUILD_CONST_KEY_MAP" else "list"
+                    keys = ()
+                    if kind == "record":
+                        names = stack.pop()
+                        if (not isinstance(names, _Keys) or type(names.value) is not tuple
+                                or len(names.value) != count or len(set(names.value)) != count):
+                            raise LiftError("expected distinct static record fields")
+                        keys = names.value
+                    product = _TupleVal(tuple(stack[-count:]), kind, keys)
+                    if not 1 <= count <= 8 or not _product(product):
+                        raise LiftError("expected a small numeric product")
+                    del stack[-count:]
+                    ir.virtual_objects.add(kind)
+                    stack.append(product)
+                    continue
+
                 if op == "BUILD_LIST":
                     count = int(ins.arg)
                     if count == 0:
@@ -1133,7 +1271,7 @@ def lift_code_to_ir(
                 if op == "UNPACK_SEQUENCE":
                     count = int(ins.arg)
                     val = stack.pop()
-                    if isinstance(val, _TupleVal) and len(val.items) == count:
+                    if isinstance(val, _TupleVal) and val.kind != "record" and len(val.items) == count:
                         for item in reversed(val.items):
                             stack.append(item)
                         continue
@@ -1330,6 +1468,22 @@ def lift_code_to_ir(
                 if op == "BINARY_SUBSCR":
                     idx_val = stack.pop()
                     seq_val = stack.pop()
+                    if _product(seq_val):
+                        if seq_val.kind == "record":
+                            key = idx_val.value if isinstance(idx_val, _Keys) else None
+                            if isinstance(idx_val, _Reg) and idx_val.is_char:
+                                key = next((chr(i.args[0]) for i in blk.insts
+                                            if i.dst == idx_val.reg and i.op == "const_i64"), None)
+                            if key not in seq_val.keys:
+                                raise LiftError("unknown record field")
+                            index = seq_val.keys.index(key)
+                        else:
+                            index = _constant_index(blk, idx_val)
+                            if index is None or not -len(seq_val.items) <= index < len(seq_val.items):
+                                raise LiftError("index outside proven product range")
+                        ir.virtual_objects.add(seq_val.kind)
+                        stack.append(seq_val.items[index])
+                        continue
                     if isinstance(idx_val, _SliceVal) and isinstance(seq_val, _FreshListRef):
                         is_none_start = isinstance(idx_val.start, _Reg) and idx_val.start.ty == TypeKind.NONE
                         is_none_stop = isinstance(idx_val.stop, _Reg) and idx_val.stop.ty == TypeKind.NONE
@@ -1437,9 +1591,17 @@ def lift_code_to_ir(
                     callee = top1 if isinstance(top2, _Null) else top2
 
                     if type(callee) is types.FunctionType:
-                        stack.append(_inline_leaf(ir, blk, callee, call_args))
+                        child = _inline_body(ir, callee, call_args, f_globals, f_builtins)
+                        result = recurse(recurse, bid, child, call_args)
+                        if _product(result):
+                            ir.virtual_objects.add(result.kind)
+                        elif not _scalar(result):
+                            raise LiftError("helper result cannot stay unboxed")
+                        stack.append(result)
                         continue
 
+                    if inline and not (isinstance(callee, _BuiltinRef) and callee.name == "len"):
+                        raise LiftError("unsupported helper call target")
                     if isinstance(callee, _SelfFnRef):
                         if nargs != len(ir.params):
                             raise LiftError("recursive call argcount mismatch")
@@ -1819,7 +1981,11 @@ def lift_code_to_ir(
 
                 if op == "RETURN_VALUE":
                     val = stack.pop()
+                    if inline:
+                        return val
                     if isinstance(val, _TupleVal):
+                        if val.kind != "tuple":
+                            raise LiftError("escaping local collection")
                         if not val.items or not all(isinstance(x, _Reg) and x.ty in (TypeKind.I64, TypeKind.F64, TypeKind.BOOL) for x in val.items):
                             raise LiftError("tuple return requires non-empty scalar tuple")
                         ttypes = tuple(x.ty for x in val.items)
@@ -1895,6 +2061,8 @@ def lift_code_to_ir(
                         rval = _Reg(r, TypeKind.NONE)
                     else:
                         raise LiftError(f"unsupported RETURN_CONST type {tp.__name__}")
+                    if inline:
+                        return rval
                     if ir.return_type == TypeKind.UNKNOWN:
                         ir.return_type = rval.ty
                         if inferred_return_type == TypeKind.UNKNOWN:
@@ -1913,6 +2081,8 @@ def lift_code_to_ir(
 
                 raise LiftError(f"unsupported bytecode opcode: {op}")
 
+            if inline:
+                raise LiftError("missing helper return")
             if blk.term is None:
                 next_idx = block_end_idx[bid] + 1
                 if next_idx in idx_to_bid:
@@ -1925,7 +2095,7 @@ def lift_code_to_ir(
         while worklist:
             worklist.sort()
             b = worklist.pop(0)
-            lift_block(b)
+            lift_block(lift_block, b)
 
         if not need_retry:
             break
@@ -2000,4 +2170,8 @@ def lift_code_to_ir(
                 cur.add(int(inst.args[1]))
                 cur.add(int(inst.args[2]))
 
+    if ir.virtual_objects:
+        if need_retry or code.co_exceptiontable:
+            raise LiftError("unproven product lifetime")
+        _verify_products(ir)
     return ir

@@ -548,3 +548,30 @@ The supplemental first-hit check initially rejected the affine generator with pa
 The unchanged indexed panel retained the prior input digest, three sizes, 20 eligible calls per size and 4 × 3 declines. Median complete process across five shuffled blocks was 2,427.57 ms stock, 1,863.08 ms main (`595ff96`), 181.73 ms previous (`72b885d`) and 85.60 ms immediate (`a44b054`). First hits rose from 0/20 to 20/20, warm hits stayed at 1,080/1,080 and all 20,000 tiny calls declined native execution. Small-control median overhead was 11–60 ns above stock. The two smaller warm projection cases slowed by 10–14% against previous. All four full-size warm medians improved. Unsupported formatting and dictionary lookups recorded zero hits and medians of 123.74 and 71.81 ns. The separate existing JIT control measured 144.24 ms cold, 110.59 ms with a warm toolchain and 0.856 ms cached attachment.
 
 The supplemental panel including the lexical capture fix (`6be0967`) recorded first hits on 35/35 calls versus 5/35 at `72b885d`. The final local suite passed 197 tests with three optional skips. No hosted campaign was launched. [Methods, per-workload results, limitations and raw samples](../../docs/research/IMMEDIATE_MATH.md).
+
+### Bounded scalar replacement on 252afb2 (CPython 3.12.14, x86-64 Linux)
+
+Hypothesis — threading numeric SSA registers through straight-line helpers can
+remove allocation and per-row dispatch without changing the expression order.
+The diagnostic is `tests/test_unboxed_regions.py::calculate(list(range(20000)))`
+loaded with runpy. Four warmups, collect, seven groups of 15 calls, mean ms
+per group, identical integer -39998666566570000. Local sequential runs,
+compiler disabled. These are mechanism checks, not application results.
+
+| runtime | raw group means in ms | median | hits in 109 invocations |
+| --- | --- | ---: | ---: |
+| CPython | 5.3382 5.4436 5.97 5.4114 5.361 5.386 5.4048 | 5.4048 | — |
+| 252afb2 | 5.7187 5.6644 5.6659 5.7186 5.5874 5.8174 5.6833 | 5.6833 | 0 |
+| region | 0.4818 0.4717 0.477 0.5107 0.4976 0.4872 0.4715 | 0.4818 | 108 |
+
+One VM call covers three helpers, a pair, fixed-key dict and aliased list.
+The existing bytecode interpreter lifts helper locals directly into the caller.
+Only statically projected, block-local numeric products of at most eight fields
+are admitted. An initial recursive lifter closure retained helpers until cyclic
+GC. Passing the recursion target explicitly removed this edge. Weak callback
+and code guards now preserve immediate destruction after rebinding. Mutation,
+escaping products, uncertain identity and callbacks stay in CPython.
+76 targeted tests passed across unboxed regions, aggregation, IR VM and math,
+semantics guards, P0 safety and eval hook. Includes randomized input, local
+monitoring, unused division by zero, arbitrary precision, reference lifetimes
+and transitive helper replacement. Guarded regions currently require 3.12.

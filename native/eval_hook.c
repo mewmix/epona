@@ -33,6 +33,7 @@ typedef struct {
 } ZaCtxKernel;
 
 #include "guarded_lookup.h"
+#include "guarded_region.h"
 
 #define MAX_PIC_ENTRIES 4
 #define MAX_CLOSURE_GUARDS 8
@@ -3445,6 +3446,7 @@ static PyMethodDef hook_methods[] = {
 #if EPONA_PY_312
     {"_guarded_lookup_candidate", py_guarded_lookup_candidate, METH_O, NULL},
     {"_guarded_lookup_kernel", py_guarded_lookup_kernel, METH_VARARGS, NULL},
+    {"_guarded_region_kernel", py_guarded_region_kernel, METH_VARARGS, NULL},
 #endif
     {"_prepare_set_rows", py_prepare_set_rows, METH_VARARGS, NULL},
     {"_aggregate_cost", py_aggregate_cost, METH_VARARGS, NULL},

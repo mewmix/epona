@@ -694,6 +694,9 @@ static void epona_init_supported_opcodes(uint8_t table[256]) {
 #ifdef LIST_APPEND
     EPONA_ALLOW_OP(LIST_APPEND);
 #endif
+#ifdef BUILD_CONST_KEY_MAP
+    EPONA_ALLOW_OP(BUILD_CONST_KEY_MAP);
+#endif
 #ifdef BUILD_TUPLE
     EPONA_ALLOW_OP(BUILD_TUPLE);
 #endif

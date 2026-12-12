@@ -243,9 +243,11 @@ def optimize_ir(ir: IRFunction) -> IRFunction:
     ir.stream_inputs = _stream_sequence_inputs(ir)
     if ir.stream_inputs:
         ir.optimizations_applied.append("stream:boxed_sequence")
+    if ir.virtual_objects:
+        ir.optimizations_applied.extend("virtual:" + kind for kind in sorted(ir.virtual_objects))
     if ir.inlined_calls:
         ir.optimizations_applied.append(f"inline:scalar_leaf:{ir.inlined_calls}")
-    ir.can_release_gil = (ir.has_loop or ir.is_recursive) and not ir.dependencies and not ir.stream_inputs and all(
+    ir.can_release_gil = (ir.has_loop or ir.is_recursive) and not ir.dependencies and not ir.virtual_objects and not ir.stream_inputs and all(
         p.ty != TypeKind.BYTEARRAY for p in ir.params
     )
     if ir.can_release_gil:

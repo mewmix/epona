@@ -19,6 +19,8 @@ _PKG_ROOT_PREFIX = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) +
 def _select_precompiled(ir, *, allow_kernel, try_evolution):
     from epona.tier3.kernel_matcher import match_precompiled_kernel
 
+    if ir.virtual_objects:
+        return None
     matched = match_precompiled_kernel(ir) if allow_kernel else None
     if matched is not None or not try_evolution or not ir.has_loop:
         return matched
@@ -67,7 +69,7 @@ class Tier3Pipeline:
     def _can_try_vm(self, ir, evolved):
         return (self.config.enable_ir_vm and (ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16)
                 and hasattr(hook, "attach_native_capsule")
-                and (evolved or not self.config.enable_zig_jit or not self.compiler.available))
+                and (evolved or ir.virtual_objects or not self.config.enable_zig_jit or not self.compiler.available))
 
     def _on_profile_sample(self, code: types.CodeType, arg_types_tup: tuple[Any, ...], f_globals: Any) -> None:
         if self._is_excluded(code, f_globals):
@@ -367,6 +369,26 @@ class Tier3Pipeline:
                     return
                 fg = f_globals if isinstance(f_globals, dict) else {}
                 fb = f_builtins if isinstance(f_builtins, dict) else builtins.__dict__
+                dependencies = tuple(ir.dependencies)
+                if ir.virtual_objects:
+                    import weakref
+
+                    # The normal namespace epochs and closure guards protect
+                    # bindings. Keep no strong cache edges to helpers or inputs.
+                    if not hasattr(hook, "_guarded_region_kernel"):
+                        hook.reject_signature(code, sample_args)
+                        return
+                    guards = [weakref.ref(funcobj), weakref.ref(code)]
+                    for owner, _, expected in dependencies:
+                        if type(owner) is types.FunctionType:
+                            guards.extend((weakref.ref(owner), weakref.ref(expected)))
+                        elif owner is not fg and type(owner) is not types.CellType:
+                            hook.reject_signature(code, sample_args)
+                            return
+                    vm_cap = hook._guarded_region_kernel(vm_cap, tuple(guards))
+                    if vm_cap is None or not assumptions_still_valid():
+                        return
+                    dependencies = ()
                 hook.attach_native_capsule(
                     code,
                     vm_cap,
@@ -377,7 +399,7 @@ class Tier3Pipeline:
                     watch_builtins=ir.uses_builtins,
                     elem_kinds=elem_kinds,
                     closure_func=funcobj if code.co_freevars else None,
-                    dependencies=tuple(ir.dependencies),
+                    dependencies=dependencies,
                 )
                 self._specialized_codes[id(code)] = code
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -396,6 +418,10 @@ class Tier3Pipeline:
                     )
                 )
                 return
+
+        if ir.virtual_objects:
+            hook.reject_signature(code, sample_args)
+            return
 
         if evolved:
             self.telemetry.tier3_rejected += 1

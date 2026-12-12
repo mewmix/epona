@@ -99,6 +99,7 @@ _SUPPORTED_OPNAMES: frozenset[str] = frozenset(
         "LOAD_ATTR",
         "LOAD_METHOD",
         "BUILD_LIST",
+        "BUILD_CONST_KEY_MAP",
         "LIST_APPEND",
         "BUILD_TUPLE",
         "UNPACK_SEQUENCE",
