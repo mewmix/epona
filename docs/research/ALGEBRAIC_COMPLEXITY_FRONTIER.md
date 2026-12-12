@@ -81,3 +81,41 @@ python benchmarks/competitive/indexed_aggregation.py --moments \
 ```
 
 The tests compare independent Python executions of 64 generated terms, including negative coefficients and products of affine expressions. They also check wide results, coefficient overflow, monitoring, shadowing, mutation, empty domains, subclasses, callback order and unsupported computations. No hosted wheel campaign was run.
+
+## Checkpoint 9 — upstream exposure gate
+
+**Research only.** In seven randomized blocks on CPython 3.12.14, none of the candidate processes reported a Tier 3 aggregation attachment. There is no attributable acceleration here. Three panels ran in separate fresh processes per runtime per block. Complete-process medians in seconds include startup, fixture creation, imports, Epona where enabled, result checks and shutdown.
+
+| Panel | Stock | 5a7cc1e | f53c178 |
+|---|---:|---:|---:|
+| Data and graphs | 1.725 | 1.839 | 1.853 |
+| ABI and local EVM | 0.563 | 0.580 | 0.585 |
+| Ape local deployment and interaction | 2.224 | 2.167 | 2.278 |
+
+Per-case medians below are milliseconds for the whole indicated call batch within its panel. They exclude factory setup. Diagnostic call counts come from separate stock cProfile runs. The executed function examples show the gap between the workload and the guarded domain. They do not establish optimization opportunities by themselves.
+
+| Case | Stock | Base | Candidate | Executed function and obstacle |
+|---|---:|---:|---:|---|
+| SymPy ×3 | 69.02 | 78.17 | 76.28 | FactKB.deduce_all_facts ×407 updates symbolic facts |
+| NetworkX ×8 | 51.49 | 55.45 | 55.67 | Triangle generator ×17280 intersects neighbor sets |
+| scikit-learn ×10 | 28.53 | 30.38 | 29.64 | check_array ×100 validates arrays |
+| SciPy ×15 | 1.41 | 1.41 | 1.58 | Brent.optimize ×15 calls a floating objective |
+| statistics ×5 | 7.62 | 7.57 | 7.77 | _ss ×5 already groups exact ratios in one pass |
+| openpyxl ×3 | 23.68 | 23.47 | 23.88 | parse_row ×288 constructs cells from XML |
+| RDFLib ×4 | 95.45 | 110.31 | 98.39 | evalAggregateJoin ×72 consumes SPARQL binding objects |
+| eth-abi ×64 | 27.91 | 28.43 | 28.01 | TupleEncoder.encode ×832 serializes nested typed values |
+| py-evm ×3 | 13.72 | 12.92 | 12.50 | AccountDB.persist ×6 commits state |
+| eth-ape ×1 | 1772.71 | 1726.65 | 1874.13 | Ethereum.decode_logs ×49 decodes receipts and events |
+
+The output digest of each case matched in every process, including the Ape fixture's checked final state, calldata, events and transaction success. Profiles record upstream file, line, calls, self seconds, argument count, names and loop/generator counts. The first profile filter missed RDFLib's target-directory installation. Its executed-function list was recollected separately on CPU 1 with matching output. Timed workers used CPU 0. Small timing differences without a native attachment cannot be credited to the optimizer.
+
+Reproduce with the c12 and ape locks, home and precompiled fixture from the separate workload-frontier checkout at 6386f77. Use its existing setup and Ethereum preparation scripts and the baseline worktree built at 5a7cc1e. The parent uses the checkout's public API factories, local eth-tester scenario, and bootstrap. No upstream source changes are needed.
+
+```bash
+git worktree add --detach /tmp/af-frontier 6386f77
+export W=/tmp/wf BASE=/tmp/af-base FRONTIER=/tmp/af-frontier
+uv pip install --target /tmp/rdf rdflib==7.4.0 pyparsing==3.3.3
+"$W/c12/bin/python" benchmarks/competitive/algebraic_exposure.py 7
+```
+
+Raw rows are in `benchmarks/competitive/results/algebraic/exposure.jsonl.gz`. Profile rows have block −1 and are excluded from all medians.

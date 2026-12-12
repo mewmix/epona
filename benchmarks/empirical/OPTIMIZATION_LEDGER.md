@@ -673,3 +673,7 @@ Group exact keys once and project the requested polynomial at each probe. Semi a
 ### Algebraic frontier 8 — Lower bounded moment IR through the existing batch bridge
 
 The bytecode interpreter produces one IR descriptor carrying partitions, weight and grouping roles, and independent coordinate projections. Derive required moment orders from nonzero columns and select the cheaper product/add plans after cancellation. Offline SymPy expansion verified weighted partition additivity and rank coefficients. Focused suite passes across 3.11–3.15 were 65, 108, 107, 108 and 107. No additional runtime dependency.
+
+### Algebraic frontier 9 — Check executed upstream workloads for algebraic exposure
+
+Executed ten upstream workloads in 63 timed fresh processes and separate stock profiles. Canonical outputs agreed. Recovered an omitted target-directory RDFLib profile by correcting the file filter. Zero candidate aggregation attachments, so all new plans remain branch-only research. Ape process median was 2.278 seconds versus 2.224 stock and 2.167 base. Full results and limitations in the frontier report.
