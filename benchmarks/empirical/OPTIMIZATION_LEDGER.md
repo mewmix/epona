@@ -701,3 +701,7 @@ Reuse the existing projected sum with a single zero query. Verified bytecode pre
 ### Semantic lifting 4b — Normalize restartable domains before existing moment execution
 
 Reuse range substitution on exact range inputs, enumerated index weights, native contiguous q/B memoryviews backed by immutable bytes, and CPython 3.12 exact keys and values views with verified dictionaries. Never inspect caller-owned iterator state. CPython 3.12 at 16,384 elements including preparation measured squared sums in 171/646 µs for values, 175/653 for keys and 19/773 for contiguous signed words (candidate/stock). The synthetic 2,048 by 128 dictionary batch measured 45 µs versus 18.1 ms. Four domain tests passed per 3.12–3.15. Other view ABIs, arbitrary descriptors and mutable buffer exporters remain declined.
+
+### Semantic lifting 5 — Bound wide transfer reductions and measure preparation
+
+Reconstructed square sums with existing Zig signed 64-bit moment and weighted bridges on signed base-2^62 columns. Python bigint parity on nine 1,024-row cases including ABI-decoded local transfer amounts, signed/unsigned 128 and 256, unsigned 512 and signed 769. The direct path hit only on the 60-bit amounts. The conservative signed bound for u256 totals is 523 bits. Python column preparation alone exceeded stock in every median, so defer wide input admission. No cryptographic change.
