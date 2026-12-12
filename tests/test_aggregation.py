@@ -213,3 +213,42 @@ def test_sum_shadowing_and_near_misses(isolated_gc):
             assert counts(*args) == [37] * 100
         finally:
             del globals()["sum"]
+
+
+def test_first_expensive_call_and_pre_dispatch_size_guard(isolated_gc, monkeypatch):
+    import epona.tier3.aggregation as aggregation
+
+    calls = []
+    original = aggregation.collection_pending
+
+    def checked():
+        calls.append(1)
+        return original()
+
+    monkeypatch.setattr(aggregation, "collection_pending", checked)
+    rows = [(0, 2)] * 1024
+    queries = [0, 1] * 128
+    with epona.install(enable_zig_jit=False, loop_threshold=20):
+        for _ in range(25):
+            assert grouped(rows[:2], queries[:2]) == [4, 0]
+        assert not calls and hits(grouped) == 0
+        gc.collect()
+        assert grouped(rows, queries) == [2048, 0] * 128
+        assert hits(grouped) == 1 and len(calls) == 1
+        assert grouped(rows[:2], queries[:2]) == [4, 0]
+        assert hits(grouped) == 1 and len(calls) == 1
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires PEP 709")
+def test_first_call_prepared_set(isolated_gc):
+    def overlap(rows, pairs):
+        return [len(rows[i] & rows[j]) for i, j in pairs]
+
+    rows = [set(range(i, i + 128)) for i in range(16)]
+    pairs = [(0, 3), (1, 1)] * 1024
+    with epona.install(enable_zig_jit=False, loop_threshold=20):
+        gc.collect()
+        assert overlap(rows, pairs) == [125, 128] * 1024
+        assert hits(overlap) == 1
+        assert overlap(rows, pairs[:1]) == [125]
+        assert hits(overlap) == 1

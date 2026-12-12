@@ -94,6 +94,7 @@ class Tier3Pipeline:
         f_globals: Any,
         f_builtins: Any,
         funcobj: Any,
+        math_only: bool = False,
     ) -> None:
         if not HOOK_AVAILABLE:
             return
@@ -104,6 +105,21 @@ class Tier3Pipeline:
         qual = getattr(code, "co_qualname", code.co_name)
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
+
+        if (self.config.enable_set_algebra and hasattr(hook, "_set_provider")
+                and sys.version_info >= (3, 12) and len(sample_args) == 2
+                and (type(sample_args[0]) is list or type(sample_args[0]) is tuple) and sample_args[0]
+                and (type(sample_args[0][0]) is set or type(sample_args[0][0]) is frozenset)
+                and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
+        if (len(sample_args) == 2 and len(code.co_code) <= 512
+                and all(type(a) is list or type(a) is tuple for a in sample_args)
+                and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
+        if math_only:
+            return
 
         if (self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate")
                 and hook._guarded_lookup_candidate(code)
@@ -129,18 +145,6 @@ class Tier3Pipeline:
             return
 
         from epona.tier3.types import TypeKind, observe_value_type
-
-        if (self.config.enable_set_algebra and hasattr(hook, "_set_provider")
-                and sys.version_info >= (3, 12) and len(sample_args) == 2
-                and type(sample_args[0]) in (list, tuple) and sample_args[0]
-                and type(sample_args[0][0]) in (set, frozenset)
-                and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
-            return
-
-        if (len(sample_args) == 2 and len(code.co_code) <= 512
-                and all(type(a) is list or type(a) is tuple for a in sample_args)
-                and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
-            return
 
         if (self.config.enable_prepared_sequences and self.config.enable_ir_vm
                 and len(sample_args) == 2 and type(sample_args[0]) is types.FunctionType
@@ -541,6 +545,7 @@ class Tier3Pipeline:
             return False
         watches_sum = code.co_names == ("sum",)
         hook.attach_callable(code, aggregate_runner(plan), namespace, builtin_namespace,
+                             batch_guard=1 + 2 * plan.op + plan.inner,
                              watched_global_keys=("sum",) if watches_sum else (), watch_builtins=watches_sum)
         self._specialized_codes[id(code)] = code
         elapsed = (time.perf_counter() - started) * 1000
@@ -561,7 +566,7 @@ class Tier3Pipeline:
             return False
         watches_len = plan[1] is not None
         run = set_region_runner(plan, namespace, builtin_namespace)
-        hook.attach_callable(code, run, namespace, builtin_namespace,
+        hook.attach_callable(code, run, namespace, builtin_namespace, batch_guard=-1,
                              watched_global_keys=("len",) if watches_len else (), watch_builtins=watches_len)
         self._specialized_codes[id(code)] = code
         elapsed = (time.perf_counter() - started) * 1000
@@ -649,6 +654,7 @@ class Tier3Pipeline:
         callback = self._audit_compile_trigger if audited else self._on_compile_trigger
         hook.install(
             compile_callback=None if self.config.profile_only else callback,
+            math_callback=lambda *args: callback(*args, True),
             profile_callback=self._on_profile_sample if self.config.profile_only else None,
             fallback_sentinel=GUARD_FALLBACK,
             hot_threshold=self.config.hot_threshold,

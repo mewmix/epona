@@ -120,6 +120,7 @@ typedef struct {
     uint8_t nargs;
     uint8_t check_arg_types;
     uint8_t check_elem_kinds;
+    int8_t batch_guard; /* -1 set pairs, 0 ordinary, 1 + 2*op + inner for aggregation */
 } PicEntry;
 
 /* Lazily allocated ONLY for code objects that actually specialize or reject signatures.
@@ -150,6 +151,8 @@ typedef struct {
 #define META_FLAG_HAS_LOOP     (1u << 0)
 #define META_FLAG_LOOP_CHECKED (1u << 1)
 #define META_FLAG_VC_HOOKED    (1u << 2)
+#define META_FLAG_MATH_PROBE   (1u << 3)
+#define META_FLAG_SMALL_BATCH  (1u << 4)
 
 /* Minimal 24-byte cold metadata attached via PyUnstable_Code_SetExtra. */
 typedef struct {
@@ -214,6 +217,7 @@ static int g_telemetry_level = TELEMETRY_COUNTERS;
 static uint8_t g_supported_opcode[256];
 
 static PyObject *g_compile_callback = NULL;
+static PyObject *g_math_callback = NULL;
 static PyObject *g_profile_callback = NULL;
 static PyObject *g_fallback_sentinel = NULL;
 static PyObject *g_excluded_prefixes = NULL;
@@ -561,7 +565,7 @@ static void reset_code_meta(CodeMeta *meta) {
     meta->generation = g_runtime_generation;
     meta->call_count = 0;
     meta->state = STATE_COLD;
-    meta->flags = flags;
+    meta->flags = flags & ~(META_FLAG_MATH_PROBE | META_FLAG_SMALL_BATCH);
     meta->retries = 0;
 }
 
@@ -955,6 +959,46 @@ static EPONA_COLD void reject_sig_internal(CodeMeta *meta, PyObject *const *item
     meta->state = (spec->pic_count > 0) ? STATE_SPECIALIZED : STATE_COLD;
 }
 
+/* A failed probe only defers to ordinary hot admission. It must never
+ * force a speculative lift, VM or JIT compilation on the first call. */
+typedef enum { MATH_NORMAL, MATH_WAIT, MATH_NOW } MathAdmission;
+
+static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject *const *args) {
+    if (!g_math_callback || !(meta->flags & META_FLAG_HAS_LOOP) || Py_SIZE(code) > 256 ||
+        code->co_argcount != 2 ||
+        !args[0] || !args[1]) return MATH_NORMAL;
+    int waiting = meta->flags & META_FLAG_SMALL_BATCH;
+    meta->flags &= ~META_FLAG_SMALL_BATCH;
+    Py_ssize_t n = exact_sequence_size(args[0]), m = exact_sequence_size(args[1]);
+    if (n < 0 || m < 0) return MATH_NORMAL;
+    if (g_set_algebra && n && PyAnySet_CheckExact(set_row_at(args[0], PyList_CheckExact(args[0]), 0))) {
+        if (m >= 16 && m <= SET_MEMBER_LIMIT && n <= SET_MEMBER_LIMIT)
+            return m >= 128 ? MATH_NOW : MATH_NORMAL;
+    } else {
+        if (!waiting && !epona_two_iterators(code)) return MATH_NORMAL;
+        /* Even the cheapest factored plan must pay for input and output.
+         * Try both domain orders before the complete matcher resolves them. */
+        double cost, stock;
+        if ((aggregate_cost(args[0], args[1], AG_PRODUCT, &cost, &stock) && cost < 0.65 * stock) ||
+            (aggregate_cost(args[1], args[0], AG_PRODUCT, &cost, &stock) && cost < 0.65 * stock))
+            return n * m >= 8192 ? MATH_NOW : MATH_NORMAL;
+    }
+    meta->flags |= META_FLAG_SMALL_BATCH;
+    return MATH_WAIT;
+}
+
+static int batch_profitable(int guard, PyObject *const *args) {
+    if (!args[0] || !args[1]) return 0;
+    if (guard < 0) {
+        Py_ssize_t n = exact_sequence_size(args[0]), m = exact_sequence_size(args[1]);
+        return n > 0 && n <= SET_MEMBER_LIMIT && m >= 16 && m <= SET_MEMBER_LIMIT;
+    }
+    int inner = (guard - 1) & 1;
+    double cost, stock;
+    return aggregate_cost(args[inner], args[1-inner], (guard - 1) / 2, &cost, &stock) &&
+           cost < 0.65 * stock;
+}
+
 /* O(1) representation-aware argument matcher (zero sequence scan!). */
 static inline ZaGuardStatus pic_entry_match(
     const PicEntry *ent,
@@ -965,6 +1009,8 @@ static inline ZaGuardStatus pic_entry_match(
     if (EPONA_UNLIKELY(nargs > 8 || stacktop < nargs)) {
         return ZA_STATUS_FRAME_INELIGIBLE;
     }
+    if (ent->batch_guard && !batch_profitable(ent->batch_guard, locals))
+        return ZA_STATUS_VALUE_DEOPT;
     if (ent->check_arg_types) {
         int check_ek = ent->check_elem_kinds;
         for (int a = 0; a < nargs; a++) {
@@ -1049,6 +1095,8 @@ static EPONA_COLD PyObject *za_trigger_compile(
     PyCodeObject *code,
     CodeMeta *meta
 ) {
+    PyObject *callback = (meta->flags & META_FLAG_MATH_PROBE) ? g_math_callback : g_compile_callback;
+    meta->flags &= ~META_FLAG_MATH_PROBE;
     uint8_t prev_state = meta->state;
     meta->state = STATE_COMPILING;
     mark_admission(code, ADMISSION_COMPILE);
@@ -1067,7 +1115,7 @@ static EPONA_COLD PyObject *za_trigger_compile(
         }
         PyObject *funcobj = epona_frame_get_funcobj(frame);
         PyObject *cb_res = PyObject_CallFunctionObjArgs(
-            g_compile_callback,
+            callback,
             (PyObject *)code,
             args_tup,
             frame->f_globals ? frame->f_globals : Py_None,
@@ -1187,6 +1235,20 @@ static EPONA_COLD PyObject *za_eval_cold(
                 epona_frame_extract_args(frame, nargs, args_buf, &locals) &&
                 za_try_fast_match_attach(code, meta, locals, nargs, frame->f_globals, frame->f_builtins)) {
                 return za_eval_frame(tstate, frame, throwflag);
+            }
+        }
+        if (meta->call_count == 1 || (meta->flags & META_FLAG_SMALL_BATCH)) {
+            int nargs = code->co_argcount;
+            PyObject *args_buf[8];
+            PyObject *const *locals = NULL;
+            if (nargs <= 8 && epona_frame_stacktop(frame) >= nargs &&
+                epona_frame_extract_args(frame, nargs, args_buf, &locals)) {
+                MathAdmission choice = math_admission(code, meta, locals);
+                if (choice == MATH_WAIT) return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
+                if (choice == MATH_NOW) {
+                    meta->flags |= META_FLAG_MATH_PROBE;
+                    return za_trigger_compile(tstate, frame, throwflag, code, meta);
+                }
             }
         }
         if (meta->call_count >= g_loop_threshold && !(meta->flags & META_FLAG_LOOP_CHECKED)) {
@@ -1803,6 +1865,8 @@ static EPONA_COLD PyObject *za_trigger_compile_vc(
     size_t nargsf,
     PyObject *kwnames
 ) {
+    PyObject *callback = (meta->flags & META_FLAG_MATH_PROBE) ? g_math_callback : g_compile_callback;
+    meta->flags &= ~META_FLAG_MATH_PROBE;
     uint8_t prev_state = meta->state;
     meta->state = STATE_COMPILING;
     mark_admission(code, ADMISSION_COMPILE);
@@ -1820,7 +1884,7 @@ static EPONA_COLD PyObject *za_trigger_compile_vc(
             PyTuple_SET_ITEM(args_tup, i, v);
         }
         PyObject *cb_res = PyObject_CallFunctionObjArgs(
-            g_compile_callback,
+            callback,
             (PyObject *)code,
             args_tup,
             func->func_globals ? func->func_globals : Py_None,
@@ -1911,6 +1975,15 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
             if (nargs >= 1 && nargs <= 8 &&
                 za_try_fast_match_attach(code, meta, args, nargs, func->func_globals, func->func_builtins)) {
                 return za_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
+            }
+        }
+        if (meta->call_count == 1 || (meta->flags & META_FLAG_SMALL_BATCH)) {
+            MathAdmission choice = math_admission(code, meta, args);
+            if (choice == MATH_WAIT)
+                return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
+            if (choice == MATH_NOW) {
+                meta->flags |= META_FLAG_MATH_PROBE;
+                return za_trigger_compile_vc(func, code, meta, args, nargsf, kwnames);
             }
         }
         if (meta->call_count >= g_loop_threshold && !(meta->flags & META_FLAG_LOOP_CHECKED)) {
@@ -2558,9 +2631,9 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
         "compile_callback", "profile_callback", "fallback_sentinel",
         "hot_threshold", "loop_threshold", "profile_only", "measure_time",
         "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", "set_algebra",
-        "admission_diagnostics", "guarded_objects", NULL
+        "admission_diagnostics", "guarded_objects", "math_callback", NULL
     };
-    PyObject *compile_cb = Py_None;
+    PyObject *compile_cb = Py_None, *math_cb = Py_None;
     PyObject *profile_cb = Py_None;
     PyObject *fb_sentinel = Py_None;
     unsigned int hot_thresh = 16;
@@ -2576,11 +2649,11 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     int guarded_objects = 0;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "|OOOIIppiOppppp", kwlist,
+            args, kwargs, "|OOOIIppiOpppppO", kwlist,
             &compile_cb, &profile_cb, &fb_sentinel,
             &hot_thresh, &loop_thresh, &profile_only, &measure_time,
             &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences, &set_algebra,
-            &admission_diagnostics, &guarded_objects)) {
+            &admission_diagnostics, &guarded_objects, &math_cb)) {
         return NULL;
     }
 
@@ -2616,6 +2689,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     }
     ensure_watchers();
 
+    Py_XSETREF(g_math_callback, math_cb == Py_None ? NULL : Py_NewRef(math_cb));
     Py_XDECREF(g_compile_callback);
     g_compile_callback = (compile_cb == Py_None) ? NULL : Py_NewRef(compile_cb);
     Py_XDECREF(g_profile_callback);
@@ -2692,6 +2766,7 @@ static PyObject *py_uninstall(PyObject *self, PyObject *Py_UNUSED(ignored)) {
         g_hook_installed = 0;
     }
     g_installed_interp = NULL;
+    Py_CLEAR(g_math_callback);
     Py_CLEAR(g_compile_callback);
     Py_CLEAR(g_profile_callback);
     Py_CLEAR(g_fallback_sentinel);
@@ -2918,7 +2993,7 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     static char *kwlist[] = {
         "code", "callable", "globals_dict", "builtins_dict",
         "arg_types", "watched_global_keys", "watch_builtins", "watched_types",
-        "elem_kinds", NULL
+        "elem_kinds", "batch_guard", NULL
     };
     PyObject *code_obj = NULL;
     PyObject *callable = NULL;
@@ -2926,18 +3001,23 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     PyObject *builtins_dict = NULL;
     PyObject *arg_types = Py_None;
     PyObject *watched_global_keys = Py_None;
-    int watch_builtins = 0;
+    int watch_builtins = 0, batch_guard = 0;
     PyObject *watched_types = Py_None;
     PyObject *elem_kinds_obj = Py_None;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "O!OOO|OOpOO", kwlist,
+            args, kwargs, "O!OOO|OOpOOi", kwlist,
             &PyCode_Type, &code_obj, &callable,
             &globals_dict, &builtins_dict,
-            &arg_types, &watched_global_keys, &watch_builtins, &watched_types, &elem_kinds_obj)) {
+            &arg_types, &watched_global_keys, &watch_builtins, &watched_types, &elem_kinds_obj, &batch_guard)) {
         return NULL;
     }
 
+    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != 2 ||
+                        batch_guard < -1 || batch_guard > 16)) {
+        PyErr_SetString(PyExc_ValueError, "invalid prepared batch guard");
+        return NULL;
+    }
     if (!PyCallable_Check(callable)) {
         PyErr_SetString(PyExc_TypeError, "callable must be callable");
         return NULL;
@@ -2966,6 +3046,7 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     PicEntry *ent = find_or_alloc_pic_slot(spec, nargs, arg_types, parsed_ek, check_ek);
     if (!ent) return NULL;
     memset(ent, 0, sizeof(*ent));
+    ent->batch_guard = (int8_t)batch_guard;
     ent->py_callable = Py_NewRef(callable);
     ent->nargs = (uint8_t)nargs;
     ent->check_elem_kinds = check_ek;
