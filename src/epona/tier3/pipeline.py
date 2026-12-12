@@ -19,6 +19,8 @@ _PKG_ROOT_PREFIX = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) +
 def _select_precompiled(ir, *, allow_kernel, try_evolution):
     from epona.tier3.kernel_matcher import match_precompiled_kernel
 
+    if ir.virtual_objects:
+        return None
     matched = match_precompiled_kernel(ir) if allow_kernel else None
     if matched is not None or not try_evolution or not ir.has_loop:
         return matched
@@ -67,7 +69,7 @@ class Tier3Pipeline:
     def _can_try_vm(self, ir, evolved):
         return (self.config.enable_ir_vm and (ir.has_loop or ir.is_recursive or self.config.hot_threshold < 16)
                 and hasattr(hook, "attach_native_capsule")
-                and (evolved or not self.config.enable_zig_jit or not self.compiler.available))
+                and (evolved or ir.virtual_objects or not self.config.enable_zig_jit or not self.compiler.available))
 
     def _on_profile_sample(self, code: types.CodeType, arg_types_tup: tuple[Any, ...], f_globals: Any) -> None:
         if self._is_excluded(code, f_globals):
@@ -94,6 +96,7 @@ class Tier3Pipeline:
         f_globals: Any,
         f_builtins: Any,
         funcobj: Any,
+        math_only: bool = False,
     ) -> None:
         if not HOOK_AVAILABLE:
             return
@@ -104,6 +107,24 @@ class Tier3Pipeline:
         qual = getattr(code, "co_qualname", code.co_name)
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
+
+        if (self.config.enable_set_algebra and hasattr(hook, "_set_provider")
+                and sys.version_info >= (3, 12) and len(sample_args) == 2
+                and (type(sample_args[0]) is list or type(sample_args[0]) is tuple) and sample_args[0]
+                and (type(sample_args[0][0]) is set or type(sample_args[0][0]) is frozenset)
+                and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
+        if (len(sample_args) == 2 and len(code.co_code) <= 512
+                and all(type(a) is list or type(a) is tuple for a in sample_args)
+                and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
+        if (code.co_names == ("sum", "range") or (math_only and code.co_names == ("range",))):
+            if self._attach_range(code, sample_args, f_globals, f_builtins, full_name):
+                return
+        if math_only:
+            return
 
         if (self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate")
                 and hook._guarded_lookup_candidate(code)
@@ -129,13 +150,6 @@ class Tier3Pipeline:
             return
 
         from epona.tier3.types import TypeKind, observe_value_type
-
-        if (self.config.enable_set_algebra and hasattr(hook, "_set_provider")
-                and sys.version_info >= (3, 12) and len(sample_args) == 2
-                and type(sample_args[0]) in (list, tuple) and sample_args[0]
-                and type(sample_args[0][0]) in (set, frozenset)
-                and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
-            return
 
         if (self.config.enable_prepared_sequences and self.config.enable_ir_vm
                 and len(sample_args) == 2 and type(sample_args[0]) is types.FunctionType
@@ -355,6 +369,33 @@ class Tier3Pipeline:
                     return
                 fg = f_globals if isinstance(f_globals, dict) else {}
                 fb = f_builtins if isinstance(f_builtins, dict) else builtins.__dict__
+                dependencies = tuple(ir.dependencies)
+                if ir.virtual_objects:
+                    import weakref
+
+                    # The normal namespace epochs and closure guards protect
+                    # bindings. Keep no strong cache edges to helpers or inputs.
+                    if not hasattr(hook, "_guarded_region_kernel"):
+                        hook.reject_signature(code, sample_args)
+                        return
+                    guards = [weakref.ref(funcobj), weakref.ref(code)]
+                    for owner, _, expected in dependencies:
+                        if type(owner) is types.FunctionType:
+                            guards.extend((weakref.ref(owner), weakref.ref(expected)))
+                        elif owner is not fg and type(owner) is not types.CellType:
+                            hook.reject_signature(code, sample_args)
+                            return
+                    skip = -1
+                    if ir.record_keys:
+                        from epona.tier3.profitability import record_skip_index
+
+                        skip = record_skip_index(ir)
+                    vm_cap = hook._guarded_region_kernel(
+                        vm_cap, tuple(guards), ir.record_keys, skip, *ir.record_layout
+                    )
+                    if vm_cap is None or not assumptions_still_valid():
+                        return
+                    dependencies = ()
                 hook.attach_native_capsule(
                     code,
                     vm_cap,
@@ -365,7 +406,7 @@ class Tier3Pipeline:
                     watch_builtins=ir.uses_builtins,
                     elem_kinds=elem_kinds,
                     closure_func=funcobj if code.co_freevars else None,
-                    dependencies=tuple(ir.dependencies),
+                    dependencies=dependencies,
                 )
                 self._specialized_codes[id(code)] = code
                 elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -384,6 +425,10 @@ class Tier3Pipeline:
                     )
                 )
                 return
+
+        if ir.virtual_objects:
+            hook.reject_signature(code, sample_args)
+            return
 
         if evolved:
             self.telemetry.tier3_rejected += 1
@@ -523,6 +568,57 @@ class Tier3Pipeline:
         decisions = saved[1] if saved is not None and saved[0]() is code else ()
         return report(hook.admission_status(code), decisions)
 
+    def _attach_range(self, code, args, namespace, builtin_namespace, full_name):
+        from epona.tier3.reductions import match_range, range_runner
+
+        started = time.perf_counter()
+        match = match_range(code, args, namespace, builtin_namespace)
+        if match is None:
+            return False
+        uses_sum = "sum" in code.co_names
+        runner = range_runner(match, uses_sum)
+        if runner is None:
+            return False
+        attach = hook.attach_callable if uses_sum else hook.attach_native_capsule
+        attach(code, runner, namespace, builtin_namespace, arg_types=(int,) * len(args),
+               watched_global_keys=code.co_names, watch_builtins=True)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_kernel_matches += 1
+        kernel = ("core." if uses_sum else "core.direct.") + match[0]
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=("i64",) * len(args), compile_ms=elapsed,
+            optimizations=(f"kernel:{kernel}",), reason=_kernel_reason(kernel),
+        ))
+        return True
+
+    def _attach_aggregate(self, code, args, namespace, builtin_namespace, full_name):
+        import dis
+
+        if "sum" not in code.co_names and code.co_code[::2].count(dis.opmap["FOR_ITER"]) != 2:
+            return False
+        from epona.tier3.aggregation import aggregate_runner, match_aggregate
+
+        started = time.perf_counter()
+        plan = match_aggregate(code, args, namespace, builtin_namespace)
+        if plan is None:
+            return False
+        watches_sum = "sum" in code.co_names
+        hook.attach_callable(code, aggregate_runner(plan), namespace, builtin_namespace,
+                             batch_guard=1 + 2 * plan.op + plan.inner,
+                             watched_global_keys=("sum",) if watches_sum else (), watch_builtins=watches_sum)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
+            optimizations=(f"aggregation:{plan.strategy}",), reason="Complete factorized integer reduction",
+        ))
+        return True
+
     def _attach_set_region(self, code, sample_args, namespace, builtin_namespace, full_name):
         from epona.tier3.prepared_sets import match_set_region, set_region_runner
 
@@ -532,7 +628,7 @@ class Tier3Pipeline:
             return False
         watches_len = plan[1] is not None
         run = set_region_runner(plan, namespace, builtin_namespace)
-        hook.attach_callable(code, run, namespace, builtin_namespace,
+        hook.attach_callable(code, run, namespace, builtin_namespace, batch_guard=-1,
                              watched_global_keys=("len",) if watches_len else (), watch_builtins=watches_len)
         self._specialized_codes[id(code)] = code
         elapsed = (time.perf_counter() - started) * 1000
@@ -620,6 +716,7 @@ class Tier3Pipeline:
         callback = self._audit_compile_trigger if audited else self._on_compile_trigger
         hook.install(
             compile_callback=None if self.config.profile_only else callback,
+            math_callback=lambda *args: callback(*args, True),
             profile_callback=self._on_profile_sample if self.config.profile_only else None,
             fallback_sentinel=GUARD_FALLBACK,
             hot_threshold=self.config.hot_threshold,
@@ -674,6 +771,19 @@ class Tier3Pipeline:
             plan = match_set_region(code, sample_args, fn.__globals__, fn.__builtins__) if type(fn) is types.FunctionType else None
             if plan is not None:
                 return {"eligible": True, "qualname": code.co_qualname, **describe_set_region(plan, sample_args)}
+        if type(fn) is types.FunctionType and len(sample_args) == 2:
+            from epona.tier3.aggregation import describe_aggregate, match_aggregate
+
+            plan = match_aggregate(code, sample_args, fn.__globals__, fn.__builtins__)
+            if plan is not None:
+                return {"eligible": True, "qualname": code.co_qualname, **describe_aggregate(plan, sample_args)}
+        if type(fn) is types.FunctionType and code.co_names == ("sum", "range"):
+            from epona.tier3.reductions import match_range
+
+            match = match_range(code, sample_args, fn.__globals__, fn.__builtins__)
+            if match:
+                return {"eligible": True, "qualname": code.co_qualname,
+                        "dispatch_mode": f"precompiled:core.{match[0]}", "reason": _kernel_reason(match[0])}
         observed = tuple(observe_value_type(a) for a in sample_args)
         try:
             ir = lift_code_to_ir(

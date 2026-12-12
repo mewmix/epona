@@ -218,6 +218,10 @@ pub inline fn pyModI64(a: i64, b: i64) ?i64 {
 
 /// Overflow-checked i64 sum using 128-bit accumulator, returning null if result overflows i64.
 pub fn sumI64Checked(xs: []const i64) ?i64 {
+    return std.math.cast(i64, sumI64Wide(xs));
+}
+
+pub fn sumI64Wide(xs: []const i64) i128 {
     var acc: i128 = 0;
     const Vec = @Vector(4, i64);
     var i: usize = 0;
@@ -228,8 +232,7 @@ pub fn sumI64Checked(xs: []const i64) ?i64 {
     while (i < xs.len) : (i += 1) {
         acc += @as(i128, xs[i]);
     }
-    if (acc < std.math.minInt(i64) or acc > std.math.maxInt(i64)) return null;
-    return @intCast(acc);
+    return acc;
 }
 
 /// Bit-exact left-to-right IEEE-754 f64 sum matching Python's sequential accumulation.

@@ -70,6 +70,7 @@ All listed wheel combinations target **ordinary GIL-enabled CPython** (`cp311`â€
 | `bool` logic & comparisons (`<`, `<=`, `==`, `!=`, `>`, `>=`, `not`, `and`, `or`) | **Yes** | Exact `PyBool_Type` vs `PyLong_Type` guards |
 | Control flow (`if`/`elif`/`else`, `while`, `for`, `break`, `continue`, early `return`) | **Yes** | Labeled-switch CFG lowering; cold `raise` blocks deopt cleanly |
 | Iterators (`range(1..3)`, `list`, `tuple`, `bytes`, `bytearray`, ASCII `str`, `zip(a,b)`, `enumerate`) | **Yes** | `range(..., 0)` deopts (`ValueError`); non-ASCII `str` deopts |
+| Immediately consumed `sum` generators in verified mathematical regions | **Bounded** | CPython 3.12+ admission checks the complete caller and generator. Escaping generators and user callbacks stay in CPython. |
 | PEP 709 inlined list comprehensions (`[f(x) for x in xs if p(x)]`, `sum([...])`) | **Yes** | Automatically fused into zero-allocation scalar loop when fed to `sum()` |
 | Fresh local arrays (`[val] * n`, `[]`, `arr.append(v)`, `arr[i]`, `arr[i] = v`) | **Yes** | Local-only mutation (zero observable side effects on deopt); negative/OOB index â†’ deopt (`IndexError`) |
 | Static tuple unpacking & tuple returns (`a, b = b, a + b`, `return h, s, v`) | **Yes** | Unboxed registers; materialized as `PyTuple` only at `return` |
@@ -77,4 +78,4 @@ All listed wheel combinations target **ordinary GIL-enabled CPython** (`cp311`â€
 | Builtins (`range`, `len`, `abs`, `min`, `max`, `sum`, `int`, `float`, `ord`, `zip`, `enumerate`) | **Yes** | Watched via `PyDict_Watch` on both module globals and `builtins` |
 | Read-only closures (`LOAD_DEREF` scalars/math/builtins/self) | **Yes** | Guarded via `PyCell_GET` pointer checks on every call |
 | Self-recursion (`fib`, `countdown`) | **Yes** | Guarded at depth 900 â†’ deopt preserves `RecursionError` |
-| External object mutation (`xs[i] = v` on parameter, `d[k] = v`), generators, `async`, `*args`/`**kwargs`, arbitrary dynamic method dispatch, `try`/`except` bodies | **Rejected (stays in CPython)** | Cleanly blacklisted with diagnostic reason in `epona analyze` |
+| External object mutation (`xs[i] = v` on parameter, `d[k] = v`), standalone generators, `async`, `*args`/`**kwargs`, arbitrary dynamic method dispatch, `try`/`except` bodies | **Rejected (stays in CPython)** | Cleanly blacklisted with diagnostic reason in `epona analyze` |

@@ -12,6 +12,8 @@ class TypeKind(Enum):
     BYTES = "bytes"
     BYTEARRAY = "bytearray"
     STR = "str"
+    LIST_RECORDS = "list[dict]"
+    TUPLE_RECORDS = "tuple[dict]"
     LIST_I64 = "list[i64]"
     LIST_F64 = "list[f64]"
     TUPLE_I64 = "tuple[i64]"
@@ -70,6 +72,8 @@ class TypeKind(Enum):
             TypeKind.BYTES: bytes,
             TypeKind.BYTEARRAY: bytearray,
             TypeKind.STR: str,
+            TypeKind.LIST_RECORDS: list,
+            TypeKind.TUPLE_RECORDS: tuple,
             TypeKind.LIST_I64: list,
             TypeKind.LIST_F64: list,
             TypeKind.TUPLE_I64: tuple,
@@ -150,6 +154,8 @@ def observe_value_type(val: Any, *, max_sample: int = 16) -> TypeKind:
             return TypeKind.UNKNOWN
         x0 = val[0]
         t0 = type(x0)
+        if t0 is dict and 128 <= n <= 262144:
+            return TypeKind.LIST_RECORDS if tp is list else TypeKind.TUPLE_RECORDS
         if tp is tuple and n == 2 and t0 is int and _I64_MIN <= x0 <= _I64_MAX:
             x1 = val[1]
             t1 = type(x1)

@@ -16,29 +16,37 @@ import time
 
 
 ORIGINAL = Path(__file__).resolve().parent / "original/epona-random-libraries.py"
-CASES = ("babel", "packaging", "networkx", "pygments")
+DIVERSE = ORIGINAL.with_name("epona-diverse-profile.py")
+REGION_CASES = ("packets", "regex", "sensor")
+CASES = ("babel", "packaging", "networkx", "pygments", *REGION_CASES)
 
 
 def worker(case, mode, calls):
-    original = runpy.run_path(str(ORIGINAL))
+    region = case in REGION_CASES
+    original = runpy.run_path(str(DIVERSE if region else ORIGINAL))
     start = time.perf_counter_ns()
     if mode != "stock":
         import epona
 
         assert epona.HOOK_AVAILABLE and epona.CORE_AVAILABLE
         options = {"enable_guarded_objects": True} if mode == "on" else {}
+        if region:
+            options = {"enable_ir_vm": mode != "off"}
         active = epona.install(enable_zig_jit=False, enable_disk_cache=False, **options)
     else:
         active = contextlib.nullcontext(None)
     with active as runtime:
         install_ns = time.perf_counter_ns() - start
         start = time.perf_counter_ns()
-        fn = original["fixture"](case)
+        fn = original["prepare" if region else "fixture"](case)
         setup_ns = time.perf_counter_ns() - start
         start = time.perf_counter_ns()
         initial = fn()
         first_ns = time.perf_counter_ns() - start
-        for _ in range(8):
+        start = time.perf_counter_ns()
+        second = fn()
+        second_ns = time.perf_counter_ns() - start
+        for _ in range(2 if region else 7):
             result = fn()
         before = runtime.stats() if runtime else {}
         cpu_start = time.process_time_ns()
@@ -52,7 +60,10 @@ def worker(case, mode, calls):
         if runtime:
             guarded_functions = [row for row in after["tier3"]["functions"]
                                  if "kernel:hook.guarded_lookup" in row["optimizations"]]
-            if case == "babel":
+            if region:
+                guarded_functions = after["tier3"]["functions"]
+                guarded_hits = epona.hook.code_stats(fn.__code__)
+            elif case == "babel":
                 from babel.localedata import LocaleDataDict
 
                 guarded_hits = epona.hook.code_stats(LocaleDataDict.__getitem__.__code__)
@@ -60,7 +71,13 @@ def worker(case, mode, calls):
                 guarded_hits = None
         else:
             guarded_hits = None
-    assert original["digest"](initial) == original["digest"](result)
+    assert original["digest"](initial) == original["digest"](second) == original["digest"](result)
+    if region:
+        return dict(case=case, mode=mode, calls=calls, first_ns=first_ns, second_ns=second_ns,
+                    warm_ns=warm_ns, warm_cpu_ns=cpu_ns, setup_ns=setup_ns, install_ns=install_ns,
+                    result_sha256=original["digest"](result),
+                    hits=after.get("tier3", {}).get("native_hits", 0) - before.get("tier3", {}).get("native_hits", 0),
+                    functions=guarded_functions, code_stats=guarded_hits)
     hits = {k: v - original["counts"](before)[k] for k, v in original["counts"](after).items()}
     return dict(case=case, mode=mode, calls=calls, first_ns=first_ns, warm_ns=warm_ns, warm_cpu_ns=cpu_ns,
                 setup_ns=setup_ns, install_ns=install_ns, result_sha256=original["digest"](result),
@@ -111,6 +128,8 @@ def main():
         assert len({row["result_sha256"] for row in rows if row["case"] == case}) == 1, case
     report = dict(seed=14053, python=sys.version, platform=platform.platform(), cpu=args.cpu,
                   original_sha256=hashlib.sha256(ORIGINAL.read_bytes()).hexdigest(), samples=rows)
+    if any(case in REGION_CASES for case in cases):
+        report["diverse_sha256"] = hashlib.sha256(DIVERSE.read_bytes()).hexdigest()
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 

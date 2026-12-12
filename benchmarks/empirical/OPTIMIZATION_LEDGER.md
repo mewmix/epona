@@ -512,3 +512,105 @@ Hosted run `48723344908` passed the full correctness and empirical regression jo
 ## Guarded object lookup from `94026c7`
 
 The supplied independent corpus is now checked in with original SHA-256s and historical version metadata. An opt-in CPython 3.12 path uses typed lookup regions, exact class and binding guards, and the existing native-capsule dispatcher. With the same pinned Babel 2.19 workload, it recorded 4,504 native lookups per call and median paired gains of 1.058× warm and 1.019× process against the previous branch tip. The cache-hit-only pilot slowed the workload. Packaging, NetworkX Jaccard and Pygments still record zero native hits. [Qualification and decisions](../../docs/research/GUARDED_OBJECT_LOOKUP.md) · [Original corpus](../independent/README.md)
+
+## Automatic indexed aggregation from `595ff96`
+
+### Numeric snapshot and execution
+
+Hypothesis — repeated equality, interval and separable integer sums can amortize one validated snapshot per call. The hook reuses the bounded set key table for equality. The core consumes numeric arrays and uses Zig grouped sums, sorted prefixes or wide SIMD-backed reductions. On Linux x86-64 CPython 3.12.14, Zig 0.14.1 and GCC, the private bridge passed eight seeded differential cases (15 comparisons each), callback and lifetime checks and the existing prepared-set controls (37 passed, one optional NetworkX skip). No automatic dispatch or performance credit at this checkpoint.
+
+### Complete-region admission
+
+The matcher shares the prepared-set signature and GC guard, watches builtin sum and attaches a guarded callable before iterative lowering. It accepts only two sequence domains and two complete iterators, disjoint from the existing complete range and recurrence substitutions. Fifty randomized automatic calls across five workloads each recorded one hit with exact result and type parity. Small, empty, callback, float, oversized integer, shadowed builtin and malformed-row controls exercised fallback. Targeted aggregation, set, prepared, IR/math, scalar evolution, differential fuzz, eval hook, admission and affine suites passed (90 tests, same build environment). Performance qualification follows separately.
+
+### Complete workload qualification at `8c67c15`
+
+The first representation qualified without additional patterns. Five randomized blocks on Linux x86-64, CPython 3.12.14, Zig 0.14.1 and GCC 14.2 matched all digests against stock and current main `595ff96`. The median fresh worker, including startup, input decoding, cold scans, attachment and small controls, took 174.46 ms versus 2,360.82 ms stock and 1,818.58 ms main (13.53× and 10.42×). The one-block ten-call pilot reached only 7.12× and 6.27×. The qualification uses 20 calls at each eligible size. It excludes parent-side fixture extraction. The candidate recorded 1,080/1,080 eligible warm hits across stdlib symbol counts, historical volume windows, dependency metadata and price projections. Main's VM already accelerated the projections. Quadrupling both dimensions cost 4.7–5.4× candidate versus 14.9–16.6× stock. The 4 × 3 controls stayed in Python with 20,000 guard misses and cost 1.5–2.1× stock.
+
+The existing paired controls measured main/candidate median import at 0.707/0.839 ms, install at 2.557/2.340 ms, unsupported formatting at 127.46/124.91 ns and unsupported dictionary access at 72.14/72.55 ns with no native hits. The independent bitwise JIT control took 164.71 ms cold, 96.00 ms with a warm toolchain and 0.897 ms for cached attachment. The full local suite passed 191 tests with three optional dependency skips (Jinja2/MarkupSafe, Django and eth_utils). No hosted campaigns were requested. [Methods, scaling, raw samples and controls](../../docs/research/INDEXED_AGGREGATION.md)
+
+## Immediate mathematical specialization from `72b885d`
+
+### Prepared admission
+
+Hypothesis — a bounded cold check can avoid the first quadratic scan without triggering ordinary compilation on an early miss. The hook now probes the existing prepared matchers for nested domains with at least 8,192 potential visits or 128 set pairs. Tiny batches can grow into eligibility. Warm batch size and aggregation cost checks precede Python dispatch. The first eligible calls for grouped sums and set overlap recorded one hit apiece under a loop threshold of 20. A wrapper counter remained unchanged across tiny declines. The aggregation, set, admission and hook suites passed 64 tests on CPython 3.12.14 with a writable Epona cache. A first run without a writable cache failed four unrelated JIT assertions. Timings are reserved for the combined qualification.
+
+### Normalized reduction regions
+
+The normalized bytecode frontend now locates the inner reduction and projects a single candidate. A reconstructed structural signature must match every instruction, jump, slot, typed constant and exception entry in the outer function and optional generator. Range terms reuse the existing IR polynomial proof and affine, floor or polynomial kernels. Generator frames themselves remain interpreted on a miss. The full local suite passed 197 tests with the three optional skips from the preceding campaign. After bounding namespace inspection, 96 targeted tests passed, including random descending ranges, large coefficients, empty ranges, zero steps and divisors, reordered predicates, generator monitoring and shadowed builtins. The four original indexed functions each recorded a first-call native hit in the initial probe. Combined qualification below.
+
+### Captured coefficient order
+
+The supplemental first-hit check initially rejected the affine generator with parameters `scale, bias`. CPython orders free variables lexically, so the verifier needed to preserve the original name ranks while retaining the positional native operands. The corrected generator and an added regression test passed alongside the aggregation and arithmetic suites (44 tests). All seven supplemental workloads subsequently recorded first-call hits in five fresh candidate workers. The change is confined to range recognition and leaves the indexed measurements at `a44b054` applicable to that path.
+
+### Paired immediate qualification
+
+The unchanged indexed panel retained the prior input digest, three sizes, 20 eligible calls per size and 4 × 3 declines. Median complete process across five shuffled blocks was 2,427.57 ms stock, 1,863.08 ms main (`595ff96`), 181.73 ms previous (`72b885d`) and 85.60 ms immediate (`a44b054`). First hits rose from 0/20 to 20/20, warm hits stayed at 1,080/1,080 and all 20,000 tiny calls declined native execution. Small-control median overhead was 11–60 ns above stock. The two smaller warm projection cases slowed by 10–14% against previous. All four full-size warm medians improved. Unsupported formatting and dictionary lookups recorded zero hits and medians of 123.74 and 71.81 ns. The separate existing JIT control measured 144.24 ms cold, 110.59 ms with a warm toolchain and 0.856 ms cached attachment.
+
+The supplemental panel including the lexical capture fix (`6be0967`) recorded first hits on 35/35 calls versus 5/35 at `72b885d`. The final local suite passed 197 tests with three optional skips. No hosted campaign was launched. [Methods, per-workload results, limitations and raw samples](../../docs/research/IMMEDIATE_MATH.md).
+
+### Bounded scalar replacement on 252afb2 (CPython 3.12.14, x86-64 Linux)
+
+Hypothesis — threading numeric SSA registers through straight-line helpers can
+remove allocation and per-row dispatch without changing the expression order.
+The diagnostic is `tests/test_unboxed_regions.py::calculate(list(range(20000)))`
+loaded with runpy. Four warmups, collect, seven groups of 15 calls, mean ms
+per group, identical integer -39998666566570000. Local sequential runs,
+compiler disabled. These are mechanism checks, not application results.
+
+| runtime | raw group means in ms | median | hits in 109 invocations |
+| --- | --- | ---: | ---: |
+| CPython | 5.3382 5.4436 5.97 5.4114 5.361 5.386 5.4048 | 5.4048 | — |
+| 252afb2 | 5.7187 5.6644 5.6659 5.7186 5.5874 5.8174 5.6833 | 5.6833 | 0 |
+| region | 0.4818 0.4717 0.477 0.5107 0.4976 0.4872 0.4715 | 0.4818 | 108 |
+
+One VM call covers three helpers, a pair, fixed-key dict and aliased list.
+The existing bytecode interpreter lifts helper locals directly into the caller.
+Only statically projected, block-local numeric products of at most eight fields
+are admitted. An initial recursive lifter closure retained helpers until cyclic
+GC. Passing the recursion target explicitly removed this edge. Weak callback
+and code guards now preserve immediate destruction after rebinding. Mutation,
+escaping products, uncertain identity and callbacks stay in CPython.
+76 targeted tests passed across unboxed regions, aggregation, IR VM and math,
+semantics guards, P0 safety and eval hook. Includes randomized input, local
+monitoring, unused division by zero, arbitrary precision, reference lifetimes
+and transitive helper replacement. Guarded regions currently require 3.12.
+
+### Virtual binary rows and guarded numeric regions
+
+Hypothesis — removing per-record Python tuple creation and unpacking can move
+the supplied packet application from zero coverage to one VM hit per call.
+[Methods, medians, raw samples and boundaries](../../docs/research/UNBOXED_REGIONS.md).
+Against 252afb2, seven-block paired medians were 4.56× warm and 1.28× process
+at 12 calls, 4.46× warm and 2.53× process at 250. Disabling the VM returned
+the sustained process median to 424.00 ms versus 167.89 ms enabled. All 250
+calls hit natively in every enabled worker. Second-call compilation cost
+2.56 ms in the sustained panel. The regex control declined throughout and
+lost 4% warm against 252afb2, while the sensor control retained all its hits
+with a 1.2% paired warm regression. Neither showed a meaningful process gain.
+An early lowering decoded every field and converted the same masked integer
+to bool twice. Dead-field removal and interval propagation eliminated both.
+Local CPython 3.12 suite passed 206 with three optional skips (Django,
+Jinja2/MarkupSafe, eth_utils). Cases include random buffers, reinitialization,
+late misses, big endian, IEEE order, changed builtins and transitive calls.
+
+### Dictionary projection over the existing record VM
+
+The hypothesis was that reusing checked record reads and replacing a private
+filtered list by its sum and count would repay per-call field validation.
+[Methods, timings, raw samples and reproduction](../../docs/research/UNBOXED_REGIONS.md#projecting-dictionary-rows).
+Retained on CPython 3.12.14 after seven paired blocks. Relative to 24c298f,
+the unchanged 50k-row list and tuple fixtures improved 1.330× and 1.318×
+in complete processes. Including JSON decoding improved 1.069×. Each gained
+35 native calls from zero with no other native functions. All outputs
+matched stock. Packet process performance was 1.002× and warm was 0.981×
+with 120/120 hits. The 32-row control stayed in Python at 0.980× process.
+
+Rejected unconditional projection for multi-column filters with many zeros.
+At 1% selectivity the pilot was 0.799× warm and 0.904× process. A bounded
+IR-directed sample restored 1.002× warm with zero hits, but the initial
+compile still left the process at 0.984×. The extended local suite passed
+217 tests. Three optional tests skipped for missing Jinja2/MarkupSafe,
+Django and eth_utils. Coverage includes immediate math, indexed aggregation,
+record mutation, heterogeneous fields, identity, callback and exception
+order, and changes in selectivity after attachment.

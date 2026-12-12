@@ -28,6 +28,18 @@ _TOOLS = (0, 1, 2, 3, 4, 5)
 _HEAP_TYPE = 1 << 9
 
 
+def region_signature(code):
+    return (code.co_code, code.co_names, code.co_exceptiontable,
+            code.co_argcount, code.co_nlocals, code.co_stacksize, code.co_consts)
+
+
+def collection_pending():
+    # A complete batch has few live GC-tracked temporaries. Leave collection
+    # and callbacks to CPython when the generation-0 threshold is close.
+    threshold = gc.get_threshold()[0]
+    return gc.callbacks or (threshold and gc.isenabled() and gc.get_count()[0] + 32 >= threshold)
+
+
 def _region_builtins(code):
     if (sys.version_info[:2] != (3, 12) or code.co_argcount != 2 or code.co_nlocals != 3
             or code.co_freevars or code.co_cellvars or code.co_kwonlyargcount):
@@ -177,6 +189,8 @@ def _prepare_row(fn, kind, scalar_evolution):
         ir = lift_code_to_ir(child_code, (kind,), fn.__globals__, fn.__builtins__, fn)
     except LiftError:
         return None
+    if ir.virtual_objects:
+        return None  # Requires the complete-region invocation guards.
     optimize_ir(ir)
     # The ordinary lifter resolves builtins through its input namespace. In
     # a composed region, require canonical builtin objects even when a

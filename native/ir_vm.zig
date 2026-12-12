@@ -111,6 +111,9 @@ pub const OP_SEQ_SUM_I64: u8 = 72; // dst=val_r, a=seq_reg
 pub const OP_SEQ_SUM_F64: u8 = 73; // dst=val_r, a=seq_reg
 pub const OP_ENUM_NEXT_CNT: u8 = 74; // dst=val_r, a=cnt_s, b=cond_r
 
+pub const OP_RECORD_LENGTH: u8 = 75; // a=sequence, imm=stride
+pub const OP_RECORD_FIELD: u8 = 76; // a=sequence, b=byte index, imm=condition | offset<<8 | format<<16
+
 // Fresh local lists
 pub const OP_FLIST_NEW: u8 = 80; // dst=fl_id
 pub const OP_FLIST_REPEAT: u8 = 81; // dst=fl_id, a=val_r, b=n_r
@@ -311,6 +314,29 @@ inline fn cmpOrder(ord_opt: ?std.math.Order, cmp_kind: i32) u64 {
         return if (res) 1 else 0;
     }
     return if (cmp_kind == 3) 1 else 0;
+}
+
+// Numeric fields have no alignment requirement. Bounds checks also apply
+// to capsules supplied directly to the low-level VM constructor.
+inline fn recordField(seq: *const SeqBuf, index: u64, operand: i32) ?u64 {
+    if (seq.kind != .bytes_u8 or index >= seq.len) return null;
+    const offset: usize = @intCast((operand >> 8) & 255);
+    if (offset >= seq.len - index) return null;
+    const start = @as(usize, @intCast(index)) + offset;
+    const data = seq.ptr_u8[start..seq.len];
+    const format = (operand >> 16) & 255;
+    const endian: std.builtin.Endian = if (operand & (1 << 24) == 0) .little else .big;
+    return switch (format) {
+        'B' => data[0],
+        'b' => fromI64(@as(i8, @bitCast(data[0]))),
+        'H' => if (data.len >= 2) std.mem.readInt(u16, data[0..2], endian) else null,
+        'h' => if (data.len >= 2) fromI64(std.mem.readInt(i16, data[0..2], endian)) else null,
+        'I' => if (data.len >= 4) std.mem.readInt(u32, data[0..4], endian) else null,
+        'i' => if (data.len >= 4) fromI64(std.mem.readInt(i32, data[0..4], endian)) else null,
+        'f' => if (data.len >= 4) fromF64(@as(f32, @bitCast(std.mem.readInt(u32, data[0..4], endian)))) else null,
+        'd' => if (data.len >= 8) std.mem.readInt(u64, data[0..8], endian) else null,
+        else => null,
+    };
 }
 
 inline fn seqLoadElem(seq: *const SeqBuf, idx: usize) ?u64 {
@@ -1007,6 +1033,36 @@ fn vmExecFrame(
         },
         OP_SEQ_HAS_NEXT => {
             regs[inst.dst] = if (asI64(slots[inst.a]) < asI64(slots[inst.b])) 1 else 0;
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_RECORD_LENGTH => {
+            if (regs[inst.a] >= MAX_SEQS or inst.imm <= 0) {
+                deopt.* = true;
+                return 0;
+            }
+            const seq = &seqs[@intCast(regs[inst.a])];
+            if (seq.kind != .bytes_u8 or seq.len == 0 or seq.len % @as(usize, @intCast(inst.imm)) != 0) {
+                deopt.* = true;
+                return 0;
+            }
+            regs[inst.dst] = seq.len;
+            inst = code[pc];
+            pc += 1;
+            continue :sw inst.op;
+        },
+        OP_RECORD_FIELD => {
+            if (regs[@intCast(inst.imm & 255)] != 0) {
+                if (regs[inst.a] >= MAX_SEQS) {
+                    deopt.* = true;
+                    return 0;
+                }
+                regs[inst.dst] = recordField(&seqs[@intCast(regs[inst.a])], regs[inst.b], inst.imm) orelse {
+                    deopt.* = true;
+                    return 0;
+                };
+            }
             inst = code[pc];
             pc += 1;
             continue :sw inst.op;

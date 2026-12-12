@@ -3,16 +3,11 @@
 from __future__ import annotations
 
 import builtins
-import gc
 import sys
 import types
 
 from epona.native_loader import GUARD_FALLBACK, core, hook
-
-
-def _signature(code):
-    return (code.co_code, code.co_names, code.co_exceptiontable,
-            code.co_argcount, code.co_nlocals, code.co_stacksize)
+from epona.tier3.prepared import collection_pending, region_signature
 
 
 def _patterns():
@@ -32,7 +27,7 @@ def _patterns():
         for body in forms:
             exec(f"def region(rows, pairs):\n{body}", namespace)
             template = namespace["region"].__code__
-            result.append((_signature(template), op, "len" in template.co_names))
+            result.append((region_signature(template), op, "len" in template.co_names))
     return result
 
 
@@ -56,7 +51,7 @@ def match_set_region(code, args, namespace, builtin_namespace):
         return None
     # Match the full instruction stream and exception table, including local
     # restoration on normal and exceptional PEP 709 comprehension exits.
-    signature = _signature(code)
+    signature = region_signature(code)
     for expected, op, needs_len in _PATTERNS:
         if signature != expected:
             continue
@@ -77,11 +72,7 @@ def set_region_runner(plan, namespace, builtin_namespace):
     def run(rows, pairs):
         if length is not None and namespace.get("len", builtin_namespace.get("len")) is not length:
             return GUARD_FALLBACK
-        # The stock comprehension has at most a few live GC-tracked
-        # temporaries. Leave collection and Python callbacks to CPython when
-        # the generation-0 threshold is close or callbacks are installed.
-        threshold = gc.get_threshold()[0]
-        if gc.callbacks or (threshold and gc.isenabled() and gc.get_count()[0] + 32 >= threshold):
+        if collection_pending():
             return GUARD_FALLBACK
         return core._set_region(provider, rows, pairs, op)
 

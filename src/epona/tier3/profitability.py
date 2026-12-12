@@ -234,3 +234,41 @@ def evaluate_profitability(
         expected_calls=expected_calls,
         reason=reason,
     )
+
+
+def record_skip_index(ir: IRFunction) -> int:
+    """Find a projected column whose zero value skips the rest of a row.
+
+    This is only a cost hint. A misprediction changes the chosen backend,
+    never the data or the predicate evaluated by the VM.
+    """
+    if len(ir.record_keys) < 2:
+        return -1
+    for header in ir.blocks.values():
+        columns = {i.dst: i.attrs["offset"] // 4 for i in header.insts if i.op == "record_field"}
+        if not columns or header.term.op != "branch":
+            continue
+        body = ir.blocks[header.term.targets[0]]
+        if body.term.op != "branch" or header.id not in body.term.targets:
+            continue
+        slots = {}
+        zero = set()
+        for i in body.insts:
+            if i.op == "store_slot":
+                slots[i.args[0]] = columns.get(i.args[1])
+            elif i.op == "load_slot":
+                columns[i.dst] = slots.get(i.args[0])
+            elif i.op == "const_i64" and i.args[0] == 0:
+                zero.add(i.dst)
+            elif i.dst == body.term.cond_reg:
+                if i.op == "i64_to_bool":
+                    col, truth = columns.get(i.args[0]), False
+                elif i.op in ("i64_lt", "i64_gt", "i64_ne", "i64_le", "i64_ge", "i64_eq"):
+                    a, b = i.args
+                    col = columns.get(a) if b in zero else columns.get(b) if a in zero else None
+                    truth = i.op in ("i64_le", "i64_ge", "i64_eq")
+                else:
+                    break
+                if col is not None and body.term.targets[0 if truth else 1] == header.id:
+                    return col
+    return -1

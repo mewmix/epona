@@ -92,7 +92,7 @@ pub inline fn extractExactF64(obj: Object) ?f64 {
     return py.PyFloat_AsDouble(obj);
 }
 
-fn boxRangeSum(value: i256) Object {
+pub fn boxRangeSum(value: i256) Object {
     if (value >= std.math.minInt(i64) and value <= std.math.maxInt(i64)) {
         return py.PyLong_FromLongLong(@intCast(value));
     }

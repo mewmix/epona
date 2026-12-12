@@ -523,6 +523,24 @@ static EPONA_NOINLINE void epona_clear_and_pop_frame(
  * Version-correct in-place loop opcode scan (zero allocations)
  * ========================================================================= */
 
+/* A cold admission hint only. The Python matcher verifies the entire
+ * deoptimized code stream and exception table before attaching. */
+static inline int epona_two_iterators(PyCodeObject *code) {
+    if (Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 1) return 0;
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    int loops = 0;
+    for (Py_ssize_t i = 0; i < Py_SIZE(code);) {
+#if EPONA_PY_311
+        uint8_t op = _PyOpcode_Deopt[_Py_OPCODE(units[i])];
+#else
+        uint8_t op = _PyOpcode_Deopt[units[i].op.code];
+#endif
+        if (op == FOR_ITER) loops++;
+        i += 1 + _PyOpcode_Caches[op];
+    }
+    return loops == 2;
+}
+
 static inline int epona_code_likely_has_loop(PyCodeObject *code) {
     Py_ssize_t n = Py_SIZE(code);
     const _Py_CODEUNIT *units = _PyCode_CODE(code);
@@ -676,6 +694,9 @@ static void epona_init_supported_opcodes(uint8_t table[256]) {
 #ifdef LIST_APPEND
     EPONA_ALLOW_OP(LIST_APPEND);
 #endif
+#ifdef BUILD_CONST_KEY_MAP
+    EPONA_ALLOW_OP(BUILD_CONST_KEY_MAP);
+#endif
 #ifdef BUILD_TUPLE
     EPONA_ALLOW_OP(BUILD_TUPLE);
 #endif
@@ -791,6 +812,8 @@ static inline int epona_is_supported_attr_name(PyObject *name_obj) {
                    memcmp(s, "floor", 5) == 0 || memcmp(s, "hypot", 5) == 0;
         case 6:
             return memcmp(s, "append", 6) == 0 || memcmp(s, "insert", 6) == 0;
+        case 11:
+            return memcmp(s, "iter_unpack", 11) == 0;
         case 7:
             return memcmp(s, "radians", 7) == 0 || memcmp(s, "degrees", 7) == 0;
         default:
@@ -972,6 +995,25 @@ static inline int epona_code_has_sum_name(PyCodeObject *code) {
         }
     }
     return 0;
+}
+
+/* Only the enclosing function is a candidate. Never hook generator frames.
+ * The complete matcher checks the child including its capture slots and
+ * exception cleanup before allowing any substitution. */
+static inline int epona_sum_generator(PyCodeObject *code) {
+#if EPONA_HAS_FUNC_WATCHERS
+    if (code->co_argcount > 8 || code->co_kwonlyargcount ||
+        code->co_nfreevars || Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 2 ||
+        code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE |
+                          CO_VARARGS | CO_VARKEYWORDS) ||
+        PyTuple_GET_SIZE(code->co_consts) < 2 || PyTuple_GET_SIZE(code->co_consts) > 8) return 0;
+    PyObject *child = PyTuple_GET_ITEM(code->co_consts, 1);
+    return PyCode_Check(child) && (((PyCodeObject *)child)->co_flags & CO_GENERATOR) &&
+           Py_SIZE((PyCodeObject *)child) <= 128 && epona_code_has_sum_name(code);
+#else
+    (void)code;
+    return 0;
+#endif
 }
 #endif /* EPONA_DEFINE_OPCODE_TABLES */
 

@@ -5,6 +5,29 @@
 #include <string.h>
 #include "set_rows.h"
 #include "set_batch.h"
+#include "aggregate.h"
+
+extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int);
+
+static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
+    PyObject *capsule, *rows, *queries;
+    int op, flags;
+    if (!PyArg_ParseTuple(args, "OOOii:_aggregate_region", &capsule, &rows, &queries,
+                          &op, &flags)) return NULL;
+    const EponaAggregateProvider *provider = PyCapsule_GetPointer(capsule, EPONA_AGGREGATE_PROVIDER);
+    if (!provider) return NULL;
+    EponaAggregate batch = {0};
+    PyObject *result = NULL;
+    if (provider->prepare(rows, queries, op, flags, &batch))
+        result = za_aggregate(module, &batch, op, flags);
+    PyMem_Free(batch.keys);
+    if (result) return result;
+    if (PyErr_Occurred()) {
+        if (!PyErr_ExceptionMatches(PyExc_MemoryError)) return NULL;
+        PyErr_Clear();
+    }
+    return za_return_fallback(module);
+}
 
 /* =========================================================================
  * Shared ABI structs matching native/schema_engine.zig
@@ -2006,6 +2029,14 @@ static const char *validate_vm_program(
                 if (ins.dst >= nregs || ins.a >= nslots || ins.b >= nregs)
                     return "OP_ENUM_NEXT_CNT operand out of bounds";
                 break;
+            case 75: /* OP_RECORD_LENGTH */
+                if (ins.dst >= nregs || ins.a >= nregs || ins.imm <= 0 || ins.imm > 64)
+                    return "OP_RECORD_LENGTH operand out of bounds";
+                break;
+            case 76: /* OP_RECORD_FIELD */
+                if (ins.dst >= nregs || ins.a >= nregs || ins.b >= nregs || (ins.imm & 255) >= nregs)
+                    return "OP_RECORD_FIELD operand out of bounds";
+                break;
             case 80: /* OP_FLIST_NEW */
                 if (ins.dst >= nfresh)
                     return "OP_FLIST_NEW fresh id out of bounds";
@@ -3218,6 +3249,7 @@ static PyMethodDef module_methods[] = {
     {"_set_pairs", py_set_pairs, METH_VARARGS, NULL},
     {"_set_batch", py_set_batch, METH_VARARGS, NULL},
     {"_set_choice", py_set_choice, METH_VARARGS, NULL},
+    {"_aggregate_region", py_aggregate_region, METH_VARARGS, NULL},
     {"_set_region", py_set_region, METH_VARARGS, NULL},
     {"prepared_counts", py_prepared_counts, METH_NOARGS, NULL},
     {"make_vm_kernel", py_make_vm_kernel, METH_VARARGS, "Create direct C-ABI compiler-free Zig Typed-IR VM kernel capsule."},
