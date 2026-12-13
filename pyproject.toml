@@ -42,6 +42,9 @@ dev = [
 [project.scripts]
 epona = "epona.cli:main"
 
+[tool.setuptools]
+license-files = ["native/vendor/simdjson/LICENSE*"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

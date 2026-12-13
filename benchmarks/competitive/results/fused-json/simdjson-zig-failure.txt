@@ -1,0 +1,12 @@
+/tmp/fj-simdjson-zig/build.zig:33:14: error: no field or member function named 'addPassthruArgs' in 'Build.Step.Run'
+    run_bench.addPassthruArgs();
+    ~~~~~~~~~^~~~~~~~~~~~~~~~
+/tmp/wf/c12/lib/python3.12/site-packages/ziglang/lib/std/Build/Step/Run.zig:1:1: note: struct declared here
+const std = @import("std");
+^~~~~
+/tmp/fj-simdjson-zig/build.zig:33:14: note: method invocation only supports up to one level of implicit pointer dereferencing
+/tmp/fj-simdjson-zig/build.zig:33:14: note: use '.*' to dereference pointer
+referenced by:
+    runBuild__anon_24747: /tmp/wf/c12/lib/python3.12/site-packages/ziglang/lib/std/Build.zig:2427:33
+    main: /tmp/wf/c12/lib/python3.12/site-packages/ziglang/lib/compiler/build_runner.zig:339:29
+    5 reference(s) hidden; use '-freference-trace=7' to see all references

@@ -733,3 +733,7 @@ Published the upstream, negative, mathematical and independent results separatel
 ### Fused JSON 0 — Establish the published and mathematical baselines on main
 
 Start from 0140cfb. The VM repair is byte-identical and the generator constant-pool fix is shared at e3020d5. Restored the research math tree and evidence from d17294f, verified no src, native or tests difference to that checkpoint. PyPI had no epona package. Used the SHA-verified dev29 GitHub prerelease independently from the built semantic checkout. Seven blocks each on 11 existing JSON fixtures passed digest parity. Recorded stock phase samples and 98 passing JSON, schema, math and VM tests on CPython 3.12.14. The local lock has Django 5.2.10. No historical timing was substituted.
+
+### Fused JSON 1 — Pin simdjson 5.4.1 and compare parser candidates
+
+The 126 parser selection workers succeeded. Median parser-only Twitter, CITM and Canada costs were 171/433/2052 µs in upstream simdjson, 229/625/2829 in zimdjson and 2766/5380/17887 in Zig std. The C++ runtime chose icelake. simdjson-zig requires Zig 0.17.1 and failed on 0.14.1. Fully materialized fastsimdjson was fastest among the Python alternatives here. Adopt the unmodified upstream amalgamation under MIT with notices and keep Python construction and projection inside batched operations.
