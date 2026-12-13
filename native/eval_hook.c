@@ -234,12 +234,28 @@ static int json_profitable(PyObject *const *args, int count) {
     return m > 0 && m <= 4096;
 }
 
-static int json_candidate(PyCodeObject *code) {
-    if (!json_regions || (code->co_argcount != 1 && code->co_argcount != 2) ||
+/* Mode-independent, bounded shape check. This is only an admission hint;
+ * the Python matcher still proves the complete region and bindings. */
+static int json_region_shape(PyCodeObject *code) {
+    if ((code->co_argcount != 1 && code->co_argcount != 2) ||
         PyTuple_GET_SIZE(code->co_names) != 3) return 0;
-    PyObject *key = PyTuple_GET_ITEM(code->co_names, code->co_argcount == 1 ? 1 : 0);
-    return PyUnicode_CheckExact(key) && PyUnicode_CompareWithASCIIString(key,"json") == 0 &&
-           epona_sum_generator(code);
+    PyObject *a = PyTuple_GET_ITEM(code->co_names, 0);
+    PyObject *b = PyTuple_GET_ITEM(code->co_names, 1);
+    PyObject *c = PyTuple_GET_ITEM(code->co_names, 2);
+    if (!PyUnicode_CheckExact(a) || !PyUnicode_CheckExact(b) || !PyUnicode_CheckExact(c))
+        return 0;
+    int matches =
+        (PyUnicode_CompareWithASCIIString(a, "sum") == 0 &&
+         PyUnicode_CompareWithASCIIString(b, "json") == 0 &&
+         PyUnicode_CompareWithASCIIString(c, "loads") == 0) ||
+        (PyUnicode_CompareWithASCIIString(a, "json") == 0 &&
+         PyUnicode_CompareWithASCIIString(b, "loads") == 0 &&
+         PyUnicode_CompareWithASCIIString(c, "sum") == 0);
+    return matches && epona_sum_generator(code);
+}
+
+static int json_candidate(PyCodeObject *code) {
+    return json_regions && json_region_shape(code);
 }
 static PyObject *g_profile_callback = NULL;
 static PyObject *g_fallback_sentinel = NULL;
@@ -1303,6 +1319,15 @@ static EPONA_COLD PyObject *za_eval_cold(
         reset_code_meta(meta);
     }
 
+    /* A disabled experimental region cannot be handled by the generic
+     * aggregate matcher (which accepts only non-JSON reductions).
+     * Keep this rejection generation-local: a later install may enable
+     * fusion for the very same code. Never write the static sentinel here.
+     * Do not affect profile-only operation or explicit attached entries. */
+    if (!g_profile_only && !json_regions && meta->state == STATE_COLD &&
+        meta->call_count == 0 && json_region_shape(code)) {
+        meta->state = STATE_BLACKLISTED;
+    }
     if (meta->state == STATE_BLACKLISTED) {
         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
     }
@@ -2076,6 +2101,12 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
         meta->flags |= META_FLAG_VC_HOOKED;
     }
 
+    /* Match the frame cold path; unhook without a Python compile callback.
+     * The next install can reconsider the code with fusion enabled. */
+    if (!g_profile_only && !json_regions && meta->state == STATE_COLD &&
+        meta->call_count == 0 && json_region_shape(code)) {
+        meta->state = STATE_BLACKLISTED;
+    }
     if (meta->state == STATE_BLACKLISTED) {
         unhook_function(func);
         return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);

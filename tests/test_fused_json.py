@@ -342,3 +342,32 @@ def test_custom_whitespace_before_install(fusion, monkeypatch):
     with epona.install(enable_zig_jit=False):
         assert total(text) == 1280
         assert seen == [0, len(text)]
+
+
+def test_disabled_region_reconsidered_on_reinstall(fusion, monkeypatch):
+    """Disabled JSON admission is generation-local, not a static rejection."""
+    import gc
+
+    ns = {"__name__": "epona_json_mode_fixture"}
+    exec(compile("import json\ndef probe(data):\n"
+                 "    return sum(row['amount'] for row in json.loads(data))\n",
+                 "<json-mode-fixture>", "exec"), ns)
+    probe = ns["probe"]
+    small = json.dumps([{"amount": 3}] * 16)
+    large = json.dumps([{"amount": 3}] * 512)
+    for mode in ("", "decode"):
+        monkeypatch.setenv("EPONA_SIMD_JSON", mode)
+        with epona.install(enable_zig_jit=False, enable_disk_cache=False) as rt:
+            for text, expected in ((small, 48), (large, 1536)):
+                for _ in range(6):
+                    assert probe(text) == expected
+            assert not any(r.qualname == "epona_json_mode_fixture.probe"
+                           for r in rt.telemetry.tier3_compilations)
+            stats = hook.code_stats(probe.__code__)
+            assert stats is None or stats["hits"] == 0
+    monkeypatch.setenv("EPONA_SIMD_JSON", "1")
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False):
+        gc.collect()
+        before = hook._json_stats()["projected"]
+        assert probe(large) == 1536
+        assert hook._json_stats()["projected"] == before + 1
