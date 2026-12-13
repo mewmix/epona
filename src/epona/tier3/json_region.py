@@ -67,6 +67,6 @@ def match(code, args, namespace, builtins):
     def execute(data, queries=()):
         if pending(child) or not backend.valid():
             return GUARD_FALLBACK
-        return core._aggregate_region(provider,(data,arena),queries,op,flags,coefficients)
+        return core._aggregate_region(provider,(data,arena,True),queries,op,flags,coefficients)
 
     return execute, "group" if grouped else "moments"

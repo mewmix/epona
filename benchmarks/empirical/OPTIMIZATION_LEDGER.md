@@ -753,3 +753,7 @@ A private provider consumes NODE_LIST, STRUCT and leaf paths in the schema arena
 ### Fused JSON 5 — Prove complete loads regions and share the polynomial lowering
 
 Executed upstream discovery first. Most callers return or retain the parsed graph. Bound the research rewrite to the unchanged diagnostic functions. Reuse reduction extraction, the constant field projector, compiled witness, MomentIR and the existing Zig projection provider. Account for CPython module import NULL placement and 3.15 constant ordering. All five requested shapes recorded first-call hits on 3.12–3.15. Seven focused tests per version cover escaping graphs, callback counts, predicate short circuit, late key errors, decoder mutation, builtin shadowing and parser-first error ordering. Activation is opt-in through EPONA_SIMD_JSON=1.
+
+### Fused JSON 6 — Accumulate exact moments during bounded JSON traversal
+
+Use the v4 private snapshot bridge to feed 512-value tiles to Zig, reusing sumI64Wide and Projection.from. For 65,536 full-width integers and 128 probes, median time fell from 2.55 to 2.42 ms and the value column shrank from 512 KiB to 4 KiB. Inputs 511, 512, 513, 4096 and 65536 verified 700 native hits, including signed extremes. 69 projection and aggregation tests passed. The DOM and outputs still occupy space. Grouped keys retain contiguous columns. No evidence justified additional expression families.

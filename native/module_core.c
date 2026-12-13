@@ -7,6 +7,7 @@
 #include "set_batch.h"
 #include "aggregate.h"
 
+extern void za_fold_column(EponaAggregate *, size_t);
 extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int, const int64_t *);
 
 static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
@@ -43,6 +44,10 @@ static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
     const EponaAggregateProvider *provider = PyCapsule_GetPointer(capsule, EPONA_AGGREGATE_PROVIDER);
     if (!provider) return NULL;
     EponaAggregate batch = {0};
+    if (op == AG_QUADRATIC) {
+        batch.fold = za_fold_column;
+        batch.squares = coefficients[3] != 0;
+    }
     PyObject *result = NULL;
     if (provider->prepare(rows, queries, weights, op, flags, &batch))
         result = za_aggregate(module, &batch, op, flags, coefficients);

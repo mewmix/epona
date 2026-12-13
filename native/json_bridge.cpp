@@ -292,7 +292,7 @@ struct Index {
     }
 };
 
-bool project(dom::element root, PyObject *arena, PyObject *queries, int op, int flags,
+bool project(dom::element root, bool stream, PyObject *arena, PyObject *queries, int op, int flags,
              EponaAggregate *a) {
     const bool grouped = op == AG_GROUP;
     const bool scalar = flags == AG_SCALAR;
@@ -308,11 +308,14 @@ bool project(dom::element root, PyObject *arena, PyObject *queries, int op, int 
     size_t n = rows.size();
     size_t m = scalar ? 1 : size_t(Py_SIZE(queries));
     if (!n || !m || m > 4096 || n+m > 262144) return false;
-    a->keys = static_cast<int64_t *>(PyMem_Malloc((n+m)*(grouped ? 2 : 1)*sizeof(int64_t)));
+    constexpr size_t tile = 512;
+    a->streaming = !grouped && stream && a->fold && n>tile;
+    size_t capacity = a->streaming ? tile : n;
+    a->keys = static_cast<int64_t *>(PyMem_Malloc((capacity+m)*(grouped ? 2 : 1)*sizeof(int64_t)));
     if (!a->keys) return false;
     a->m = m;
     a->values = a->keys + (grouped ? n : 0);
-    a->queries = a->values+n;
+    a->queries = a->values+capacity;
     a->upper = grouped ? a->queries+m : a->queries;
     Index index;
     for (size_t j=0; j<m; ++j) {
@@ -326,6 +329,7 @@ bool project(dom::element root, PyObject *arena, PyObject *queries, int op, int 
     }
     a->groups = index.names.size() + index.numbers.size() + 1;
     a->n = 0;
+    size_t used = 0;
     for (auto row : rows) {
         dom::element item;
         if (select.count) {
@@ -338,9 +342,15 @@ bool project(dom::element root, PyObject *arena, PyObject *queries, int op, int 
                 if (!item.get_bool().value_unsafe()) continue;
             }
         }
-        if (!value.get(row,item) || item.get_int64().get(a->values[a->n])) return false;
+        if (!value.get(row,item) || item.get_int64().get(a->values[used])) return false;
         ++a->n;
+        ++used;
+        if (a->streaming && used == tile) {
+            a->fold(a, used);
+            used = 0;
+        }
     }
+    if (a->streaming && used) a->fold(a,used);
     return true;
 }
 
@@ -349,7 +359,7 @@ int prepare_json(PyObject *packed, PyObject *queries, PyObject *weights,
                  int op, int flags, EponaAggregate *a) {
     if (weights || !at(packed,1)) return 0;
     bool ok = visit(at(packed,0), [&](dom::element root) {
-        return project(root,at(packed,1),queries,op,flags,a);
+        return project(root,at(packed,2)==Py_True,at(packed,1),queries,op,flags,a);
     });
     if (ok) ++metrics.projected;
     return ok;

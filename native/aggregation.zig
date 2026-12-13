@@ -15,6 +15,11 @@ const Batch = extern struct {
     values: [*]const i64,
     queries: [*]const i64,
     upper: [*]const i64,
+    fold: ?*const fn (*Batch, usize) callconv(.c) void,
+    first: [4]u64,
+    second: [4]u64,
+    squares: c_int,
+    streaming: c_int,
 };
 const Op = enum(c_int) { eq, lt, le, gt, ge, window, product, add, quadratic, piece, vector, distance, inversions, overlap, group, semi, anti };
 const scalar = 4;
@@ -120,9 +125,23 @@ fn inversions(rows: []Row, values: []const i64) i128 {
     return result;
 }
 
+// A producer can flush a cache-sized tile while it still owns the tape.
+// Each tile contributes once. The row-count and i64 bounds above still apply.
+export fn za_fold_column(a: *Batch, count: usize) void {
+    const values = a.values[0..count];
+    var sum: i256 = @bitCast(a.first);
+    sum += simd.sumI64Wide(values);
+    a.first = @bitCast(sum);
+    if (a.squares != 0) {
+        var squares: i256 = @bitCast(a.second);
+        for (values) |v| squares += @as(i128, v) * v;
+        a.second = @bitCast(squares);
+    }
+}
+
 export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flags: c_int, coeffs: [*]const i64) k.Object {
     const op: Op = @enumFromInt(operation);
-    const values = a.values[0..a.n];
+    const values = a.values[0..if (a.streaming != 0) 0 else a.n];
     const queries = a.queries[0..a.m];
     var groups: []i128 = &.{};
     var rows: []Row = &.{};
@@ -142,7 +161,9 @@ export fn za_aggregate(module: k.Object, a: *const Batch, operation: c_int, flag
             second = Projection.project(values, coeffs[6..12]);
         },
         .quadratic => {
-            if (weighted) {
+            if (a.streaming != 0) {
+                projection = Projection.from(a.n, @bitCast(a.first), @bitCast(a.second), coeffs[0..6]);
+            } else if (weighted) {
                 var stats_all: Moments = .{};
                 for (values, 0..) |w, i| stats_all.add(a.keys[i], w, coeffs[3] != 0);
                 projection = stats_all.between(.{}, coeffs[0..6]);

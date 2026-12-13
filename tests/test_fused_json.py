@@ -181,7 +181,7 @@ def fusion(enabled):
 def test_automatic_projection(fusion):
     import gc
     rows = [dict(amount=(-1)**i*(2**63-1-i), active=bool(i%2), category=str(i%3),
-                 info={"value":i}) for i in range(256)]
+                 info={"value":i}) for i in range(1537)]
     data = json.dumps(rows)
     tasks = [(f,(data,)) for f in (total, squared, filtered, nested)]
     tasks.extend([(grouped,(data.encode(),["1","2","4","1"])),
