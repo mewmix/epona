@@ -1,0 +1,33 @@
+=== plugin: stock wall=12760.8ms cpu=12.688s | epona wall=17192.3ms cpu=11.933s | T1_hits=0 T3_eval=0 T3_hits=0 ===
+   12.6% (1.5939s,   1893 calls) ~:0 <built-in method builtins.compile>
+    5.8% (0.7334s,  15281 calls) py_ecc/fields/optimized_field_elements.py:280 __mul__
+    5.6% (0.7114s, 481791 calls) ~:0 <built-in method builtins.isinstance>
+    3.8% (0.4771s,    107 calls) /opt/pyenv/versions/3.12.16/lib/python3.12/inspect.py:988 getmodule
+    2.7% (0.3419s, 201168 calls) ~:0 <built-in method builtins.hasattr>
+    2.6% (0.3344s,  15370 calls) py_ecc/fields/optimized_field_elements.py:235 __init__
+    2.1% (0.2725s,  98595 calls) /opt/pyenv/versions/3.12.16/lib/python3.12/inspect.py:298 ismodule
+    1.6% (0.2042s, 124793 calls) ~:0 <method 'get' of 'dict' objects>
+    1.4% (0.1749s, 119900 calls) py_ecc/fields/optimized_field_elements.py:247 <genexpr>
+    1.4% (0.1719s,   1274 calls) py_ecc/utils.py:21 prime_field_inv
+=== trace: stock wall=412.0ms cpu=0.411s | epona wall=426.6ms cpu=0.423s | T1_hits=0 T3_eval=0 T3_hits=0 ===
+   25.1% (0.1034s,  23800 calls) evm_trace/enums.py:15 __eq__
+   16.8% (0.0692s,  24100 calls) /opt/pyenv/versions/3.12.16/lib/python3.12/enum.py:202 __get__
+   15.3% (0.0628s,    101 calls) evm_trace/geth.py:277 _create_node
+    8.3% (0.0339s,  23804 calls) ~:0 <built-in method builtins.getattr>
+    8.2% (0.0335s,  24100 calls) /opt/pyenv/versions/3.12.16/lib/python3.12/enum.py:1291 value
+    3.5% (0.0145s,   8003 calls) ~:0 <method 'startswith' of 'str' objects>
+    2.9% (0.0118s,   4000 calls) evm_trace/geth.py:269 pop
+    1.5% (0.0063s,   4001 calls) ~:0 <built-in method builtins.next>
+    1.4% (0.0056s,   1105 calls) hexbytes/main.py:32 __new__
+    1.3% (0.0056s,    600 calls) eth_utils/decorators.py:35 _has_one_val
+=== nested: stock nested=1237.96ms flat=26.66ms | epona nested=1247.27ms flat=0.70ms | T1={'hits': 512, 'fallbacks': 130, 'by_kernel_hits': {'eth_abi.encode': 256, 'eth_abi.decode': 256}, 'by_kernel_fallbacks': {'eth_abi.encode': 65, 'eth_abi.decode': 65}} T3_eval=72 ===
+    8.9% (0.1096s,  20864 calls) eth_abi/encoding.py:254 validate_value
+    7.7% (0.0953s,  55552 calls) ~:0 <built-in method builtins.isinstance>
+    7.3% (0.0907s,  20864 calls) eth_utils/types.py:13 is_integer
+    5.6% (0.0691s,   8640 calls) eth_abi/decoding.py:251 decode
+    3.7% (0.0462s,  20864 calls) eth_abi/utils/numeric.py:18 compute_unsigned_integer_bounds
+    3.7% (0.0458s,   6272 calls) eth_abi/encoding.py:195 encode
+    3.4% (0.0418s,   8640 calls) eth_abi/decoding.py:387 read_data_from_stream
+    3.0% (0.0373s,  11904 calls) eth_abi/decoding.py:133 __call__
+    2.8% (0.0343s,   3200 calls) eth_abi/encoding.py:582 validate_value
+    2.5% (0.0307s,    832 calls) eth_abi/encoding.py:132 encode
