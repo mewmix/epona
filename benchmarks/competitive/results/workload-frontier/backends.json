@@ -1,0 +1,23 @@
+{
+  "keccak": "eth_hash.backends.pycryptodome",
+  "ecc": "CoinCurveECCBackend",
+  "openssl_version": "OpenSSL 3.5.4 30 Sep 2025",
+  "modules": [
+    "eth_abi.codec.ABIEncoder.encode",
+    "eth_abi.codec.ABIDecoder.decode",
+    "rlp.codec.encode",
+    "rlp.codec.decode",
+    "eth_account.messages.encode_typed_data",
+    "eth_account.account.Account.sign_transaction"
+  ],
+  "rpc": "(123, 123, '0x3fa4f245')",
+  "evm": "(1000000000000000000000042, 1, 21000)",
+  "nested": "(((0, (1, 2, 3, 4)), (1, (1, 2, 3, 4)), (2, (1, 2, 3, 4)), (3, (1, 2, 3, 4)), (4, (1, 2, 3, 4)), (5, (1, 2, 3, 4)), (6, (1, 2, 3, 4)), (7, (1, 2, 3, 4)), (8, (1, 2, 3, 4)), (9, (1, 2, 3, 4)), (10, (1, 2, 3, 4)), (11, (1, 2, 3, 4))),)",
+  "typed": "('c25f3da8e1069c8420953dc3d8dae2054d92247e75464b8640aa984dcc97ab92', '1313abc41f909bfcf276528484728f607a076d77cf1ce1bb9cc37ae78973061328eeeeed7cfeda4f295f9e78d43bb5d91c5d9cd84eca1eedeeda1be764e503881c', '0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A')",
+  "signed": "('f86580843b9aca008252089422222222222222222222222222222222222222227b80820a95a0805c276037da8b67c6ceadb1fa3b5c54312dbc167cfa20fd42d3ae80da58b945a030fb61cb3142b0c48f1629c1d09fb78b9515b89a282ebf42d04db1ab7c56956b', '0x19E7E376E7C213B7E7e7e46cc70A5dD086DAff2A')",
+  "rlp": "'3615ec4cd49dff830bdc015e74f1ebc1d0557e0f37efbf0005782cca3813c882'",
+  "python": "(b'O5[\\xdc\\xb7\\xcc\\n\\xf7(\\xef<\\xce\\xb9a]\\x90hK\\xb5\\xb2\\xca_\\x85\\x9a\\xb0\\xf0\\xb7\\x04\\x07Xq\\xaa8[k\\x1b\\x8e\\xad\\x80\\x9c\\xa6tT\\xd9h?\\xcf+\\xa04V\\xd6\\xfe,J\\xbe+\\x07\\xf0\\xfb\\xdb\\xb2\\xf1\\xc1', b'\\x0e\\xebUK\\xf3,\\xa2\\xefZ\\x15\\xc3\\x03\\xd8h\\xe4\\x17V\\xfc\\\\\\xa0\\xa9\\xad_\\xfbA\\x012\\xf0s\\xd08\\x84o\\xa2\\x1cn\\xe8t\\x88\\xa3,\\xe1\\x97M\\x81&\\xb5@\\x17\\xa2v\\xa2\\xe1\\xb1_eH\\xa5\\xd2\\x94\\x7f\\x80\\xc0o\\x01')",
+  "coincurve": "(b'O5[\\xdc\\xb7\\xcc\\n\\xf7(\\xef<\\xce\\xb9a]\\x90hK\\xb5\\xb2\\xca_\\x85\\x9a\\xb0\\xf0\\xb7\\x04\\x07Xq\\xaa8[k\\x1b\\x8e\\xad\\x80\\x9c\\xa6tT\\xd9h?\\xcf+\\xa04V\\xd6\\xfe,J\\xbe+\\x07\\xf0\\xfb\\xdb\\xb2\\xf1\\xc1', b'\\x0e\\xebUK\\xf3,\\xa2\\xefZ\\x15\\xc3\\x03\\xd8h\\xe4\\x17V\\xfc\\\\\\xa0\\xa9\\xad_\\xfbA\\x012\\xf0s\\xd08\\x84o\\xa2\\x1cn\\xe8t\\x88\\xa3,\\xe1\\x97M\\x81&\\xb5@\\x17\\xa2v\\xa2\\xe1\\xb1_eH\\xa5\\xd2\\x94\\x7f\\x80\\xc0o\\x01')",
+  "openssl": "b'\\xb3\\xaf\\x16\\xa7\\xb1\\xc5\\x03a\\rA\\xbc(\\x8a\\x88\\x86\\x86\\'\\xb67\\xbf\\xc1\\x9e\\xd6\"\\x8a,^\\x19\\x7fj\\xa0\\x03'",
+  "malformed": "['ValidationError', 'InsufficientDataBytes', 'DecodingError', 'DecodingError']"
+}

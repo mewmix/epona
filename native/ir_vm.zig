@@ -260,12 +260,12 @@ inline fn pyF64FloorDiv(a: f64, b: f64) ?f64 {
     if (b == 0.0) return null;
     const mod = @rem(a, b);
     var div = (a - mod) / b;
-    if (mod != 0.0) {
-        if ((b < 0.0) != (mod < 0.0)) div -= 1.0;
-    } else {
-        div = std.math.copysign(@as(f64, 0.0), a / b) + div;
-    }
-    return @floor(div);
+    if (mod != 0.0 and ((b < 0.0) != (mod < 0.0))) div -= 1.0;
+    // CPython _float_div_mod and the generated backend restore the sign
+    // directly. Adding a negative zero to a positive zero loses its sign.
+    if (div == 0.0) return std.math.copysign(@as(f64, 0.0), a / b);
+    const floored = @floor(div);
+    return if (div - floored > 0.5) floored + 1.0 else floored;
 }
 
 inline fn pyF64Mod(a: f64, b: f64) ?f64 {

@@ -27,3 +27,22 @@ if (
                 "workload": Path(sys.argv[0]).parent.name,
                 "telemetry": runtime.stats(),
             }))
+
+
+if (os.environ.get("FRONTIER_ENGINE") and "--worker" in sys.argv
+        and Path(sys.argv[0]).name == "run_benchmark.py"):
+    import atexit
+    import json
+    import resource
+    import time
+    import engine
+
+    mode = os.environ["FRONTIER_ENGINE"]
+    runtime, elapsed = engine.start(mode)
+
+    @atexit.register
+    def frontier_record():
+        info = dict(pid=os.getpid(), mode=mode, bootstrap=elapsed,
+                    stats=engine.report(mode, runtime), cpu=time.process_time(),
+                    thread=time.thread_time(), rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+        Path(os.environ["FRONTIER_SIDECAR"]).write_text(json.dumps(info))

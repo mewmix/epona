@@ -1,0 +1,7 @@
+Base e61cf9a57387a7c30bf9053ab9c8b3f5c6425d4e
+uv pip install -r benchmarks/competitive/requirements-ethereum.txt ape-solidity==0.8.7 ape-foundry==0.8.14
+CPython 3.14.10 lacked coincurve 21 wheels. Source build stopped in coincurve 21 hatch_build.py: Expected exactly one LICENSE file in cffi distribution, got 0.
+PyPy 3.12.14 lacked cchecksum wheels. Source build stopped in safe-pysha3 1.0.7 compiling against PyPy headers (_Py_strhex).
+PyPy general cohort psutil wheel-only attempt failed, source install succeeded. Only test the installed subset.
+Hardware counts denied by perf_event_open (host.txt). No perf executable. No host frequency, thermal or page cache control.
+Popularity null means absent from snapshot. Downloads include bots and transitive dependency traffic.

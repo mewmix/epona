@@ -1,0 +1,4403 @@
+{
+  "app-aiohttp": {
+    "allocation": {
+      "allocated": 1242413,
+      "case": "app-aiohttp",
+      "events": 8838,
+      "peak": 320531
+    },
+    "code_counts": {
+      "compile_triggered": 19,
+      "excluded_module": 4,
+      "hooked": 290,
+      "no_observed_native_hits": 403,
+      "python_code_objects": 403,
+      "rejected": 19,
+      "screened": 403,
+      "structural_rejection": 111,
+      "unsupported_argument_types": 242,
+      "unsupported_call_shape": 32,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.024881364999999992,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 1.3469000000000001e-05,
+      "built-in": 0.0055932609999999995,
+      "excluded_module": 5.2806e-05,
+      "structural_rejection": 0.006122268999999996,
+      "unsupported_argument_types": 0.011902531999999997,
+      "unsupported_call_shape": 0.0005690010000000002,
+      "unsupported_global_binding": 4.0390000000000005e-05,
+      "unsupported_operation": 0.000587637
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 19,
+        "eval_calls": 8128,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 19,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 102,
+      "excluded_module": 4,
+      "structural_rejection": 109,
+      "unsupported_argument_types": 241,
+      "unsupported_call_shape": 29,
+      "unsupported_global_binding": 3,
+      "unsupported_operation": 16
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-boto3": {
+    "allocation": {
+      "allocated": 120389,
+      "case": "app-boto3",
+      "events": 2225,
+      "peak": 12990
+    },
+    "code_counts": {
+      "compile_triggered": 7,
+      "excluded_module": 3,
+      "hooked": 90,
+      "no_observed_native_hits": 102,
+      "python_code_objects": 102,
+      "rejected": 7,
+      "screened": 102,
+      "structural_rejection": 11,
+      "unsupported_argument_types": 70,
+      "unsupported_call_shape": 12,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.016625627,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 4.9942000000000004e-05,
+      "built-in": 0.004122195000000001,
+      "excluded_module": 0.000193266,
+      "structural_rejection": 0.0009623219999999999,
+      "unsupported_argument_types": 0.008582068999999998,
+      "unsupported_call_shape": 0.0018683480000000001,
+      "unsupported_global_binding": 9.558800000000001e-05,
+      "unsupported_local_or_operand": 1.3236e-05,
+      "unsupported_operation": 0.0007386610000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 7,
+        "eval_calls": 7011,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 7,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 34,
+      "excluded_module": 3,
+      "structural_rejection": 9,
+      "unsupported_argument_types": 70,
+      "unsupported_call_shape": 12,
+      "unsupported_global_binding": 1,
+      "unsupported_local_or_operand": 1,
+      "unsupported_operation": 5
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-bs4": {
+    "allocation": {
+      "allocated": 7569238,
+      "case": "app-bs4",
+      "events": 133403,
+      "peak": 189588
+    },
+    "code_counts": {
+      "compile_triggered": 3,
+      "excluded_module": 7,
+      "hooked": 88,
+      "no_observed_native_hits": 121,
+      "python_code_objects": 121,
+      "rejected": 3,
+      "screened": 121,
+      "structural_rejection": 29,
+      "unsupported_argument_types": 67,
+      "unsupported_call_shape": 17,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.17089362900000005,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 3.2067e-05,
+      "built-in": 0.03878771200000001,
+      "excluded_module": 0.0029426910000000003,
+      "hooked_without_observed_call": 1.0110000000000001e-06,
+      "structural_rejection": 0.026380531999999995,
+      "unsupported_argument_types": 0.07425822900000004,
+      "unsupported_call_shape": 0.026708084,
+      "unsupported_global_binding": 0.001491422,
+      "unsupported_operation": 0.00029188099999999997
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 3,
+        "eval_calls": 57989,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 3,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 36,
+      "excluded_module": 7,
+      "hooked_without_observed_call": 1,
+      "structural_rejection": 26,
+      "unsupported_argument_types": 66,
+      "unsupported_call_shape": 17,
+      "unsupported_global_binding": 1,
+      "unsupported_operation": 2
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-click": {
+    "allocation": {
+      "allocated": 87746,
+      "case": "app-click",
+      "events": 1559,
+      "peak": 22873
+    },
+    "code_counts": {
+      "compile_triggered": 9,
+      "excluded_module": 5,
+      "hooked": 89,
+      "no_observed_native_hits": 110,
+      "python_code_objects": 110,
+      "rejected": 9,
+      "screened": 110,
+      "structural_rejection": 18,
+      "unsupported_argument_types": 58,
+      "unsupported_call_shape": 20,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.01922844,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 4.1788e-05,
+      "built-in": 0.003745659999999999,
+      "excluded_module": 0.001028363,
+      "hooked_without_observed_call": 0.000152687,
+      "structural_rejection": 0.004001413999999999,
+      "unsupported_argument_types": 0.006276049000000001,
+      "unsupported_call_shape": 0.0031508069999999994,
+      "unsupported_global_binding": 0.000182269,
+      "unsupported_operation": 0.000649403
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 9,
+        "eval_calls": 6253,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 9,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 33,
+      "excluded_module": 5,
+      "hooked_without_observed_call": 1,
+      "structural_rejection": 16,
+      "unsupported_argument_types": 58,
+      "unsupported_call_shape": 20,
+      "unsupported_global_binding": 2,
+      "unsupported_operation": 7
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-cyaml": {
+    "allocation": {
+      "allocated": 5326292,
+      "case": "app-cyaml",
+      "events": 103715,
+      "peak": 374403
+    },
+    "code_counts": {
+      "excluded_module": 1,
+      "hooked": 34,
+      "no_observed_native_hits": 41,
+      "python_code_objects": 41,
+      "screened": 41,
+      "structural_rejection": 8,
+      "unsupported_argument_types": 22,
+      "unsupported_call_shape": 11,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.175192687,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 8.0209e-05,
+      "built-in": 0.03408866000000001,
+      "excluded_module": 0.001775412,
+      "structural_rejection": 0.0019382840000000002,
+      "unsupported_argument_types": 0.09829276099999999,
+      "unsupported_call_shape": 0.039017361000000014
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 0,
+        "eval_calls": 84871,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 0,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 18,
+      "excluded_module": 1,
+      "structural_rejection": 6,
+      "unsupported_argument_types": 22,
+      "unsupported_call_shape": 11
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-django": {
+    "allocation": {
+      "allocated": 1098525,
+      "case": "app-django",
+      "events": 24976,
+      "peak": 89280
+    },
+    "code_counts": {
+      "compile_triggered": 15,
+      "excluded_module": 11,
+      "hooked": 226,
+      "no_observed_native_hits": 303,
+      "python_code_objects": 303,
+      "rejected": 15,
+      "screened": 303,
+      "structural_rejection": 69,
+      "unsupported_argument_types": 167,
+      "unsupported_call_shape": 43,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.08623257300000002,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 1.9090000000000002e-05,
+      "built-in": 0.02368542200000001,
+      "excluded_module": 0.001373788,
+      "hooked_without_observed_call": 0.008251552,
+      "structural_rejection": 0.01770317599999999,
+      "unsupported_argument_types": 0.02777170800000002,
+      "unsupported_call_shape": 0.006803583999999999,
+      "unsupported_global_binding": 0.000371846,
+      "unsupported_operation": 0.000252407
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 1.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 1380
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {
+          "django.conditional_escape": 1380
+        },
+        "fallbacks": 0,
+        "hits": 1380
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 15,
+        "eval_calls": 17443,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 15,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 69,
+      "excluded_module": 11,
+      "hooked_without_observed_call": 3,
+      "structural_rejection": 66,
+      "unsupported_argument_types": 166,
+      "unsupported_call_shape": 41,
+      "unsupported_global_binding": 7,
+      "unsupported_operation": 8
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-fastapi": {
+    "allocation": {
+      "allocated": 4085521,
+      "case": "app-fastapi",
+      "events": 89203,
+      "peak": 239622
+    },
+    "code_counts": {
+      "compile_triggered": 50,
+      "excluded_module": 129,
+      "hooked": 494,
+      "no_observed_native_hits": 813,
+      "python_code_objects": 813,
+      "rejected": 50,
+      "screened": 813,
+      "structural_rejection": 198,
+      "unsupported_argument_types": 377,
+      "unsupported_call_shape": 77,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.14791674900000001,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 8.3675e-05,
+      "built-in": 0.04157219900000001,
+      "excluded_module": 0.012958974000000002,
+      "structural_rejection": 0.046749747,
+      "unsupported_argument_types": 0.028823346999999992,
+      "unsupported_call_shape": 0.008229092,
+      "unsupported_global_binding": 0.006954873000000001,
+      "unsupported_operation": 0.0025448420000000007
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 54,
+        "eval_calls": 25760,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 54,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 152,
+      "excluded_module": 129,
+      "structural_rejection": 190,
+      "unsupported_argument_types": 374,
+      "unsupported_call_shape": 69,
+      "unsupported_global_binding": 11,
+      "unsupported_operation": 39
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-flask": {
+    "allocation": {
+      "allocated": 304984,
+      "case": "app-flask",
+      "events": 6602,
+      "peak": 42961
+    },
+    "code_counts": {
+      "compile_triggered": 15,
+      "excluded_module": 11,
+      "hooked": 146,
+      "no_observed_native_hits": 194,
+      "python_code_objects": 194,
+      "rejected": 15,
+      "screened": 194,
+      "structural_rejection": 40,
+      "unsupported_argument_types": 101,
+      "unsupported_call_shape": 30,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.028097062000000003,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.00010480400000000001,
+      "built-in": 0.0060831450000000025,
+      "excluded_module": 0.000647517,
+      "structural_rejection": 0.004294458000000002,
+      "unprofitable": 3.6830000000000005e-05,
+      "unsupported_argument_types": 0.008571731999999999,
+      "unsupported_call_shape": 0.00563013,
+      "unsupported_global_binding": 0.0008574800000000001,
+      "unsupported_operation": 0.0018709659999999997
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 15,
+        "eval_calls": 6559,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 15,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 53,
+      "excluded_module": 11,
+      "structural_rejection": 37,
+      "unprofitable": 1,
+      "unsupported_argument_types": 101,
+      "unsupported_call_shape": 29,
+      "unsupported_global_binding": 2,
+      "unsupported_operation": 12
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-httpx": {
+    "allocation": {
+      "allocated": 7822872,
+      "case": "app-httpx",
+      "events": 151423,
+      "peak": 1495668
+    },
+    "code_counts": {
+      "compile_triggered": 25,
+      "compiler_free_policy": 2,
+      "excluded_module": 40,
+      "hooked": 539,
+      "no_observed_native_hits": 769,
+      "python_code_objects": 769,
+      "rejected": 25,
+      "screened": 769,
+      "structural_rejection": 194,
+      "unsupported_argument_types": 441,
+      "unsupported_call_shape": 74,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.07807637499999996,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 1.7988e-05,
+      "built-in": 0.04235353799999997,
+      "compiler_free_policy": 9.350800000000001e-05,
+      "excluded_module": 0.0029754829999999997,
+      "hooked_without_observed_call": 8.083e-06,
+      "structural_rejection": 0.012063510999999989,
+      "unsupported_argument_types": 0.01724402700000001,
+      "unsupported_call_shape": 0.0026697539999999994,
+      "unsupported_global_binding": 8.659500000000001e-05,
+      "unsupported_operation": 0.0005638879999999999
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 25,
+        "eval_calls": 7732,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 25,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 176,
+      "compiler_free_policy": 2,
+      "excluded_module": 40,
+      "hooked_without_observed_call": 1,
+      "structural_rejection": 188,
+      "unsupported_argument_types": 440,
+      "unsupported_call_shape": 72,
+      "unsupported_global_binding": 4,
+      "unsupported_operation": 21
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-jinja2": {
+    "allocation": {
+      "allocated": 1067943,
+      "case": "app-jinja2",
+      "events": 17643,
+      "peak": 127707
+    },
+    "code_counts": {
+      "compile_triggered": 5,
+      "excluded_module": 2,
+      "hooked": 123,
+      "no_observed_native_hits": 285,
+      "python_code_objects": 285,
+      "rejected": 5,
+      "screened": 165,
+      "structural_rejection": 43,
+      "unsupported_argument_types": 92,
+      "unsupported_call_shape": 25,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.13298091700000006,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 4.5605e-05,
+      "built-in": 0.04263018300000003,
+      "excluded_module": 0.000126693,
+      "never_considered": 0.004558618999999997,
+      "structural_rejection": 0.04860690000000002,
+      "unsupported_argument_types": 0.027351124000000004,
+      "unsupported_call_shape": 0.005354399000000001,
+      "unsupported_global_binding": 0.001522677,
+      "unsupported_operation": 0.002784717
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 5,
+        "eval_calls": 29941,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 5,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 42,
+      "excluded_module": 2,
+      "never_considered": 120,
+      "structural_rejection": 40,
+      "unsupported_argument_types": 92,
+      "unsupported_call_shape": 25,
+      "unsupported_global_binding": 1,
+      "unsupported_operation": 4
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-jmespath": {
+    "allocation": {
+      "allocated": 333769,
+      "case": "app-jmespath",
+      "events": 6239,
+      "peak": 5552
+    },
+    "code_counts": {
+      "compile_triggered": 2,
+      "excluded_module": 1,
+      "hooked": 14,
+      "no_observed_native_hits": 17,
+      "python_code_objects": 17,
+      "rejected": 2,
+      "screened": 17,
+      "structural_rejection": 2,
+      "unsupported_argument_types": 9,
+      "unsupported_call_shape": 2,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.038832529000000005,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 2.5197000000000003e-05,
+      "built-in": 0.007604581,
+      "excluded_module": 0.00118621,
+      "structural_rejection": 0.010871658000000001,
+      "unsupported_argument_types": 0.016183571,
+      "unsupported_call_shape": 5.683200000000001e-05,
+      "unsupported_global_binding": 0.0016785320000000002,
+      "unsupported_operation": 0.0012259480000000001
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 2,
+        "eval_calls": 22081,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 2,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 7,
+      "excluded_module": 1,
+      "structural_rejection": 2,
+      "unsupported_argument_types": 9,
+      "unsupported_call_shape": 2,
+      "unsupported_global_binding": 1,
+      "unsupported_operation": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-jsonschema": {
+    "allocation": {
+      "allocated": 3325302,
+      "case": "app-jsonschema",
+      "events": 58347,
+      "peak": 16023
+    },
+    "code_counts": {
+      "compile_triggered": 1,
+      "excluded_module": 3,
+      "hooked": 17,
+      "no_observed_native_hits": 35,
+      "python_code_objects": 35,
+      "rejected": 1,
+      "screened": 35,
+      "structural_rejection": 15,
+      "unsupported_argument_types": 13,
+      "unsupported_call_shape": 2,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.09721521200000001,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 1.6494e-05,
+      "built-in": 0.017548064,
+      "excluded_module": 0.002215679,
+      "structural_rejection": 0.040581033,
+      "unsupported_argument_types": 0.032062775,
+      "unsupported_call_shape": 0.0033114670000000002,
+      "unsupported_global_binding": 0.0014797
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 1,
+        "eval_calls": 38457,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 1,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 11,
+      "excluded_module": 3,
+      "structural_rejection": 15,
+      "unsupported_argument_types": 13,
+      "unsupported_call_shape": 2,
+      "unsupported_global_binding": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-marshmallow": {
+    "allocation": {
+      "allocated": 1882000,
+      "case": "app-marshmallow",
+      "events": 30834,
+      "peak": 34064
+    },
+    "code_counts": {
+      "compile_triggered": 5,
+      "excluded_module": 7,
+      "hooked": 21,
+      "no_observed_native_hits": 45,
+      "python_code_objects": 45,
+      "rejected": 5,
+      "screened": 45,
+      "structural_rejection": 18,
+      "unsupported_argument_types": 13,
+      "unsupported_call_shape": 2,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.194972858,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.00011430600000000001,
+      "built-in": 0.020711739000000003,
+      "excluded_module": 0.016669611,
+      "structural_rejection": 0.07942538299999999,
+      "unsupported_argument_types": 0.050821301000000006,
+      "unsupported_call_shape": 0.013234385000000001,
+      "unsupported_global_binding": 0.012005726000000001,
+      "unsupported_operation": 0.001990407
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 5,
+        "eval_calls": 97981,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 5,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 7,
+      "excluded_module": 7,
+      "structural_rejection": 17,
+      "unsupported_argument_types": 13,
+      "unsupported_call_shape": 2,
+      "unsupported_global_binding": 4,
+      "unsupported_operation": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-networkx": {
+    "allocation": {
+      "allocated": 17295353,
+      "case": "app-networkx",
+      "events": 246803,
+      "peak": 228728
+    },
+    "code_counts": {
+      "compile_triggered": 4,
+      "excluded_module": 1,
+      "hooked": 42,
+      "no_observed_native_hits": 75,
+      "python_code_objects": 75,
+      "rejected": 4,
+      "screened": 75,
+      "structural_rejection": 32,
+      "unsupported_argument_types": 36,
+      "unsupported_call_shape": 3,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.48532201900000005,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.0015071960000000001,
+      "built-in": 0.06210651500000001,
+      "excluded_module": 0.005912533,
+      "structural_rejection": 0.197764901,
+      "unprofitable": 1.2331000000000001e-05,
+      "unsupported_argument_types": 0.21783142500000002,
+      "unsupported_call_shape": 0.00012238600000000002,
+      "unsupported_operation": 6.4732e-05
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 4,
+        "eval_calls": 354301,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 4,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 22,
+      "excluded_module": 1,
+      "structural_rejection": 32,
+      "unprofitable": 2,
+      "unsupported_argument_types": 34,
+      "unsupported_call_shape": 3,
+      "unsupported_operation": 2
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-numpy": {
+    "allocation": {
+      "allocated": 155079,
+      "case": "app-numpy",
+      "events": 1202,
+      "peak": 67056
+    },
+    "code_counts": {
+      "hooked": 2,
+      "no_observed_native_hits": 4,
+      "python_code_objects": 4,
+      "screened": 4,
+      "structural_rejection": 2,
+      "unsupported_call_shape": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.025129965,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 5.5877e-05,
+      "built-in": 0.015229345,
+      "structural_rejection": 0.005941975,
+      "unsupported_call_shape": 0.003902768
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 0,
+        "eval_calls": 1,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 0,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 4,
+      "structural_rejection": 2,
+      "unsupported_call_shape": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-openpyxl": {
+    "allocation": {
+      "allocated": 14277946,
+      "case": "app-openpyxl",
+      "events": 237179,
+      "peak": 557955
+    },
+    "code_counts": {
+      "compile_triggered": 32,
+      "compiler_free_policy": 1,
+      "excluded_module": 8,
+      "hooked": 388,
+      "no_observed_native_hits": 469,
+      "python_code_objects": 469,
+      "rejected": 32,
+      "screened": 469,
+      "structural_rejection": 80,
+      "unsupported_argument_types": 288,
+      "unsupported_call_shape": 69,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.2365671799999999,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 2.0260000000000003e-05,
+      "built-in": 0.06122021299999998,
+      "compiler_free_policy": 0.000162471,
+      "excluded_module": 0.000578906,
+      "hooked_without_observed_call": 2.3785e-05,
+      "structural_rejection": 0.04927578300000002,
+      "unprofitable": 1.2820000000000002e-06,
+      "unsupported_argument_types": 0.1008935499999999,
+      "unsupported_call_shape": 0.017240348000000003,
+      "unsupported_global_binding": 0.000509743,
+      "unsupported_operation": 0.006640839
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 32,
+        "eval_calls": 24541,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 32,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 112,
+      "compiler_free_policy": 1,
+      "excluded_module": 8,
+      "hooked_without_observed_call": 1,
+      "structural_rejection": 72,
+      "unprofitable": 1,
+      "unsupported_argument_types": 287,
+      "unsupported_call_shape": 67,
+      "unsupported_global_binding": 6,
+      "unsupported_operation": 25
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-orjson": {
+    "allocation": {
+      "allocated": 88136,
+      "case": "app-orjson",
+      "events": 361,
+      "peak": 83839
+    },
+    "code_counts": {
+      "hooked": 1,
+      "no_observed_native_hits": 2,
+      "python_code_objects": 2,
+      "screened": 2,
+      "structural_rejection": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.0037243840000000003,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.000427133,
+      "built-in": 0.003103152,
+      "structural_rejection": 0.000194099
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 0,
+        "eval_calls": 1,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 0,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 3,
+      "structural_rejection": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-packaging": {
+    "allocation": {
+      "allocated": 2828454,
+      "case": "app-packaging",
+      "events": 38325,
+      "peak": 25243
+    },
+    "code_counts": {
+      "compile_triggered": 9,
+      "excluded_module": 1,
+      "hooked": 50,
+      "no_observed_native_hits": 59,
+      "python_code_objects": 59,
+      "rejected": 9,
+      "screened": 59,
+      "structural_rejection": 8,
+      "unsupported_argument_types": 33,
+      "unsupported_call_shape": 7,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.121785115,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 2.8305e-05,
+      "built-in": 0.027017690000000007,
+      "excluded_module": 0.000540763,
+      "structural_rejection": 0.015526324000000003,
+      "unsupported_argument_types": 0.054640598,
+      "unsupported_call_shape": 0.013193626999999998,
+      "unsupported_global_binding": 0.001251616,
+      "unsupported_operation": 0.009586191999999999
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 9,
+        "eval_calls": 40545,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 9,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 19,
+      "excluded_module": 1,
+      "structural_rejection": 8,
+      "unsupported_argument_types": 33,
+      "unsupported_call_shape": 7,
+      "unsupported_global_binding": 1,
+      "unsupported_operation": 8
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-pandas": {
+    "allocation": {
+      "allocated": 967650,
+      "case": "app-pandas",
+      "events": 15742,
+      "peak": 82151
+    },
+    "code_counts": {
+      "compile_triggered": 20,
+      "excluded_module": 9,
+      "hooked": 322,
+      "no_observed_native_hits": 429,
+      "python_code_objects": 429,
+      "rejected": 20,
+      "screened": 421,
+      "structural_rejection": 92,
+      "unsupported_argument_types": 229,
+      "unsupported_call_shape": 77,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.041601822000000004,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 7.062400000000001e-05,
+      "built-in": 0.009213965999999997,
+      "excluded_module": 0.000254809,
+      "never_considered": 4.606e-06,
+      "structural_rejection": 0.010226595999999998,
+      "unsupported_argument_types": 0.014697650000000005,
+      "unsupported_call_shape": 0.005421576000000001,
+      "unsupported_global_binding": 0.000122373,
+      "unsupported_operation": 0.0015896220000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 20,
+        "eval_calls": 11283,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 20,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 54,
+      "excluded_module": 9,
+      "never_considered": 8,
+      "structural_rejection": 90,
+      "unsupported_argument_types": 224,
+      "unsupported_call_shape": 77,
+      "unsupported_global_binding": 4,
+      "unsupported_operation": 16
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-polars": {
+    "allocation": {
+      "allocated": 62732,
+      "case": "app-polars",
+      "events": 1065,
+      "peak": 8416
+    },
+    "code_counts": {
+      "compile_triggered": 5,
+      "excluded_module": 3,
+      "hooked": 27,
+      "no_observed_native_hits": 58,
+      "python_code_objects": 58,
+      "rejected": 5,
+      "screened": 58,
+      "structural_rejection": 28,
+      "unsupported_argument_types": 21,
+      "unsupported_call_shape": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.007075282,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 3.8117e-05,
+      "built-in": 0.0031159869999999998,
+      "excluded_module": 0.000270195,
+      "structural_rejection": 0.002116007,
+      "unsupported_argument_types": 0.001158122,
+      "unsupported_call_shape": 5.873e-05,
+      "unsupported_global_binding": 0.000123382,
+      "unsupported_operation": 0.00019474200000000003
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 5,
+        "eval_calls": 1345,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 5,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 23,
+      "excluded_module": 3,
+      "structural_rejection": 28,
+      "unsupported_argument_types": 20,
+      "unsupported_call_shape": 1,
+      "unsupported_global_binding": 3,
+      "unsupported_operation": 2
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-pydantic": {
+    "allocation": {
+      "allocated": 396624,
+      "case": "app-pydantic",
+      "events": 8183,
+      "peak": 43950
+    },
+    "code_counts": {
+      "compile_triggered": 3,
+      "excluded_module": 25,
+      "hooked": 49,
+      "no_observed_native_hits": 85,
+      "python_code_objects": 85,
+      "rejected": 3,
+      "screened": 85,
+      "structural_rejection": 12,
+      "unsupported_argument_types": 37,
+      "unsupported_call_shape": 10,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.04632110799999999,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 5.6224e-05,
+      "built-in": 0.012139589,
+      "excluded_module": 0.004507495999999998,
+      "structural_rejection": 0.0056506449999999975,
+      "unsupported_argument_types": 0.01772514,
+      "unsupported_call_shape": 0.003592373,
+      "unsupported_global_binding": 0.001051207,
+      "unsupported_operation": 0.0015984340000000001
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 3,
+        "eval_calls": 12126,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 3,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 35,
+      "excluded_module": 25,
+      "structural_rejection": 11,
+      "unsupported_argument_types": 36,
+      "unsupported_call_shape": 9,
+      "unsupported_global_binding": 1,
+      "unsupported_operation": 2
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-pygments": {
+    "allocation": {
+      "allocated": 26615994,
+      "case": "app-pygments",
+      "events": 122007,
+      "peak": 60152
+    },
+    "code_counts": {
+      "compile_triggered": 3,
+      "hooked": 23,
+      "no_observed_native_hits": 37,
+      "python_code_objects": 37,
+      "rejected": 3,
+      "screened": 37,
+      "structural_rejection": 14,
+      "unsupported_argument_types": 16,
+      "unsupported_call_shape": 3,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.34325313399999996,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 3.5423e-05,
+      "built-in": 0.166420826,
+      "structural_rejection": 0.16126732,
+      "unsupported_argument_types": 0.010683294999999999,
+      "unsupported_call_shape": 0.0026833000000000004,
+      "unsupported_global_binding": 2.6169000000000003e-05,
+      "unsupported_operation": 0.0021368010000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 3,
+        "eval_calls": 6485,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 3,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 23,
+      "structural_rejection": 14,
+      "unsupported_argument_types": 16,
+      "unsupported_call_shape": 3,
+      "unsupported_global_binding": 1,
+      "unsupported_operation": 2
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-pytest": {
+    "allocation": {
+      "allocated": 25080698,
+      "case": "app-pytest",
+      "events": 492159,
+      "peak": 474324
+    },
+    "code_counts": {
+      "compile_triggered": 27,
+      "compiler_free_policy": 1,
+      "excluded_module": 808,
+      "hooked": 136,
+      "no_observed_native_hits": 998,
+      "python_code_objects": 998,
+      "rejected": 27,
+      "screened": 998,
+      "structural_rejection": 60,
+      "unsupported_argument_types": 76,
+      "unsupported_call_shape": 26,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.29316349099999983,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 7.682e-06,
+      "built-in": 0.08927957600000001,
+      "compiler_free_policy": 0.000216545,
+      "excluded_module": 0.16923035899999983,
+      "hooked_without_observed_call": 0.00036184400000000005,
+      "structural_rejection": 0.009220575000000003,
+      "unprofitable": 4.999300000000001e-05,
+      "unsupported_argument_types": 0.021864948,
+      "unsupported_call_shape": 0.001461863,
+      "unsupported_global_binding": 0.0005051610000000002,
+      "unsupported_local_or_operand": 3.5592e-05,
+      "unsupported_operation": 0.0009293530000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 27,
+        "eval_calls": 15749,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 27,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 129,
+      "compiler_free_policy": 1,
+      "excluded_module": 808,
+      "hooked_without_observed_call": 7,
+      "structural_rejection": 53,
+      "unprofitable": 2,
+      "unsupported_argument_types": 76,
+      "unsupported_call_shape": 25,
+      "unsupported_global_binding": 10,
+      "unsupported_local_or_operand": 1,
+      "unsupported_operation": 14
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-requests": {
+    "allocation": {
+      "allocated": 539124,
+      "case": "app-requests",
+      "events": 9781,
+      "peak": 62074
+    },
+    "code_counts": {
+      "compile_triggered": 22,
+      "excluded_module": 14,
+      "hooked": 290,
+      "no_observed_native_hits": 369,
+      "python_code_objects": 369,
+      "rejected": 22,
+      "screened": 369,
+      "structural_rejection": 68,
+      "unsupported_argument_types": 222,
+      "unsupported_call_shape": 47,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.023560239000000007,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 2.0652e-05,
+      "built-in": 0.006554272000000003,
+      "excluded_module": 0.0008666349999999999,
+      "structural_rejection": 0.004587672,
+      "unprofitable": 4.5357e-05,
+      "unsupported_argument_types": 0.008567615000000002,
+      "unsupported_call_shape": 0.002349907,
+      "unsupported_global_binding": 0.00020043300000000002,
+      "unsupported_operation": 0.000367696
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 22,
+        "eval_calls": 5475,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 22,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 102,
+      "excluded_module": 14,
+      "structural_rejection": 65,
+      "unprofitable": 1,
+      "unsupported_argument_types": 221,
+      "unsupported_call_shape": 46,
+      "unsupported_global_binding": 6,
+      "unsupported_operation": 15
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-rich": {
+    "allocation": {
+      "allocated": 37376480,
+      "case": "app-rich",
+      "events": 348875,
+      "peak": 517122
+    },
+    "code_counts": {
+      "compile_triggered": 13,
+      "excluded_module": 9,
+      "hooked": 113,
+      "no_observed_native_hits": 194,
+      "python_code_objects": 194,
+      "rejected": 13,
+      "screened": 194,
+      "structural_rejection": 74,
+      "unsupported_argument_types": 83,
+      "unsupported_call_shape": 18,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.681587099,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.000158307,
+      "built-in": 0.20667381099999993,
+      "excluded_module": 0.0035398,
+      "structural_rejection": 0.30588639900000014,
+      "unsupported_argument_types": 0.09832253899999994,
+      "unsupported_call_shape": 0.043746296000000004,
+      "unsupported_global_binding": 0.001499782,
+      "unsupported_local_or_operand": 0.0005186240000000001,
+      "unsupported_operation": 0.021241541000000003
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 13,
+        "eval_calls": 110456,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 13,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 52,
+      "excluded_module": 9,
+      "structural_rejection": 72,
+      "unsupported_argument_types": 81,
+      "unsupported_call_shape": 18,
+      "unsupported_global_binding": 2,
+      "unsupported_local_or_operand": 1,
+      "unsupported_operation": 10
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-scipy": {
+    "allocation": {
+      "allocated": 97935,
+      "case": "app-scipy",
+      "events": 1451,
+      "peak": 33624
+    },
+    "code_counts": {
+      "excluded_module": 2,
+      "hooked": 42,
+      "no_observed_native_hits": 68,
+      "python_code_objects": 68,
+      "screened": 68,
+      "structural_rejection": 24,
+      "unsupported_argument_types": 30,
+      "unsupported_call_shape": 11,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.003457316,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 1.5342e-05,
+      "built-in": 0.000826993,
+      "excluded_module": 7.5369e-05,
+      "structural_rejection": 0.0009191989999999999,
+      "unsupported_argument_types": 0.0010975840000000002,
+      "unsupported_call_shape": 0.0005228290000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 0,
+        "eval_calls": 691,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 0,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 31,
+      "excluded_module": 2,
+      "structural_rejection": 24,
+      "unsupported_argument_types": 30,
+      "unsupported_call_shape": 11
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-sklearn": {
+    "allocation": {
+      "allocated": 2095383,
+      "case": "app-sklearn",
+      "events": 37585,
+      "peak": 87101
+    },
+    "code_counts": {
+      "compile_triggered": 28,
+      "excluded_module": 32,
+      "hooked": 212,
+      "no_observed_native_hits": 371,
+      "python_code_objects": 371,
+      "rejected": 28,
+      "screened": 371,
+      "structural_rejection": 131,
+      "unsupported_argument_types": 129,
+      "unsupported_call_shape": 55,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.09025022399999999,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 2.0621e-05,
+      "built-in": 0.021015117,
+      "excluded_module": 0.01197836,
+      "hooked_without_observed_call": 0.0006118040000000001,
+      "structural_rejection": 0.023642000999999985,
+      "unprofitable": 6.679000000000001e-06,
+      "unsupported_argument_types": 0.018882237000000003,
+      "unsupported_call_shape": 0.006438787,
+      "unsupported_global_binding": 0.0006904130000000001,
+      "unsupported_operation": 0.006964204999999999
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 28,
+        "eval_calls": 17035,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 28,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 76,
+      "excluded_module": 32,
+      "hooked_without_observed_call": 2,
+      "structural_rejection": 127,
+      "unprofitable": 1,
+      "unsupported_argument_types": 126,
+      "unsupported_call_shape": 55,
+      "unsupported_global_binding": 1,
+      "unsupported_operation": 26
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-sqlalchemy": {
+    "allocation": {
+      "allocated": 598615,
+      "case": "app-sqlalchemy",
+      "events": 11026,
+      "peak": 121809
+    },
+    "code_counts": {
+      "compile_triggered": 3,
+      "excluded_module": 5,
+      "hooked": 235,
+      "no_observed_native_hits": 337,
+      "python_code_objects": 337,
+      "rejected": 3,
+      "screened": 336,
+      "structural_rejection": 97,
+      "unsupported_argument_types": 187,
+      "unsupported_call_shape": 38,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.03380136200000001,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 9.400000000000001e-05,
+      "built-in": 0.003938250000000001,
+      "excluded_module": 0.000129335,
+      "hooked_without_observed_call": 2.0251000000000003e-05,
+      "never_considered": 4.799e-06,
+      "structural_rejection": 0.008586306,
+      "unsupported_argument_types": 0.014648809000000006,
+      "unsupported_call_shape": 0.004509165000000002,
+      "unsupported_local_or_operand": 0.00177661,
+      "unsupported_operation": 9.3837e-05
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 3,
+        "eval_calls": 13475,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 3,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 46,
+      "excluded_module": 5,
+      "hooked_without_observed_call": 6,
+      "never_considered": 1,
+      "structural_rejection": 96,
+      "unsupported_argument_types": 187,
+      "unsupported_call_shape": 38,
+      "unsupported_local_or_operand": 1,
+      "unsupported_operation": 2
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-starlette": {
+    "allocation": {
+      "allocated": 1572610,
+      "case": "app-starlette",
+      "events": 22308,
+      "peak": 407603
+    },
+    "code_counts": {
+      "compile_triggered": 29,
+      "excluded_module": 15,
+      "hooked": 321,
+      "no_observed_native_hits": 456,
+      "python_code_objects": 456,
+      "rejected": 29,
+      "screened": 456,
+      "structural_rejection": 124,
+      "unsupported_argument_types": 252,
+      "unsupported_call_shape": 44,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.15533529999999998,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.000236512,
+      "built-in": 0.027252577999999986,
+      "excluded_module": 0.0024062119999999996,
+      "structural_rejection": 0.03431680099999999,
+      "unsupported_argument_types": 0.066066918,
+      "unsupported_call_shape": 0.015388511000000004,
+      "unsupported_global_binding": 0.000588311,
+      "unsupported_operation": 0.009079457
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 30,
+        "eval_calls": 13508,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 30,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 133,
+      "excluded_module": 15,
+      "structural_rejection": 120,
+      "unsupported_argument_types": 251,
+      "unsupported_call_shape": 40,
+      "unsupported_global_binding": 5,
+      "unsupported_operation": 24
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-sympy": {
+    "allocation": {
+      "allocated": 3943215,
+      "case": "app-sympy",
+      "events": 82724,
+      "peak": 52130
+    },
+    "code_counts": {
+      "compile_triggered": 20,
+      "excluded_module": 3,
+      "hooked": 266,
+      "no_observed_native_hits": 360,
+      "python_code_objects": 360,
+      "rejected": 20,
+      "screened": 360,
+      "structural_rejection": 92,
+      "unsupported_argument_types": 213,
+      "unsupported_call_shape": 37,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.06128835599999999,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 1.0025000000000001e-05,
+      "built-in": 0.014242194,
+      "excluded_module": 0.000698024,
+      "structural_rejection": 0.015307542000000002,
+      "unsupported_argument_types": 0.022321631999999984,
+      "unsupported_call_shape": 0.007882211000000004,
+      "unsupported_global_binding": 9.696700000000002e-05,
+      "unsupported_local_or_operand": 1.382e-06,
+      "unsupported_operation": 0.0007283790000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 20,
+        "eval_calls": 14835,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 20,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 49,
+      "excluded_module": 3,
+      "structural_rejection": 91,
+      "unsupported_argument_types": 212,
+      "unsupported_call_shape": 33,
+      "unsupported_global_binding": 9,
+      "unsupported_local_or_operand": 1,
+      "unsupported_operation": 10
+    },
+    "t3_native_pct": 0.0
+  },
+  "app-yaml": {
+    "allocation": {
+      "allocated": 32578720,
+      "case": "app-yaml",
+      "events": 740644,
+      "peak": 449124
+    },
+    "code_counts": {
+      "excluded_module": 1,
+      "hooked": 141,
+      "no_observed_native_hits": 151,
+      "python_code_objects": 151,
+      "screened": 151,
+      "structural_rejection": 11,
+      "unsupported_argument_types": 110,
+      "unsupported_call_shape": 31,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.41125251000000024,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 2.9754000000000003e-05,
+      "built-in": 0.07030667599999998,
+      "excluded_module": 0.0005160830000000001,
+      "structural_rejection": 0.028738583999999998,
+      "unsupported_argument_types": 0.26018611000000025,
+      "unsupported_call_shape": 0.051475303
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 0,
+        "eval_calls": 199898,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 0,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 26,
+      "excluded_module": 1,
+      "structural_rejection": 9,
+      "unsupported_argument_types": 110,
+      "unsupported_call_shape": 30
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-coincurve": {
+    "allocation": {
+      "allocated": 60451,
+      "case": "chain-coincurve",
+      "events": 1019,
+      "peak": 9361
+    },
+    "code_counts": {
+      "compile_triggered": 21,
+      "excluded_module": 1,
+      "hooked": 71,
+      "no_observed_native_hits": 76,
+      "python_code_objects": 76,
+      "rejected": 21,
+      "screened": 76,
+      "structural_rejection": 5,
+      "unsupported_argument_types": 34,
+      "unsupported_call_shape": 19,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.040816011000000006,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 6.425e-05,
+      "built-in": 0.017519273,
+      "excluded_module": 1.8704000000000003e-05,
+      "structural_rejection": 0.010973968000000002,
+      "unprofitable": 0.00012259,
+      "unsupported_argument_types": 0.0059325750000000016,
+      "unsupported_call_shape": 0.0029573620000000003,
+      "unsupported_global_binding": 0.0009564680000000001,
+      "unsupported_operation": 0.002270821
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 21,
+        "eval_calls": 6356,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 21,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 25,
+      "excluded_module": 1,
+      "structural_rejection": 4,
+      "unprofitable": 2,
+      "unsupported_argument_types": 32,
+      "unsupported_call_shape": 17,
+      "unsupported_global_binding": 6,
+      "unsupported_operation": 13
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-evm": {
+    "allocation": {
+      "allocated": 5274344,
+      "case": "chain-evm",
+      "events": 90725,
+      "peak": 105621
+    },
+    "code_counts": {
+      "compile_triggered": 113,
+      "excluded_module": 24,
+      "hooked": 660,
+      "no_observed_native_hits": 813,
+      "python_code_objects": 813,
+      "rejected": 113,
+      "screened": 813,
+      "structural_rejection": 135,
+      "unsupported_argument_types": 481,
+      "unsupported_call_shape": 81,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.08257349700000004,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 1.1428000000000001e-05,
+      "built-in": 0.016686323999999995,
+      "excluded_module": 0.002306659,
+      "hooked_without_observed_call": 5.539000000000001e-06,
+      "structural_rejection": 0.01941236000000001,
+      "unprofitable": 0.000299356,
+      "unsupported_argument_types": 0.022576556000000032,
+      "unsupported_call_shape": 0.006288744999999999,
+      "unsupported_global_binding": 0.004937525,
+      "unsupported_local_or_operand": 0.00017868099999999998,
+      "unsupported_operation": 0.009870324000000007
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.4271,
+        "total_fallbacks": 165,
+        "total_native_hits": 123
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {
+          "rlp.decode": 63,
+          "rlp.encode": 102
+        },
+        "by_kernel_hits": {
+          "eth_utils.to_checksum_address": 9,
+          "rlp.decode": 111,
+          "rlp.encode": 3
+        },
+        "fallbacks": 165,
+        "hits": 123
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 124,
+        "eval_calls": 17682,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 124,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 80,
+      "excluded_module": 24,
+      "hooked_without_observed_call": 1,
+      "structural_rejection": 129,
+      "unprofitable": 4,
+      "unsupported_argument_types": 471,
+      "unsupported_call_shape": 74,
+      "unsupported_global_binding": 18,
+      "unsupported_local_or_operand": 7,
+      "unsupported_operation": 84
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-malformed": {
+    "allocation": {
+      "allocated": 28247,
+      "case": "chain-malformed",
+      "events": 500,
+      "peak": 8819
+    },
+    "code_counts": {
+      "compile_triggered": 10,
+      "excluded_module": 3,
+      "hooked": 30,
+      "no_observed_native_hits": 48,
+      "python_code_objects": 48,
+      "rejected": 10,
+      "screened": 48,
+      "structural_rejection": 16,
+      "unsupported_argument_types": 19,
+      "unsupported_call_shape": 4,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.00763923,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 2.7316e-05,
+      "built-in": 0.0037670350000000006,
+      "excluded_module": 6.041e-05,
+      "structural_rejection": 0.0007330350000000002,
+      "unsupported_argument_types": 0.0018587449999999995,
+      "unsupported_call_shape": 0.00045785600000000003,
+      "unsupported_global_binding": 8.1327e-05,
+      "unsupported_operation": 0.000653506
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 96,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {
+          "eth_abi.decode": 32,
+          "rlp.decode": 64
+        },
+        "by_kernel_hits": {},
+        "fallbacks": 96,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 10,
+        "eval_calls": 977,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 10,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 16,
+      "excluded_module": 3,
+      "structural_rejection": 15,
+      "unsupported_argument_types": 15,
+      "unsupported_call_shape": 4,
+      "unsupported_global_binding": 1,
+      "unsupported_operation": 9
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-nested": {
+    "allocation": {
+      "allocated": 1035908,
+      "case": "chain-nested",
+      "events": 20057,
+      "peak": 21995
+    },
+    "code_counts": {
+      "compile_triggered": 9,
+      "excluded_module": 4,
+      "hooked": 35,
+      "no_observed_native_hits": 58,
+      "python_code_objects": 58,
+      "rejected": 9,
+      "screened": 58,
+      "structural_rejection": 20,
+      "unsupported_argument_types": 26,
+      "unsupported_call_shape": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.31409269399999995,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.00014371700000000002,
+      "built-in": 0.061064002000000006,
+      "excluded_module": 0.006786997,
+      "structural_rejection": 0.04154377300000001,
+      "unprofitable": 0.011509616,
+      "unsupported_argument_types": 0.14237424999999995,
+      "unsupported_call_shape": 0.001465446,
+      "unsupported_global_binding": 0.023928282000000002,
+      "unsupported_operation": 0.025276611
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 128,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {
+          "eth_abi.decode": 64,
+          "eth_abi.encode": 64
+        },
+        "by_kernel_hits": {},
+        "fallbacks": 128,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 11,
+        "eval_calls": 190403,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 11,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 22,
+      "excluded_module": 4,
+      "structural_rejection": 19,
+      "unprofitable": 1,
+      "unsupported_argument_types": 24,
+      "unsupported_call_shape": 1,
+      "unsupported_global_binding": 3,
+      "unsupported_operation": 5
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-openssl": {
+    "allocation": {
+      "allocated": 6161,
+      "case": "chain-openssl",
+      "events": 47,
+      "peak": 5097
+    },
+    "code_counts": {
+      "compile_triggered": 1,
+      "excluded_module": 1,
+      "hooked": 2,
+      "no_observed_native_hits": 3,
+      "python_code_objects": 3,
+      "rejected": 1,
+      "screened": 3,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.002493883,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.000125195,
+      "built-in": 0.001214866,
+      "excluded_module": 0.00028752700000000004,
+      "unsupported_local_or_operand": 0.0008662950000000001
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 1,
+        "eval_calls": 257,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 1,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 4,
+      "excluded_module": 1,
+      "unsupported_local_or_operand": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-python": {
+    "allocation": {
+      "allocated": 15279069,
+      "case": "chain-python",
+      "events": 326020,
+      "peak": 110250
+    },
+    "code_counts": {
+      "compile_triggered": 19,
+      "excluded_module": 1,
+      "hooked": 75,
+      "no_observed_native_hits": 77,
+      "python_code_objects": 77,
+      "rejected": 19,
+      "screened": 77,
+      "structural_rejection": 2,
+      "unsupported_argument_types": 48,
+      "unsupported_call_shape": 10,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.137251253,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 2.7741e-05,
+      "built-in": 0.0013094739999999997,
+      "excluded_module": 2.442e-06,
+      "structural_rejection": 6.0258000000000005e-05,
+      "unprofitable": 1.2215e-05,
+      "unsupported_argument_types": 0.134798436,
+      "unsupported_call_shape": 0.00036320100000000006,
+      "unsupported_global_binding": 0.00014832400000000003,
+      "unsupported_operation": 0.0005291620000000001
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 19,
+        "eval_calls": 46572,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 19,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 14,
+      "excluded_module": 1,
+      "structural_rejection": 1,
+      "unprofitable": 2,
+      "unsupported_argument_types": 46,
+      "unsupported_call_shape": 9,
+      "unsupported_global_binding": 5,
+      "unsupported_operation": 12
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-rlp": {
+    "allocation": {
+      "allocated": 56401,
+      "case": "chain-rlp",
+      "events": 1044,
+      "peak": 9486
+    },
+    "code_counts": {
+      "compile_triggered": 17,
+      "excluded_module": 3,
+      "hooked": 53,
+      "no_observed_native_hits": 76,
+      "python_code_objects": 76,
+      "rejected": 17,
+      "screened": 76,
+      "structural_rejection": 21,
+      "unsupported_argument_types": 29,
+      "unsupported_call_shape": 6,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.030437746000000005,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 7.0332e-05,
+      "built-in": 0.007827562,
+      "excluded_module": 0.0014233080000000003,
+      "structural_rejection": 0.008165362,
+      "unprofitable": 0.000184535,
+      "unsupported_argument_types": 0.007165650000000002,
+      "unsupported_call_shape": 0.002317065,
+      "unsupported_global_binding": 0.00036254,
+      "unsupported_operation": 0.002921392000000001
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 384,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {
+          "rlp.decode": 128,
+          "rlp.encode": 256
+        },
+        "by_kernel_hits": {},
+        "fallbacks": 384,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 17,
+        "eval_calls": 7185,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 17,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 26,
+      "excluded_module": 3,
+      "structural_rejection": 20,
+      "unprofitable": 2,
+      "unsupported_argument_types": 29,
+      "unsupported_call_shape": 6,
+      "unsupported_global_binding": 4,
+      "unsupported_operation": 11
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-rpc": {
+    "allocation": {
+      "allocated": 1564460,
+      "case": "chain-rpc",
+      "events": 29566,
+      "peak": 34707
+    },
+    "code_counts": {
+      "compile_triggered": 42,
+      "excluded_module": 19,
+      "hooked": 167,
+      "no_observed_native_hits": 257,
+      "python_code_objects": 257,
+      "rejected": 42,
+      "screened": 250,
+      "structural_rejection": 66,
+      "unsupported_argument_types": 99,
+      "unsupported_call_shape": 13,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.36064171100000003,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 8.047100000000001e-05,
+      "built-in": 0.077005402,
+      "excluded_module": 0.109080291,
+      "hooked_without_observed_call": 0.004215664000000001,
+      "never_considered": 0.0049292089999999995,
+      "structural_rejection": 0.07136373900000001,
+      "unprofitable": 0.0007894900000000001,
+      "unsupported_argument_types": 0.055808602000000006,
+      "unsupported_call_shape": 0.0049995920000000015,
+      "unsupported_global_binding": 0.011096917999999999,
+      "unsupported_opcode": 0.001195604,
+      "unsupported_operation": 0.020076729000000005
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 1.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 336
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {
+          "eth_abi.decode": 48,
+          "eth_abi.encode": 96,
+          "eth_utils.to_checksum_address": 192
+        },
+        "fallbacks": 0,
+        "hits": 336
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 54,
+        "eval_calls": 48580,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 54,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 52,
+      "excluded_module": 19,
+      "hooked_without_observed_call": 21,
+      "never_considered": 7,
+      "structural_rejection": 64,
+      "unprofitable": 2,
+      "unsupported_argument_types": 93,
+      "unsupported_call_shape": 10,
+      "unsupported_global_binding": 10,
+      "unsupported_opcode": 1,
+      "unsupported_operation": 29
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-signed": {
+    "allocation": {
+      "allocated": 483875,
+      "case": "chain-signed",
+      "events": 8988,
+      "peak": 29902
+    },
+    "code_counts": {
+      "compile_triggered": 51,
+      "excluded_module": 16,
+      "hooked": 159,
+      "no_observed_native_hits": 210,
+      "python_code_objects": 210,
+      "rejected": 51,
+      "screened": 210,
+      "structural_rejection": 36,
+      "unsupported_argument_types": 85,
+      "unsupported_call_shape": 32,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.131224211,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 6.712000000000001e-05,
+      "built-in": 0.03636804800000001,
+      "excluded_module": 0.006814843,
+      "structural_rejection": 0.027221453,
+      "unprofitable": 0.000627121,
+      "unsupported_argument_types": 0.029271111999999995,
+      "unsupported_call_shape": 0.012450911999999996,
+      "unsupported_global_binding": 0.0034313130000000005,
+      "unsupported_operation": 0.014972288999999998
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.2,
+        "total_fallbacks": 192,
+        "total_native_hits": 48
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {
+          "rlp.decode": 48,
+          "rlp.encode": 144
+        },
+        "by_kernel_hits": {
+          "eth_utils.to_checksum_address": 48
+        },
+        "fallbacks": 192,
+        "hits": 48
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 55,
+        "eval_calls": 26938,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 55,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 55,
+      "excluded_module": 16,
+      "structural_rejection": 35,
+      "unprofitable": 2,
+      "unsupported_argument_types": 78,
+      "unsupported_call_shape": 29,
+      "unsupported_global_binding": 8,
+      "unsupported_operation": 41
+    },
+    "t3_native_pct": 0.0
+  },
+  "chain-typed": {
+    "allocation": {
+      "allocated": 299190,
+      "case": "chain-typed",
+      "events": 5433,
+      "peak": 26632
+    },
+    "code_counts": {
+      "compile_triggered": 48,
+      "excluded_module": 7,
+      "hooked": 144,
+      "no_observed_native_hits": 171,
+      "python_code_objects": 171,
+      "rejected": 48,
+      "screened": 171,
+      "structural_rejection": 22,
+      "unsupported_argument_types": 77,
+      "unsupported_call_shape": 29,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.082271778,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.000123389,
+      "built-in": 0.022385635999999997,
+      "excluded_module": 0.001403668,
+      "structural_rejection": 0.014030365000000001,
+      "unprofitable": 0.000858052,
+      "unsupported_argument_types": 0.020121258000000006,
+      "unsupported_call_shape": 0.009494222,
+      "unsupported_global_binding": 0.00435096,
+      "unsupported_operation": 0.009504228000000003
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 52,
+        "eval_calls": 22846,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 52,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 53,
+      "excluded_module": 7,
+      "structural_rejection": 20,
+      "unprofitable": 4,
+      "unsupported_argument_types": 69,
+      "unsupported_call_shape": 26,
+      "unsupported_global_binding": 8,
+      "unsupported_operation": 36
+    },
+    "t3_native_pct": 0.0
+  },
+  "ethereum-ape-calldata": {
+    "allocation": {
+      "allocated": 87820,
+      "case": "ethereum-ape-calldata",
+      "events": 1626,
+      "peak": 12763
+    },
+    "code_counts": {
+      "compile_triggered": 1,
+      "excluded_module": 3,
+      "hooked": 58,
+      "no_observed_native_hits": 82,
+      "python_code_objects": 82,
+      "rejected": 1,
+      "screened": 75,
+      "structural_rejection": 15,
+      "unsupported_argument_types": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.04818089600000001,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 9.4054e-05,
+      "built-in": 0.009199040000000002,
+      "excluded_module": 0.00035894700000000003,
+      "hooked_without_observed_call": 0.026710814,
+      "never_considered": 0.002267021,
+      "structural_rejection": 0.008750293000000003,
+      "unsupported_argument_types": 0.000518301,
+      "unsupported_operation": 0.000282426
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 1.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 256
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {
+          "ape.decode_calldata": 128,
+          "ape.encode_calldata": 128
+        },
+        "fallbacks": 0,
+        "hits": 256
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 1,
+        "eval_calls": 6,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 1,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 29,
+      "excluded_module": 3,
+      "hooked_without_observed_call": 55,
+      "never_considered": 7,
+      "structural_rejection": 14,
+      "unsupported_argument_types": 1,
+      "unsupported_operation": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "ethereum-checksum": {
+    "allocation": {
+      "allocated": 34791,
+      "case": "ethereum-checksum",
+      "events": 671,
+      "peak": 7165
+    },
+    "code_counts": {
+      "compile_triggered": 18,
+      "excluded_module": 1,
+      "hooked": 38,
+      "no_observed_native_hits": 48,
+      "python_code_objects": 48,
+      "rejected": 18,
+      "screened": 48,
+      "structural_rejection": 10,
+      "unsupported_argument_types": 14,
+      "unsupported_call_shape": 5,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.018719623000000005,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 8.067400000000001e-05,
+      "built-in": 0.005370582000000002,
+      "excluded_module": 3.7292e-05,
+      "structural_rejection": 0.005936205000000001,
+      "unprofitable": 0.000182136,
+      "unsupported_argument_types": 0.002633392,
+      "unsupported_call_shape": 0.0009366680000000001,
+      "unsupported_global_binding": 0.001030737,
+      "unsupported_operation": 0.002511937
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 18,
+        "eval_calls": 5007,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 18,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 16,
+      "excluded_module": 1,
+      "structural_rejection": 9,
+      "unprofitable": 2,
+      "unsupported_argument_types": 14,
+      "unsupported_call_shape": 5,
+      "unsupported_global_binding": 6,
+      "unsupported_operation": 10
+    },
+    "t3_native_pct": 0.0
+  },
+  "ethereum-eth-abi": {
+    "allocation": {
+      "allocated": 65019,
+      "case": "ethereum-eth-abi",
+      "events": 1163,
+      "peak": 10507
+    },
+    "code_counts": {
+      "compile_triggered": 12,
+      "excluded_module": 3,
+      "hooked": 45,
+      "no_observed_native_hits": 62,
+      "python_code_objects": 62,
+      "rejected": 12,
+      "screened": 62,
+      "structural_rejection": 15,
+      "unsupported_argument_types": 33,
+      "unsupported_call_shape": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.033750045,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 7.9289e-05,
+      "built-in": 0.006400393,
+      "excluded_module": 0.00028419900000000006,
+      "structural_rejection": 0.0062382819999999995,
+      "unprofitable": 0.000636711,
+      "unsupported_argument_types": 0.01607761,
+      "unsupported_call_shape": 0.0006513150000000001,
+      "unsupported_global_binding": 0.0009459690000000001,
+      "unsupported_local_or_operand": 0.000237282,
+      "unsupported_operation": 0.0021989949999999996
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 12,
+        "eval_calls": 20357,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 12,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 24,
+      "excluded_module": 3,
+      "structural_rejection": 14,
+      "unprofitable": 3,
+      "unsupported_argument_types": 31,
+      "unsupported_call_shape": 1,
+      "unsupported_global_binding": 2,
+      "unsupported_local_or_operand": 1,
+      "unsupported_operation": 6
+    },
+    "t3_native_pct": 0.0
+  },
+  "ethereum-keccak": {
+    "allocation": {
+      "allocated": 12709,
+      "case": "ethereum-keccak",
+      "events": 207,
+      "peak": 4856
+    },
+    "code_counts": {
+      "compile_triggered": 7,
+      "excluded_module": 1,
+      "hooked": 24,
+      "no_observed_native_hits": 30,
+      "python_code_objects": 30,
+      "rejected": 7,
+      "screened": 30,
+      "structural_rejection": 6,
+      "unsupported_argument_types": 12,
+      "unsupported_call_shape": 4,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.007475547000000001,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 6.5487e-05,
+      "built-in": 0.0008466010000000001,
+      "excluded_module": 3.8735e-05,
+      "structural_rejection": 0.001086644,
+      "unprofitable": 0.00018117600000000001,
+      "unsupported_argument_types": 0.003852868,
+      "unsupported_call_shape": 0.0007694360000000001,
+      "unsupported_global_binding": 0.00026013100000000003,
+      "unsupported_operation": 0.00037446900000000005
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 7,
+        "eval_calls": 2693,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 7,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 6,
+      "excluded_module": 1,
+      "structural_rejection": 5,
+      "unprofitable": 2,
+      "unsupported_argument_types": 12,
+      "unsupported_call_shape": 4,
+      "unsupported_global_binding": 3,
+      "unsupported_operation": 2
+    },
+    "t3_native_pct": 0.0
+  },
+  "ethereum-rlp": {
+    "allocation": {
+      "allocated": 37103,
+      "case": "ethereum-rlp",
+      "events": 714,
+      "peak": 4951
+    },
+    "code_counts": {
+      "compile_triggered": 1,
+      "excluded_module": 2,
+      "hooked": 19,
+      "no_observed_native_hits": 25,
+      "python_code_objects": 25,
+      "rejected": 1,
+      "screened": 24,
+      "structural_rejection": 3,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.021659470000000004,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 7.3788e-05,
+      "built-in": 0.006555485000000001,
+      "excluded_module": 0.00130175,
+      "hooked_without_observed_call": 0.011387453000000002,
+      "never_considered": 0.0005156000000000001,
+      "structural_rejection": 0.001636206,
+      "unsupported_local_or_operand": 0.00018918800000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 1.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 256
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {
+          "rlp.decode": 128,
+          "rlp.encode": 128
+        },
+        "fallbacks": 0,
+        "hits": 256
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 1,
+        "eval_calls": 129,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 1,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 13,
+      "excluded_module": 2,
+      "hooked_without_observed_call": 17,
+      "never_considered": 1,
+      "structural_rejection": 3,
+      "unsupported_local_or_operand": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "ethereum-sign-recover": {
+    "allocation": {
+      "allocated": 192967,
+      "case": "ethereum-sign-recover",
+      "events": 3440,
+      "peak": 18666
+    },
+    "code_counts": {
+      "compile_triggered": 42,
+      "excluded_module": 7,
+      "hooked": 118,
+      "no_observed_native_hits": 138,
+      "python_code_objects": 138,
+      "rejected": 42,
+      "screened": 138,
+      "structural_rejection": 14,
+      "unsupported_argument_types": 58,
+      "unsupported_call_shape": 27,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.14253696800000001,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.000115959,
+      "built-in": 0.04500198699999999,
+      "excluded_module": 0.0030338910000000004,
+      "structural_rejection": 0.022374621999999993,
+      "unprofitable": 0.000750181,
+      "unsupported_argument_types": 0.02629114600000001,
+      "unsupported_call_shape": 0.017430707000000004,
+      "unsupported_global_binding": 0.008343910000000001,
+      "unsupported_operation": 0.019194565000000004
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 46,
+        "eval_calls": 34349,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 46,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 41,
+      "excluded_module": 7,
+      "structural_rejection": 13,
+      "unprofitable": 2,
+      "unsupported_argument_types": 51,
+      "unsupported_call_shape": 24,
+      "unsupported_global_binding": 8,
+      "unsupported_operation": 32
+    },
+    "t3_native_pct": 0.0
+  },
+  "ethereum-web3-codec": {
+    "allocation": {
+      "allocated": 66803,
+      "case": "ethereum-web3-codec",
+      "events": 1184,
+      "peak": 10723
+    },
+    "code_counts": {
+      "compile_triggered": 13,
+      "excluded_module": 3,
+      "hooked": 48,
+      "no_observed_native_hits": 65,
+      "python_code_objects": 65,
+      "rejected": 13,
+      "screened": 65,
+      "structural_rejection": 15,
+      "unsupported_argument_types": 36,
+      "unsupported_call_shape": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.034371822,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 7.569300000000001e-05,
+      "built-in": 0.0065167720000000005,
+      "excluded_module": 0.00028131200000000003,
+      "structural_rejection": 0.006032128000000001,
+      "unprofitable": 0.000642806,
+      "unsupported_argument_types": 0.016391761,
+      "unsupported_call_shape": 0.000685783,
+      "unsupported_global_binding": 0.0013733800000000002,
+      "unsupported_local_or_operand": 0.00022314400000000002,
+      "unsupported_operation": 0.0021490430000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 13,
+        "eval_calls": 21381,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 13,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 24,
+      "excluded_module": 3,
+      "structural_rejection": 14,
+      "unprofitable": 3,
+      "unsupported_argument_types": 33,
+      "unsupported_call_shape": 1,
+      "unsupported_global_binding": 3,
+      "unsupported_local_or_operand": 1,
+      "unsupported_operation": 6
+    },
+    "t3_native_pct": 0.0
+  },
+  "json_decode": {
+    "allocation": {
+      "allocated": 119703,
+      "case": "json_decode",
+      "events": 3954,
+      "peak": 54774
+    },
+    "code_counts": {
+      "compile_triggered": 1,
+      "hooked": 4,
+      "no_observed_native_hits": 5,
+      "python_code_objects": 5,
+      "rejected": 1,
+      "screened": 5,
+      "structural_rejection": 1,
+      "unsupported_call_shape": 2,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.0019143200000000002,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.00012057,
+      "built-in": 6.6176e-05,
+      "structural_rejection": 3.8135e-05,
+      "unsupported_call_shape": 0.0016704430000000002,
+      "unsupported_global_binding": 1.8996000000000002e-05
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 0
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 1,
+        "eval_calls": 21,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 1,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 6,
+      "structural_rejection": 1,
+      "unsupported_call_shape": 2,
+      "unsupported_global_binding": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "jsonschema": {
+    "allocation": {
+      "allocated": 7999664,
+      "case": "jsonschema",
+      "events": 137221,
+      "peak": 9082
+    },
+    "code_counts": {
+      "excluded_module": 1,
+      "hooked": 17,
+      "no_observed_native_hits": 32,
+      "python_code_objects": 32,
+      "screened": 31,
+      "structural_rejection": 13,
+      "unsupported_argument_types": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 0.570033824,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 3.3140000000000005e-05,
+      "built-in": 0.098134201,
+      "excluded_module": 0.0033594640000000004,
+      "hooked_without_observed_call": 0.21794459300000005,
+      "never_considered": 0.022338341,
+      "structural_rejection": 0.22569635100000002,
+      "unsupported_argument_types": 0.0025277340000000002
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 1.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 5120
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {
+          "jsonschema.Draft202012Validator": 5120
+        },
+        "fallbacks": 0,
+        "hits": 5120,
+        "schemas_compiled": 1
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 0,
+        "eval_calls": 21,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 0,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 10,
+      "excluded_module": 1,
+      "hooked_without_observed_call": 15,
+      "never_considered": 1,
+      "structural_rejection": 13,
+      "unsupported_argument_types": 1
+    },
+    "t3_native_pct": 0.0
+  },
+  "range_affine": {
+    "allocation": {
+      "allocated": 12992888,
+      "case": "range_affine",
+      "events": 799792,
+      "peak": 488
+    },
+    "code_counts": {
+      "compile_triggered": 1,
+      "hooked": 2,
+      "no_observed_native_hits": 1,
+      "python_code_objects": 2,
+      "screened": 2,
+      "tier3-kernel": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 1
+    },
+    "profile_cpu": 0.11245154500000001,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 5.7066000000000006e-05,
+      "built-in": 3.5313e-05,
+      "native_execution": 0.11235916600000001
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 1.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 19
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 2,
+        "eval_calls": 22,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 1,
+        "native_coverage": 0.8636,
+        "native_hits": 19,
+        "rejected": 0,
+        "total_compile_ms": 2.69,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 1,
+      "native_execution": 1
+    },
+    "t3_native_pct": 0.027224086355955135
+  },
+  "range_sum": {
+    "allocation": {
+      "allocated": 13406256,
+      "case": "range_sum",
+      "events": 799458,
+      "peak": 400
+    },
+    "code_counts": {
+      "compile_triggered": 1,
+      "hooked": 2,
+      "no_observed_native_hits": 1,
+      "python_code_objects": 2,
+      "screened": 2,
+      "tier3-kernel": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 1
+    },
+    "profile_cpu": 0.114831392,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 5.4144e-05,
+      "built-in": 3.4491e-05,
+      "native_execution": 0.114742757
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 1.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 20
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 1,
+        "eval_calls": 22,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 1,
+        "native_coverage": 0.9091,
+        "native_hits": 20,
+        "rejected": 0,
+        "total_compile_ms": 0.7,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 1,
+      "native_execution": 1
+    },
+    "t3_native_pct": 0.03419725609343187
+  },
+  "scenario": {
+    "allocation": {
+      "allocated": 383654863,
+      "case": "scenario",
+      "events": 6845234,
+      "peak": 1432147
+    },
+    "code_counts": {
+      "compile_triggered": 188,
+      "compiler_free_policy": 1,
+      "excluded_module": 107,
+      "hooked": 1496,
+      "no_observed_native_hits": 1955,
+      "python_code_objects": 1955,
+      "rejected": 188,
+      "screened": 1955,
+      "structural_rejection": 370,
+      "unsupported_argument_types": 1095,
+      "unsupported_call_shape": 193,
+      "with_guard_failure": 0,
+      "with_native_hits": 0
+    },
+    "profile_cpu": 2.148005072,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 0.0009134809999999997,
+      "built-in": 0.42538101199999995,
+      "compiler_free_policy": 2.4903000000000002e-05,
+      "excluded_module": 0.13353278800000018,
+      "hooked_without_observed_call": 0.000645694,
+      "no_backend": 0.0011324100000000001,
+      "structural_rejection": 0.3858439159999999,
+      "unprofitable": 0.006121896,
+      "unsupported_argument_types": 0.6493918170000001,
+      "unsupported_call_shape": 0.22761703499999997,
+      "unsupported_global_binding": 0.098543837,
+      "unsupported_local_or_operand": 0.0016037830000000001,
+      "unsupported_opcode": 0.001472327,
+      "unsupported_operation": 0.21578017299999985
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 0.5677,
+        "total_fallbacks": 1495,
+        "total_native_hits": 1963
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {
+          "ape.encode_calldata": 1,
+          "rlp.decode": 636,
+          "rlp.encode": 858
+        },
+        "by_kernel_hits": {
+          "ape.decode_calldata": 1,
+          "ape.encode_calldata": 18,
+          "eth_utils.keccak": 5,
+          "eth_utils.to_checksum_address": 403,
+          "rlp.decode": 1520,
+          "rlp.encode": 16
+        },
+        "fallbacks": 1495,
+        "hits": 1963
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 213,
+        "eval_calls": 531875,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 0,
+        "native_coverage": 0.0,
+        "native_hits": 0,
+        "rejected": 213,
+        "total_compile_ms": 0.0,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 57,
+      "built-in": 156,
+      "compiler_free_policy": 1,
+      "excluded_module": 106,
+      "hooked_without_observed_call": 8,
+      "no_backend": 1,
+      "structural_rejection": 352,
+      "unprofitable": 8,
+      "unsupported_argument_types": 1063,
+      "unsupported_call_shape": 180,
+      "unsupported_global_binding": 35,
+      "unsupported_local_or_operand": 8,
+      "unsupported_opcode": 1,
+      "unsupported_operation": 135
+    },
+    "t3_native_pct": 0.0
+  },
+  "sequence_sum": {
+    "allocation": {
+      "allocated": 1600512,
+      "case": "sequence_sum",
+      "events": 100014,
+      "peak": 368
+    },
+    "code_counts": {
+      "compile_triggered": 1,
+      "hooked": 2,
+      "no_observed_native_hits": 1,
+      "python_code_objects": 2,
+      "screened": 2,
+      "tier3-kernel": 1,
+      "with_guard_failure": 0,
+      "with_native_hits": 1
+    },
+    "profile_cpu": 0.019091186,
+    "profile_self_seconds": {
+      "below_hotness_threshold": 3.0769e-05,
+      "built-in": 1.9288000000000002e-05,
+      "native_execution": 0.019041129
+    },
+    "replay_stats": {
+      "summary": {
+        "hit_rate": 1.0,
+        "total_fallbacks": 0,
+        "total_native_hits": 19
+      },
+      "tier1": {
+        "by_kernel_fallbacks": {},
+        "by_kernel_hits": {},
+        "fallbacks": 0,
+        "hits": 0
+      },
+      "tier2": {
+        "by_schema_fallbacks": {},
+        "by_schema_hits": {},
+        "fallbacks": 0,
+        "hits": 0,
+        "schemas_compiled": 0
+      },
+      "tier3": {
+        "cache_hit_rate": 0.0,
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "compile_triggers": 1,
+        "eval_calls": 22,
+        "fast_kernel_matches": 0,
+        "guard_fails": 0,
+        "invalidations": 0,
+        "kernel_matches": 1,
+        "native_coverage": 0.8636,
+        "native_hits": 19,
+        "rejected": 0,
+        "total_compile_ms": 1.85,
+        "vm_compiled": 0,
+        "zig_compiled": 0
+      }
+    },
+    "stages": {
+      "below_hotness_threshold": 1,
+      "built-in": 1,
+      "native_execution": 1
+    },
+    "t3_native_pct": 68.18941414265203
+  }
+}
