@@ -12,6 +12,8 @@ Epona automatically recognizes eligible hot computations, selects precompiled na
 
 Built on [ape-zig-research](https://github.com/mewmix/ape-zig-research).
 
+**Fused JSON research:** [results and limitations](docs/research/FUSED_JSON_FRONTIER.md) · [local Mac validation](benchmarks/competitive/fused_json/MAC_VALIDATION.md). This branch is experimental; the main release wheels do not contain the fused backend.
+
 ## Quickstart
 
 ### Install a prebuilt wheel (recommended; no Zig toolchain)
