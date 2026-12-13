@@ -277,3 +277,36 @@ def test_upstream_frame_when_available():
     before = hits()
     assert [water.iapws97_region3_rho(*p) for p in points] == expected
     assert hits() > before
+
+
+def test_repeated_vm_miss_stops_retrying():
+    fn = make()
+    install()
+    warm(fn)
+    before = hook.partial_stats()
+    for _ in range(80):
+        with pytest.raises(ZeroDivisionError):
+            fn(1., 0.)
+    assert hook.partial_stats()["vm_deopts"] - before["vm_deopts"] == 16
+    assert fn(2., 3.) == 98.
+    assert hits() == before["transitions"]
+
+
+def test_upstream_dynamic_backend_when_available():
+    water = pytest.importorskip("chemicals.iapws")
+    pytest.importorskip("mpmath")
+    fn = water.iapws97_region3_n
+    args = (649., 22.6e6)
+    native_float = fn(*args)
+    try:
+        water.use_mpmath_backend()
+        expected = fn(*args)
+        runtime = install()
+        for _ in range(1050):
+            result = fn(*args)
+        assert type(result) is type(expected) and result == expected
+        assert runtime.tier3.admission(fn.__code__)["native_hits"] > 0
+        water.reset_backend()
+        assert fn(*args) == native_float
+    finally:
+        water.reset_backend()

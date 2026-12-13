@@ -797,3 +797,17 @@ The [size sweep](../competitive/results/partial/size.jsonl.gz) guided the
 conservative admission check. Initial C ASan/UBSan run passed 57 focused
 tests. Twelve partial tests passed after adding monitoring and application
 coverage. These pilots precede final qualification.
+
+### Partial execution under changing types and unsupported calls
+
+[2980cdd paired workers](../competitive/results/partial/final.jsonl.gz)
+found 1.272× warm and 1.168× process against stock on water. The
+[mpmath profile](../competitive/results/partial/mp-profile.json.gz)
+confirms the whole lifter rejects the library's alternate exp binding.
+[Paired backend runs](../competitive/results/partial/mp.jsonl.gz)
+include a loss to stock with default interception. The
+[miss panel](../competitive/results/partial/misses.jsonl.gz) exposed
+60,000 replays on 60,000 late zero divisors. Unhook after 16 consecutive
+data misses. The [extended controls](../competitive/results/partial/controls.jsonl.gz)
+show 0.994× unsupported and 0.970× complete warm relative to b84fe90.
+Fourteen targeted tests pass. Keep the flag off by default.

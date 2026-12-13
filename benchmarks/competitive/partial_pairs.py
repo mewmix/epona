@@ -32,6 +32,11 @@ def scalar(count):
 
 
 def workload(name):
+    if name in ("mp", "mp-excluded", "gmp"):
+        from chemicals import iapws
+        mp = iapws.use_mpmath_backend()
+        assert mp.libmp.BACKEND == ("gmpy" if name == "gmp" else "python")
+        return iapws.iapws97_region3_n, [(649. + i * .01, 22.6e6) for i in range(6)], 40000
     if name in ("water", "leaf"):
         from chemicals import iapws
         fn = iapws.iapws97_region3_rho if name == "water" else iapws.iapws97_region3_n
@@ -42,11 +47,16 @@ def workload(name):
         return control, [([1, 2, 3], 4096)], 1500
     if name == "unsupported":
         return unsupported, [({"x": 4},)], 1500000
+    if name in ("reject", "mixed", "late", "callback"):
+        params = {"reject": [(2, 3)], "mixed": [(2., 3.), (2, 3)],
+                  "late": [(2., 0.)], "callback": [(2., 3.)]}
+        return scalar(155), params[name], 60000
     return scalar(int(name)), [(2., 3.)], 60000
 
 
 def worker(engine, case):
     fn, args, count = workload(case)
+    count *= int(os.environ.get("PARTIAL_REPEAT", "1"))
     runtime = hook = None
     if engine == "cinder":
         import cinderx
@@ -58,6 +68,8 @@ def worker(engine, case):
         import epona
         from epona.native_loader import hook
         options = {} if engine == "baseline" else {"enable_partial_execution": engine != "off"}
+        if case == "mp-excluded":
+            options["excluded_module_prefixes"] = epona.AccelConfig().excluded_module_prefixes + ("mpmath",)
         runtime = epona.install(enable_zig_jit=False, measure_native_time=engine == "timed", **options)
 
     def stats():
@@ -65,19 +77,30 @@ def worker(engine, case):
             return {}
         return {**hook.get_stats(), **(hook.partial_stats() if hasattr(hook, "partial_stats") else {})}
 
+    # Establish a monomorphic plan before separately measuring miss traffic.
+    seed = (2., 3.) if case in ("reject", "late") else args[0]
     start = time.perf_counter_ns()
-    first = fn(*args[0])
+    first = fn(*seed)
     first_ns = time.perf_counter_ns() - start
     start = time.perf_counter_ns()
     for _ in range(1024 if case != "complete" else 8):
-        fn(*args[0])
+        fn(*seed)
     admission_ns = time.perf_counter_ns() - start
-    checks = [fn(*p) for p in args]
+    checks = [fn(*seed)] if case == "late" else [fn(*p) for p in args]
     before = stats()
     cpu = time.process_time_ns()
     start = time.perf_counter_ns()
-    for i in range(count):
-        last = fn(*args[i % len(args)])
+    if case == "late":
+        last = 0
+        for _ in range(count):
+            try:
+                fn(*args[0])
+            except ZeroDivisionError:
+                last += 1
+        assert last == count
+    else:
+        for i in range(count):
+            last = fn(*args[i % len(args)])
     wall = time.perf_counter_ns() - start
     cpu = time.process_time_ns() - cpu
     after = stats()
@@ -104,6 +127,7 @@ def pairs():
     parser.add_argument("--baseline", required=True)
     parser.add_argument("--candidate", default="src")
     parser.add_argument("--pypy")
+    parser.add_argument("--gmpy-path")
     parser.add_argument("--cp314")
     parser.add_argument("--blocks", type=int, default=9)
     parser.add_argument("--cases", nargs="+", default=["water", "leaf", "complete", "unsupported"])
@@ -115,9 +139,9 @@ def pairs():
     for block in range(opts.blocks):
         for case in opts.cases:
             engines = list(opts.engines)
-            if case == "water" and opts.pypy:
+            if case in ("water", "mp") and opts.pypy:
                 engines.append("pypy")
-            if case == "water" and opts.cp314:
+            if case in ("water", "mp") and opts.cp314:
                 engines.extend(["stock314", "cinder"])
             rng.shuffle(engines)
             digests = set()
@@ -126,6 +150,10 @@ def pairs():
                 path = {"baseline": opts.baseline, "on": opts.candidate, "off": opts.candidate,
                         "timed": opts.candidate}.get(engine, "")
                 env = dict(os.environ, PYTHONPATH=path, PYTHONHASHSEED="42", OPENBLAS_NUM_THREADS="1")
+                if case == "gmp" and opts.gmpy_path:
+                    env["PYTHONPATH"] = os.pathsep.join(filter(None, (path, opts.gmpy_path)))
+                if case in ("mp", "mp-excluded"):
+                    env["MPMATH_NOGMPY"] = "1"
                 t = time.perf_counter_ns()
                 p = subprocess.run([python, __file__, "worker", engine, case],
                                    capture_output=True, text=True, env=env)

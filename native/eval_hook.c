@@ -168,7 +168,7 @@ typedef struct {
     uint8_t state;
     uint8_t flags;
     uint8_t retries;
-    uint8_t _pad;
+    uint8_t prefix_misses;
     SpecState *spec;            /* NULL for cold & permanently rejected code! */
 } CodeMeta;
 
@@ -180,7 +180,7 @@ static CodeMeta g_ineligible_sentinel = {
     .state = STATE_BLACKLISTED,
     .flags = 0,
     .retries = 0,
-    ._pad = 0,
+    .prefix_misses = 0,
     .spec = NULL,
 };
 
@@ -612,6 +612,7 @@ static void reset_code_meta(CodeMeta *meta) {
     meta->state = STATE_COLD;
     meta->flags = flags & ~(META_FLAG_MATH_PROBE | META_FLAG_SMALL_BATCH);
     meta->retries = 0;
+    meta->prefix_misses = 0;
 }
 
 static inline uint64_t now_ns(void) {
@@ -2330,7 +2331,8 @@ static PyObject *py_partial_stats(PyObject *self, PyObject *unused) {
 /* No Python callback or tracked allocation between validation and commit.
  * Any fallible work happens before the thread owns a new frame. */
 static PyObject *run_prefix(PyThreadState *ts, PyFunctionObject *func, PyCodeObject *code,
-                            SpecState *spec, PyObject *const *args, int nargs) {
+                            CodeMeta *meta, PyObject *const *args, int nargs) {
+    SpecState *spec = meta->spec;
     PicEntry *entry = &spec->mono;
     const EponaPrefix *plan = entry->ctx_ptr;
     int timed = g_telemetry_level == TELEMETRY_DETAILED;
@@ -2341,8 +2343,11 @@ static PyObject *run_prefix(PyThreadState *ts, PyFunctionObject *func, PyCodeObj
         _PyInterpreterState_GetEvalFrameFunc(ts->interp) != _PyEval_EvalFrameDefault ||
         code->_co_instrumentation_version != ts->interp->monitoring_version ||
         _Py_atomic_load_relaxed(&ts->interp->ceval.eval_breaker) ||
-        !guards_valid_func(spec, func) || pic_entry_match(entry, args, nargs) != ZA_STATUS_OK)
-        goto reject;
+        !guards_valid_func(spec, func)) {
+        prefix_rejects++;
+        goto miss;
+    }
+    if (pic_entry_match(entry, args, nargs) != ZA_STATUS_OK) goto reject;
     for (int i = 0; i < nargs; i++) {
         if (!PyFloat_CheckExact(args[i])) goto reject;
         double value = PyFloat_AS_DOUBLE(args[i]);
@@ -2353,7 +2358,7 @@ static PyObject *run_prefix(PyThreadState *ts, PyFunctionObject *func, PyCodeObj
     if (!plan->run(plan->program, inputs, outputs)) {
         prefix_deopts++;
         g_total_value_deopts++;
-        goto miss;
+        goto backoff;
     }
     uint64_t finished = timed ? now_ns() : 0;
     for (unsigned int i = 0; i < plan->outputs; i++) {
@@ -2374,6 +2379,7 @@ static PyObject *run_prefix(PyThreadState *ts, PyFunctionObject *func, PyCodeObj
     for (unsigned int i = 0; i < plan->outputs; i++) frame->localsplus[nargs+i] = boxed[i];
     frame->prev_instr = _PyCode_CODE(code) + plan->resume_byte / 2 - 1;
     entry->entry_hits++;
+    meta->prefix_misses = 0;
     prefix_hits++;
     if (g_telemetry_level >= TELEMETRY_COUNTERS) {
         spec->hits++;
@@ -2392,6 +2398,14 @@ static PyObject *run_prefix(PyThreadState *ts, PyFunctionObject *func, PyCodeObj
 
 reject:
     prefix_rejects++;
+backoff:
+    /* Repeated value misses can cost more than the original program. Use
+     * the existing 16-miss budget, reset on success. Temporary interpreter
+     * conditions (monitoring, pending work, stack space) do not count. */
+    if (++meta->prefix_misses >= 16) {
+        unhook_function(func);
+        meta->prefix_misses = 0;
+    }
 miss:
     spec->guard_fails++;
     g_total_guard_fails++;
@@ -2420,7 +2434,7 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
 #if EPONA_PY_312
     PicEntry *mono = &spec->mono;
     if (EPONA_UNLIKELY(mono->is_prefix))
-        return run_prefix(tstate, func, code, spec, args, nargs);
+        return run_prefix(tstate, func, code, meta, args, nargs);
     /* A boxed lookup owns no escaping temporaries and cannot call Python.
      * Its complete guards subsume the generic mono entry's argument checks. */
     if (EPONA_UNLIKELY(g_guarded_objects && mono->ctx_fn == run_guarded_lookup &&
