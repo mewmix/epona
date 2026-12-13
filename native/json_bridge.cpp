@@ -7,7 +7,7 @@
 namespace {
 namespace dom = simdjson::dom;
 using Kind = dom::element_type;
-constexpr size_t limit = 8u << 20;
+constexpr size_t limit = EP_JSON_MAX;
 constexpr size_t retained = 2u << 20;
 
 // Only native storage survives a call. No cached borrowed Python pointers.
@@ -162,7 +162,7 @@ struct Materializer {
 PyObject *scan(PyObject *original, PyObject *const *args, Py_ssize_t n, PyObject *kwargs) {
     int overflow = 0;
     if (n == 2 && !kwargs && PyUnicode_CheckExact(args[0]) &&
-        PyUnicode_GET_LENGTH(args[0]) >= 2048 && PyLong_CheckExact(args[1]) &&
+        PyUnicode_GET_LENGTH(args[0]) >= EP_JSON_MIN && PyLong_CheckExact(args[1]) &&
         PyLong_AsLongAndOverflow(args[1], &overflow) == 0 && !overflow && !PyErr_Occurred()) {
         PyObject *value = nullptr;
         if (visit(args[0], [&](dom::element root) {

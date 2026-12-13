@@ -1,13 +1,19 @@
-"""Tier 2: Generalized runtime schema specialization, binary layouts, and Pydantic acceleration."""
+"""Tier 2 schema, layout and validation APIs. Load only the requested backend."""
+from importlib import import_module
 
-from epona.tier2.binary_schema import BinaryLayout, BinaryField
-from epona.tier2.descriptors import CompiledSchema, compile_schema
-from epona.tier2.pydantic_hook import PydanticAccelerator
+_EXPORTS = {
+    "CompiledSchema": "descriptors",
+    "compile_schema": "descriptors",
+    "BinaryLayout": "binary_schema",
+    "BinaryField": "binary_schema",
+    "PydanticAccelerator": "pydantic_hook",
+}
+__all__ = list(_EXPORTS)
 
-__all__ = [
-    "CompiledSchema",
-    "compile_schema",
-    "BinaryLayout",
-    "BinaryField",
-    "PydanticAccelerator",
-]
+
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(name)
+    value = getattr(import_module(f".{_EXPORTS[name]}", __name__), name)
+    globals()[name] = value
+    return value

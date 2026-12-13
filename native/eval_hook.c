@@ -228,7 +228,7 @@ static int json_profitable(PyObject *const *args, int count) {
     if (!data) return 0;
     Py_ssize_t n = PyUnicode_CheckExact(data) ? PyUnicode_GET_LENGTH(data)
                  : PyBytes_CheckExact(data) ? PyBytes_GET_SIZE(data) : 0;
-    if (n < 2048 || n > (8 << 20)) return 0;
+    if (n < EP_JSON_MIN || n > EP_JSON_MAX) return 0;
     if (count == 1) return 1;
     Py_ssize_t m = args[1] ? exact_sequence_size(args[1]) : 0;
     return m > 0 && m <= 4096;

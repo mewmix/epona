@@ -108,7 +108,8 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
-        if (len(sample_args) in (1,2) and "loads" in code.co_names and "json" in code.co_names
+        if (len(sample_args) in (1, 2) and "loads" in code.co_names and "json" in code.co_names
+                and "epona.tier1.json_backend" in sys.modules
                 and self._attach_json(code, sample_args, f_globals, f_builtins, full_name)):
             return
 

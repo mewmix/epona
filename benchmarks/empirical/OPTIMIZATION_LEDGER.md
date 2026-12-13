@@ -757,3 +757,7 @@ Executed upstream discovery first. Most callers return or retain the parsed grap
 ### Fused JSON 6 — Accumulate exact moments during bounded JSON traversal
 
 Use the v4 private snapshot bridge to feed 512-value tiles to Zig, reusing sumI64Wide and Projection.from. For 65,536 full-width integers and 128 probes, median time fell from 2.55 to 2.42 ms and the value column shrank from 512 KiB to 4 KiB. Inputs 511, 512, 513, 4096 and 65536 verified 700 native hits, including signed extremes. 69 projection and aggregation tests passed. The DOM and outputs still occupy space. Grouped keys retain contiguous columns. No evidence justified additional expression families.
+
+### Fused JSON 7 — Share document limits and avoid cold schema imports
+
+Apply the same 2,048 character or byte threshold and 8 MiB upper bound to cold admission and attached execution. Eligible complete sums use the existing Tier 3 guard order, with the default scanner available on replay. Bound the query count at 4096. Lazy Tier 2 imports reduced a fresh-process distance probe from 14.46 to 7.70 ms, with five hits each. Small and unsupported cases still pay dispatch overhead. Rechecked 73 JSON and math tests on each 3.12–3.15 and 30 applicable on 3.11. Missing jsonschema in three lean cohorts was resolved through separate test-only directories, then all seven schema tests passed per cohort.

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import types
 import typing
 from typing import Any, Union, get_args, get_origin, get_type_hints
@@ -206,6 +205,7 @@ class _ArenaBuilder:
                 self._in_progress.discard(tp)
 
         # Dataclass
+        import dataclasses
         if isinstance(tp, type) and dataclasses.is_dataclass(tp):
             if tp in self._in_progress:
                 return None
@@ -315,6 +315,7 @@ def is_pydantic_fast_construct_safe(model_cls: type) -> bool:
 
 def _build_nested_constructors(tp: Any) -> Any:
     """For dataclass / Pydantic v2 models, returns a fast slot-level constructor closure."""
+    import dataclasses
     if isinstance(tp, type) and dataclasses.is_dataclass(tp):
         if hasattr(tp, "__post_init__"):
             return None

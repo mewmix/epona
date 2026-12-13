@@ -2,6 +2,8 @@
 #define EPONA_JSON_BRIDGE_H
 #include <Python.h>
 #include "aggregate.h"
+#define EP_JSON_MIN 2048
+#define EP_JSON_MAX (8 << 20)
 
 #ifdef __cplusplus
 extern "C" {
