@@ -1,0 +1,4449 @@
+{
+  "plain": {
+    "canada": {
+      "base": {
+        "first_ns": 30779885,
+        "warm_ns": 33097504.0,
+        "process_ns": 292264013,
+        "cpu_ns": 195490169,
+        "rss": 43228,
+        "install_ns": 2845727,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0033,
+          0.9506,
+          1.1186
+        ],
+        "first_ratio_ci": [
+          1.038,
+          0.9824,
+          1.0875
+        ],
+        "process_ratio_ci": [
+          0.9998,
+          0.9419,
+          1.0959
+        ]
+      },
+      "decode": {
+        "first_ns": 9822510,
+        "warm_ns": 11360652.8,
+        "process_ns": 163732249,
+        "cpu_ns": 66511919,
+        "rss": 47060,
+        "install_ns": 4409538,
+        "native": {
+          "parsed": 42,
+          "declined": 0,
+          "materialized": 42,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.9229,
+          2.8558,
+          3.3171
+        ],
+        "first_ratio_ci": [
+          3.2526,
+          2.9979,
+          3.4878
+        ],
+        "process_ratio_ci": [
+          1.7846,
+          1.5325,
+          1.9614
+        ]
+      },
+      "fast": {
+        "first_ns": 7616516,
+        "warm_ns": 6914361.0,
+        "process_ns": 143378360,
+        "cpu_ns": 41989856,
+        "rss": 45728,
+        "install_ns": 491,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          4.8025,
+          4.6305,
+          5.2865
+        ],
+        "first_ratio_ci": [
+          4.1946,
+          4.0631,
+          4.5059
+        ],
+        "process_ratio_ci": [
+          2.038,
+          1.9425,
+          2.233
+        ]
+      },
+      "fused": {
+        "first_ns": 9461697,
+        "warm_ns": 11318872.6,
+        "process_ns": 164883890,
+        "cpu_ns": 65541374,
+        "rss": 47060,
+        "install_ns": 4350604,
+        "native": {
+          "parsed": 42,
+          "declined": 0,
+          "materialized": 42,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.9337,
+          2.8435,
+          3.3484
+        ],
+        "first_ratio_ci": [
+          3.3766,
+          2.9811,
+          3.5999
+        ],
+        "process_ratio_ci": [
+          1.7722,
+          1.6548,
+          1.9659
+        ],
+        "fast_ratio_ci": [
+          0.6109,
+          0.5958,
+          0.6418
+        ]
+      },
+      "msgspec": {
+        "first_ns": 10168557,
+        "warm_ns": 9909403.4,
+        "process_ns": 178910417,
+        "cpu_ns": 58921061,
+        "rss": 45596,
+        "install_ns": 501,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          3.351,
+          1.9098,
+          3.8515
+        ],
+        "first_ratio_ci": [
+          3.1419,
+          2.5783,
+          3.6161
+        ],
+        "process_ratio_ci": [
+          1.6332,
+          1.3532,
+          1.8929
+        ]
+      },
+      "orjson": {
+        "first_ns": 10546775,
+        "warm_ns": 8626518.6,
+        "process_ns": 157360469,
+        "cpu_ns": 54259630,
+        "rss": 45192,
+        "install_ns": 691,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          3.8493,
+          3.0776,
+          4.3468
+        ],
+        "first_ratio_ci": [
+          3.0292,
+          2.6108,
+          3.3335
+        ],
+        "process_ratio_ci": [
+          1.8569,
+          1.7767,
+          2.0646
+        ]
+      },
+      "pysimdjson": {
+        "first_ns": 9777292,
+        "warm_ns": 10997736.2,
+        "process_ns": 156681466,
+        "cpu_ns": 64368972,
+        "rss": 46064,
+        "install_ns": 400,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          3.0194,
+          2.9501,
+          3.2702
+        ],
+        "first_ratio_ci": [
+          3.2676,
+          3.0985,
+          3.4454
+        ],
+        "process_ratio_ci": [
+          1.8649,
+          1.732,
+          1.901
+        ]
+      },
+      "stock": {
+        "first_ns": 31948434,
+        "warm_ns": 33206450.2,
+        "process_ns": 292199474,
+        "cpu_ns": 197993291,
+        "rss": 42412,
+        "install_ns": 550,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 31000429,
+        "warm_ns": 35574170.8,
+        "process_ns": 313533642,
+        "cpu_ns": 210759433,
+        "rss": 43488,
+        "install_ns": 3033677,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9334,
+          0.7382,
+          1.0582
+        ],
+        "first_ratio_ci": [
+          1.0306,
+          0.8955,
+          1.0923
+        ],
+        "process_ratio_ci": [
+          0.932,
+          0.7655,
+          1.0676
+        ]
+      }
+    },
+    "citm_catalog": {
+      "base": {
+        "first_ns": 7702045,
+        "warm_ns": 9202664.6,
+        "process_ns": 111181598,
+        "cpu_ns": 54634668,
+        "rss": 28436,
+        "install_ns": 2872545,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9553,
+          0.6466,
+          1.0781
+        ],
+        "first_ratio_ci": [
+          0.9726,
+          0.8861,
+          1.0223
+        ],
+        "process_ratio_ci": [
+          0.8909,
+          0.7376,
+          1.0103
+        ]
+      },
+      "decode": {
+        "first_ns": 5413135,
+        "warm_ns": 3826577.2,
+        "process_ns": 77888541,
+        "cpu_ns": 24559418,
+        "rss": 34860,
+        "install_ns": 4452225,
+        "native": {
+          "parsed": 42,
+          "declined": 0,
+          "materialized": 42,
+          "projected": 0,
+          "reused": 35
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.2975,
+          2.2099,
+          2.5748
+        ],
+        "first_ratio_ci": [
+          1.3838,
+          1.3503,
+          1.4225
+        ],
+        "process_ratio_ci": [
+          1.2717,
+          1.0136,
+          1.3551
+        ]
+      },
+      "fast": {
+        "first_ns": 4459225,
+        "warm_ns": 2347826.0,
+        "process_ns": 66876696,
+        "cpu_ns": 16298886,
+        "rss": 33344,
+        "install_ns": 561,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          3.7445,
+          3.3957,
+          4.1251
+        ],
+        "first_ratio_ci": [
+          1.6799,
+          1.5343,
+          1.7811
+        ],
+        "process_ratio_ci": [
+          1.4811,
+          1.4083,
+          1.5445
+        ]
+      },
+      "fused": {
+        "first_ns": 5796602,
+        "warm_ns": 3672013.2,
+        "process_ns": 79830204,
+        "cpu_ns": 23710846,
+        "rss": 34836,
+        "install_ns": 4608286,
+        "native": {
+          "parsed": 42,
+          "declined": 0,
+          "materialized": 42,
+          "projected": 0,
+          "reused": 35
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.3942,
+          2.1228,
+          2.5872
+        ],
+        "first_ratio_ci": [
+          1.2923,
+          1.2513,
+          1.3847
+        ],
+        "process_ratio_ci": [
+          1.2408,
+          1.1319,
+          1.3277
+        ],
+        "fast_ratio_ci": [
+          0.6394,
+          0.5479,
+          0.6712
+        ]
+      },
+      "msgspec": {
+        "first_ns": 5244856,
+        "warm_ns": 4008441.4,
+        "process_ns": 89819351,
+        "cpu_ns": 25115294,
+        "rss": 33208,
+        "install_ns": 461,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.1932,
+          2.003,
+          2.3719
+        ],
+        "first_ratio_ci": [
+          1.4282,
+          1.377,
+          1.4861
+        ],
+        "process_ratio_ci": [
+          1.1028,
+          0.9527,
+          1.1588
+        ]
+      },
+      "orjson": {
+        "first_ns": 7113872,
+        "warm_ns": 3443665.2,
+        "process_ns": 78416846,
+        "cpu_ns": 24342535,
+        "rss": 31860,
+        "install_ns": 441,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.5529,
+          2.1985,
+          2.741
+        ],
+        "first_ratio_ci": [
+          1.053,
+          0.9929,
+          1.0984
+        ],
+        "process_ratio_ci": [
+          1.2632,
+          1.1253,
+          1.3426
+        ]
+      },
+      "pysimdjson": {
+        "first_ns": 6860573,
+        "warm_ns": 5800066.0,
+        "process_ns": 85472437,
+        "cpu_ns": 36082361,
+        "rss": 36160,
+        "install_ns": 510,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.5157,
+          1.443,
+          1.6211
+        ],
+        "first_ratio_ci": [
+          1.0919,
+          0.9454,
+          1.2026
+        ],
+        "process_ratio_ci": [
+          1.1589,
+          1.047,
+          1.2157
+        ]
+      },
+      "stock": {
+        "first_ns": 7490892,
+        "warm_ns": 8791375.4,
+        "process_ns": 99053995,
+        "cpu_ns": 51459947,
+        "rss": 27944,
+        "install_ns": 531,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 7485041,
+        "warm_ns": 8438094.0,
+        "process_ns": 102286774,
+        "cpu_ns": 50336445,
+        "rss": 28480,
+        "install_ns": 2857900,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0419,
+          0.9525,
+          1.0999
+        ],
+        "first_ratio_ci": [
+          1.0008,
+          0.9198,
+          1.0321
+        ],
+        "process_ratio_ci": [
+          0.9684,
+          0.9165,
+          1.0145
+        ]
+      }
+    },
+    "hooks": {
+      "base": {
+        "first_ns": 16945,
+        "warm_ns": 1924.0437,
+        "process_ns": 56007081,
+        "cpu_ns": 19265647,
+        "rss": 12308,
+        "install_ns": 2931004,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0322,
+          0.995,
+          1.0637
+        ],
+        "first_ratio_ci": [
+          0.8629,
+          0.7506,
+          1.0741
+        ],
+        "process_ratio_ci": [
+          0.9168,
+          0.8396,
+          0.9746
+        ]
+      },
+      "decode": {
+        "first_ns": 17896,
+        "warm_ns": 1986.0701,
+        "process_ns": 59002927,
+        "cpu_ns": 19883215,
+        "rss": 13452,
+        "install_ns": 4674629,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          0.8678,
+          1.0191
+        ],
+        "first_ratio_ci": [
+          0.8171,
+          0.6722,
+          1.0199
+        ],
+        "process_ratio_ci": [
+          0.8702,
+          0.6232,
+          0.9268
+        ]
+      },
+      "fused": {
+        "first_ns": 15833,
+        "warm_ns": 2127.0324,
+        "process_ns": 60861253,
+        "cpu_ns": 21291699,
+        "rss": 13468,
+        "install_ns": 4402915,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9337,
+          0.9017,
+          0.9942
+        ],
+        "first_ratio_ci": [
+          0.9235,
+          0.8321,
+          1.0935
+        ],
+        "process_ratio_ci": [
+          0.8437,
+          0.8261,
+          0.9148
+        ]
+      },
+      "stock": {
+        "first_ns": 14622,
+        "warm_ns": 1986.06,
+        "process_ns": 51346316,
+        "cpu_ns": 19881412,
+        "rss": 11776,
+        "install_ns": 530,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 16014,
+        "warm_ns": 1938.3191,
+        "process_ns": 56004084,
+        "cpu_ns": 19396050,
+        "rss": 12436,
+        "install_ns": 3120098,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0246,
+          0.9798,
+          1.0495
+        ],
+        "first_ratio_ci": [
+          0.9131,
+          0.8209,
+          1.0784
+        ],
+        "process_ratio_ci": [
+          0.9168,
+          0.8476,
+          0.9871
+        ]
+      }
+    },
+    "malformed": {
+      "base": {
+        "first_ns": 13560,
+        "warm_ns": 2562.1912,
+        "process_ns": 49139394,
+        "cpu_ns": 12828445,
+        "rss": 12308,
+        "install_ns": 2888171,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9634,
+          0.9231,
+          1.0714
+        ],
+        "first_ratio_ci": [
+          1.0761,
+          0.8044,
+          1.6569
+        ],
+        "process_ratio_ci": [
+          0.9668,
+          0.8829,
+          1.0985
+        ]
+      },
+      "decode": {
+        "first_ns": 16405,
+        "warm_ns": 2445.8206,
+        "process_ns": 49456166,
+        "cpu_ns": 12250366,
+        "rss": 13468,
+        "install_ns": 4330273,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0092,
+          0.9508,
+          1.0486
+        ],
+        "first_ratio_ci": [
+          0.8895,
+          0.8249,
+          1.3058
+        ],
+        "process_ratio_ci": [
+          0.9606,
+          0.873,
+          1.0702
+        ]
+      },
+      "fused": {
+        "first_ns": 18087,
+        "warm_ns": 2479.873,
+        "process_ns": 49288654,
+        "cpu_ns": 12419897,
+        "rss": 13456,
+        "install_ns": 4523421,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9953,
+          0.9437,
+          1.0342
+        ],
+        "first_ratio_ci": [
+          0.8068,
+          0.6297,
+          1.2893
+        ],
+        "process_ratio_ci": [
+          0.9639,
+          0.8576,
+          1.0728
+        ]
+      },
+      "stock": {
+        "first_ns": 14592,
+        "warm_ns": 2468.2988,
+        "process_ns": 47507368,
+        "cpu_ns": 12362312,
+        "rss": 11776,
+        "install_ns": 481,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 14472,
+        "warm_ns": 2379.2818,
+        "process_ns": 49492380,
+        "cpu_ns": 11915908,
+        "rss": 12312,
+        "install_ns": 3082249,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0374,
+          1.0204,
+          1.0544
+        ],
+        "first_ratio_ci": [
+          1.0083,
+          0.9425,
+          1.5455
+        ],
+        "process_ratio_ci": [
+          0.9599,
+          0.8668,
+          1.0688
+        ]
+      }
+    },
+    "tiny": {
+      "base": {
+        "first_ns": 6970,
+        "warm_ns": 874.2757,
+        "process_ns": 49025364,
+        "cpu_ns": 8757402,
+        "rss": 12308,
+        "install_ns": 3167411,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0048,
+          0.9632,
+          1.0266
+        ],
+        "first_ratio_ci": [
+          0.6968,
+          0.6093,
+          0.8269
+        ],
+        "process_ratio_ci": [
+          0.8401,
+          0.7784,
+          0.9596
+        ]
+      },
+      "decode": {
+        "first_ns": 9384,
+        "warm_ns": 1040.0966,
+        "process_ns": 53454849,
+        "cpu_ns": 10410270,
+        "rss": 13324,
+        "install_ns": 4881456,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8446,
+          0.5438,
+          0.9379
+        ],
+        "first_ratio_ci": [
+          0.5176,
+          0.4892,
+          0.5733
+        ],
+        "process_ratio_ci": [
+          0.7705,
+          0.6522,
+          0.8338
+        ]
+      },
+      "fused": {
+        "first_ns": 8773,
+        "warm_ns": 950.0781,
+        "process_ns": 48419949,
+        "cpu_ns": 9514508,
+        "rss": 13460,
+        "install_ns": 4624494,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9246,
+          0.8542,
+          0.9521
+        ],
+        "first_ratio_ci": [
+          0.5536,
+          0.5178,
+          0.5673
+        ],
+        "process_ratio_ci": [
+          0.8506,
+          0.8061,
+          0.9388
+        ]
+      },
+      "stock": {
+        "first_ns": 4857,
+        "warm_ns": 878.468,
+        "process_ns": 41184522,
+        "cpu_ns": 8795549,
+        "rss": 11776,
+        "install_ns": 460,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 6249,
+        "warm_ns": 863.5641,
+        "process_ns": 44868003,
+        "cpu_ns": 8645746,
+        "rss": 12308,
+        "install_ns": 3278814,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0173,
+          0.8612,
+          1.039
+        ],
+        "first_ratio_ci": [
+          0.7772,
+          0.6001,
+          0.8255
+        ],
+        "process_ratio_ci": [
+          0.9179,
+          0.7276,
+          0.969
+        ]
+      }
+    },
+    "twitter": {
+      "base": {
+        "first_ns": 3617134,
+        "warm_ns": 3521107.0,
+        "process_ns": 67784036,
+        "cpu_ns": 21226001,
+        "rss": 22564,
+        "install_ns": 3404225,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.961,
+          0.9106,
+          1.2691
+        ],
+        "first_ratio_ci": [
+          0.8915,
+          0.8074,
+          0.9982
+        ],
+        "process_ratio_ci": [
+          0.9071,
+          0.8084,
+          1.2019
+        ]
+      },
+      "decode": {
+        "first_ns": 2956011,
+        "warm_ns": 1753094.6,
+        "process_ns": 57746703,
+        "cpu_ns": 11680167,
+        "rss": 25512,
+        "install_ns": 4383467,
+        "native": {
+          "parsed": 42,
+          "declined": 0,
+          "materialized": 42,
+          "projected": 0,
+          "reused": 35
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.9303,
+          1.6148,
+          2.4738
+        ],
+        "first_ratio_ci": [
+          1.0909,
+          0.9494,
+          1.2415
+        ],
+        "process_ratio_ci": [
+          1.0648,
+          0.9742,
+          1.3669
+        ]
+      },
+      "fast": {
+        "first_ns": 2272116,
+        "warm_ns": 861597.2,
+        "process_ns": 49253748,
+        "cpu_ns": 6609728,
+        "rss": 24680,
+        "install_ns": 521,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          3.9275,
+          3.668,
+          5.3105
+        ],
+        "first_ratio_ci": [
+          1.4193,
+          1.2586,
+          1.6376
+        ],
+        "process_ratio_ci": [
+          1.2484,
+          1.1443,
+          1.6542
+        ]
+      },
+      "fused": {
+        "first_ns": 2950958,
+        "warm_ns": 1738020.2,
+        "process_ns": 57600689,
+        "cpu_ns": 11663934,
+        "rss": 25504,
+        "install_ns": 4417653,
+        "native": {
+          "parsed": 42,
+          "declined": 0,
+          "materialized": 42,
+          "projected": 0,
+          "reused": 35
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.947,
+          1.7777,
+          2.5484
+        ],
+        "first_ratio_ci": [
+          1.0928,
+          1.0374,
+          1.2426
+        ],
+        "process_ratio_ci": [
+          1.0675,
+          1.0328,
+          1.4129
+        ],
+        "fast_ratio_ci": [
+          0.4957,
+          0.4443,
+          0.5404
+        ]
+      },
+      "msgspec": {
+        "first_ns": 2515852,
+        "warm_ns": 1474741.8,
+        "process_ns": 69168043,
+        "cpu_ns": 9896425,
+        "rss": 24820,
+        "install_ns": 481,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.2946,
+          2.2468,
+          3.0787
+        ],
+        "first_ratio_ci": [
+          1.2818,
+          1.1606,
+          1.5217
+        ],
+        "process_ratio_ci": [
+          0.889,
+          0.8518,
+          1.1742
+        ]
+      },
+      "orjson": {
+        "first_ns": 3379076,
+        "warm_ns": 1187123.6,
+        "process_ns": 57868392,
+        "cpu_ns": 9573796,
+        "rss": 23296,
+        "install_ns": 541,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.8505,
+          2.6484,
+          3.7417
+        ],
+        "first_ratio_ci": [
+          0.9543,
+          0.8606,
+          1.1776
+        ],
+        "process_ratio_ci": [
+          1.0626,
+          0.9863,
+          1.4242
+        ]
+      },
+      "pysimdjson": {
+        "first_ns": 3293739,
+        "warm_ns": 2127949.4,
+        "process_ns": 57603303,
+        "cpu_ns": 14024143,
+        "rss": 26664,
+        "install_ns": 450,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.5902,
+          1.3998,
+          2.1475
+        ],
+        "first_ratio_ci": [
+          0.9791,
+          0.9241,
+          1.1188
+        ],
+        "process_ratio_ci": [
+          1.0675,
+          1.0311,
+          1.4592
+        ]
+      },
+      "stock": {
+        "first_ns": 3224750,
+        "warm_ns": 3383933.2,
+        "process_ns": 61490056,
+        "cpu_ns": 20534743,
+        "rss": 21928,
+        "install_ns": 601,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 3393047,
+        "warm_ns": 3353586.2,
+        "process_ns": 63947252,
+        "cpu_ns": 20167007,
+        "rss": 22564,
+        "install_ns": 3160414,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.009,
+          0.9757,
+          1.3319
+        ],
+        "first_ratio_ci": [
+          0.9504,
+          0.8722,
+          1.0687
+        ],
+        "process_ratio_ci": [
+          0.9616,
+          0.9394,
+          1.2494
+        ]
+      }
+    }
+  },
+  "math": {
+    "distances": {
+      "base": {
+        "first_ns": 39013172,
+        "warm_ns": 41384047.0,
+        "process_ns": 244649258,
+        "cpu_ns": 205085788,
+        "rss": 13844,
+        "install_ns": 3105559,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.999,
+          0.9138,
+          1.2894
+        ],
+        "first_ratio_ci": [
+          1.0898,
+          0.9551,
+          1.3161
+        ],
+        "process_ratio_ci": [
+          1.1219,
+          0.917,
+          1.1672
+        ]
+      },
+      "cinder": {
+        "first_ns": 33463598,
+        "warm_ns": 28043666.5,
+        "process_ns": 193742289,
+        "cpu_ns": 144810502,
+        "rss": 25908,
+        "install_ns": 7737715,
+        "native": {},
+        "hits": 0,
+        "compiled": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.3714,
+          1.2792,
+          1.4582
+        ],
+        "first_ratio_ci": [
+          1.1034,
+          1.0441,
+          1.1773
+        ],
+        "process_ratio_ci": [
+          1.2109,
+          1.0971,
+          1.3293
+        ]
+      },
+      "decode": {
+        "first_ns": 40865506,
+        "warm_ns": 39855713.5,
+        "process_ns": 247408741,
+        "cpu_ns": 203356005,
+        "rss": 16388,
+        "install_ns": 4683782,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 35,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0373,
+          0.9719,
+          1.4541
+        ],
+        "first_ratio_ci": [
+          1.0404,
+          0.9722,
+          1.3448
+        ],
+        "process_ratio_ci": [
+          1.1094,
+          0.9414,
+          1.2424
+        ]
+      },
+      "fast": {
+        "first_ns": 40842797,
+        "warm_ns": 40179511.75,
+        "process_ns": 247928937,
+        "cpu_ns": 205478591,
+        "rss": 16068,
+        "install_ns": 440,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0289,
+          0.9947,
+          1.2038
+        ],
+        "first_ratio_ci": [
+          1.041,
+          0.8782,
+          1.3287
+        ],
+        "process_ratio_ci": [
+          1.107,
+          0.9381,
+          1.1769
+        ]
+      },
+      "fused": {
+        "first_ns": 6562089,
+        "warm_ns": 213577.0,
+        "process_ns": 51166520,
+        "cpu_ns": 7496437,
+        "rss": 17016,
+        "install_ns": 4858252,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          193.5636,
+          168.6927,
+          271.1871
+        ],
+        "first_ratio_ci": [
+          6.4792,
+          5.2005,
+          8.4075
+        ],
+        "process_ratio_ci": [
+          5.3642,
+          4.3169,
+          5.713
+        ],
+        "fast_ratio_ci": [
+          188.1266,
+          169.5952,
+          225.2748
+        ]
+      },
+      "fused14": {
+        "first_ns": 9728390,
+        "warm_ns": 215036.5,
+        "process_ns": 57101572,
+        "cpu_ns": 10667342,
+        "rss": 22412,
+        "install_ns": 5666772,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          178.8545,
+          154.2999,
+          193.8393
+        ],
+        "first_ratio_ci": [
+          3.7955,
+          3.2267,
+          4.4536
+        ],
+        "process_ratio_ci": [
+          4.1083,
+          3.2066,
+          4.9936
+        ]
+      },
+      "msgspec": {
+        "first_ns": 38671190,
+        "warm_ns": 39805499.0,
+        "process_ns": 253999019,
+        "cpu_ns": 198202872,
+        "rss": 16192,
+        "install_ns": 610,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0386,
+          1.0015,
+          1.4411
+        ],
+        "first_ratio_ci": [
+          1.0995,
+          1.0252,
+          1.3645
+        ],
+        "process_ratio_ci": [
+          1.0806,
+          0.9327,
+          1.2473
+        ]
+      },
+      "orjson": {
+        "first_ns": 39386953,
+        "warm_ns": 40197499.5,
+        "process_ns": 246410855,
+        "cpu_ns": 199793167,
+        "rss": 15676,
+        "install_ns": 531,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0284,
+          0.9942,
+          1.2177
+        ],
+        "first_ratio_ci": [
+          1.0795,
+          0.9076,
+          1.3224
+        ],
+        "process_ratio_ci": [
+          1.1139,
+          0.9618,
+          1.1582
+        ]
+      },
+      "pypy": {
+        "first_ns": 7073991,
+        "warm_ns": 5672220.0,
+        "process_ns": 157764883,
+        "cpu_ns": 31030230,
+        "rss": 79740,
+        "install_ns": 1662,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          7.2883,
+          6.7992,
+          8.4016
+        ],
+        "first_ratio_ci": [
+          6.0104,
+          4.4894,
+          7.807
+        ],
+        "process_ratio_ci": [
+          1.7397,
+          1.3983,
+          1.8937
+        ]
+      },
+      "pysimdjson": {
+        "first_ns": 42133085,
+        "warm_ns": 47096077.5,
+        "process_ns": 277915423,
+        "cpu_ns": 229389922,
+        "rss": 16856,
+        "install_ns": 541,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8778,
+          0.8187,
+          1.2149
+        ],
+        "first_ratio_ci": [
+          1.0091,
+          0.9371,
+          1.215
+        ],
+        "process_ratio_ci": [
+          0.9876,
+          0.8363,
+          1.1406
+        ]
+      },
+      "stock": {
+        "first_ns": 42517294,
+        "warm_ns": 41340727.5,
+        "process_ns": 274466606,
+        "cpu_ns": 224887578,
+        "rss": 13056,
+        "install_ns": 471,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "stock14": {
+        "first_ns": 36924316,
+        "warm_ns": 38460243.5,
+        "process_ns": 234593134,
+        "cpu_ns": 190752895,
+        "rss": 18500,
+        "install_ns": 862,
+        "native": {},
+        "hits": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 39491191,
+        "warm_ns": 40568192.5,
+        "process_ns": 248719336,
+        "cpu_ns": 203484896,
+        "rss": 13848,
+        "install_ns": 3406156,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.019,
+          0.9993,
+          1.3826
+        ],
+        "first_ratio_ci": [
+          1.0766,
+          1.0172,
+          1.3368
+        ],
+        "process_ratio_ci": [
+          1.1035,
+          0.9528,
+          1.2318
+        ]
+      }
+    },
+    "filtered_total": {
+      "base": {
+        "first_ns": 1991126,
+        "warm_ns": 2259945.0,
+        "process_ns": 53532554,
+        "cpu_ns": 10923432,
+        "rss": 14104,
+        "install_ns": 3029878,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8687,
+          0.7666,
+          0.9233
+        ],
+        "first_ratio_ci": [
+          1.1399,
+          0.9596,
+          1.3382
+        ],
+        "process_ratio_ci": [
+          0.9072,
+          0.839,
+          1.0591
+        ]
+      },
+      "cinder": {
+        "first_ns": 3791257,
+        "warm_ns": 2634460.75,
+        "process_ns": 66923742,
+        "cpu_ns": 14168778,
+        "rss": 25904,
+        "install_ns": 8055428,
+        "native": {},
+        "hits": 0,
+        "compiled": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          0.9651,
+          0.7737,
+          1.0262
+        ],
+        "first_ratio_ci": [
+          0.6136,
+          0.5368,
+          0.6734
+        ],
+        "process_ratio_ci": [
+          0.7937,
+          0.7305,
+          0.8813
+        ]
+      },
+      "decode": {
+        "first_ns": 1333920,
+        "warm_ns": 2247183.25,
+        "process_ns": 54485301,
+        "cpu_ns": 10523007,
+        "rss": 17292,
+        "install_ns": 5041668,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 35,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8736,
+          0.7825,
+          0.9092
+        ],
+        "first_ratio_ci": [
+          1.7015,
+          1.5235,
+          1.9466
+        ],
+        "process_ratio_ci": [
+          0.8913,
+          0.7597,
+          1.0741
+        ]
+      },
+      "fast": {
+        "first_ns": 1282003,
+        "warm_ns": 923235.5,
+        "process_ns": 44546826,
+        "cpu_ns": 5023870,
+        "rss": 16080,
+        "install_ns": 590,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.1264,
+          1.9427,
+          2.3077
+        ],
+        "first_ratio_ci": [
+          1.7704,
+          1.3889,
+          2.0687
+        ],
+        "process_ratio_ci": [
+          1.0902,
+          0.8279,
+          1.2303
+        ]
+      },
+      "fused": {
+        "first_ns": 6379379,
+        "warm_ns": 257387.0,
+        "process_ns": 53370317,
+        "cpu_ns": 7400574,
+        "rss": 17064,
+        "install_ns": 4428610,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          7.6274,
+          7.0596,
+          8.5383
+        ],
+        "first_ratio_ci": [
+          0.3558,
+          0.3332,
+          0.4125
+        ],
+        "process_ratio_ci": [
+          0.91,
+          0.8592,
+          1.1354
+        ],
+        "fast_ratio_ci": [
+          3.587,
+          3.2304,
+          3.8522
+        ]
+      },
+      "fused14": {
+        "first_ns": 9297072,
+        "warm_ns": 253861.75,
+        "process_ns": 56861791,
+        "cpu_ns": 10317411,
+        "rss": 22344,
+        "install_ns": 5177926,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          10.0151,
+          9.0145,
+          10.7787
+        ],
+        "first_ratio_ci": [
+          0.2502,
+          0.2254,
+          0.2863
+        ],
+        "process_ratio_ci": [
+          0.9341,
+          0.8663,
+          1.0339
+        ]
+      },
+      "msgspec": {
+        "first_ns": 1010410,
+        "warm_ns": 1033331.5,
+        "process_ns": 58920685,
+        "cpu_ns": 5149497,
+        "rss": 16188,
+        "install_ns": 511,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.8999,
+          1.6783,
+          2.0108
+        ],
+        "first_ratio_ci": [
+          2.2463,
+          1.9299,
+          2.5636
+        ],
+        "process_ratio_ci": [
+          0.8242,
+          0.7111,
+          0.9155
+        ]
+      },
+      "orjson": {
+        "first_ns": 1441020,
+        "warm_ns": 1073814.0,
+        "process_ns": 50798427,
+        "cpu_ns": 5740035,
+        "rss": 15672,
+        "install_ns": 611,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.8282,
+          1.6922,
+          1.9315
+        ],
+        "first_ratio_ci": [
+          1.5751,
+          1.4307,
+          1.6856
+        ],
+        "process_ratio_ci": [
+          0.956,
+          0.8649,
+          1.0808
+        ]
+      },
+      "pypy": {
+        "first_ns": 3595417,
+        "warm_ns": 777208.75,
+        "process_ns": 142946343,
+        "cpu_ns": 6651110,
+        "rss": 78960,
+        "install_ns": 1702,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.5259,
+          2.2188,
+          2.8688
+        ],
+        "first_ratio_ci": [
+          0.6313,
+          0.2895,
+          0.75
+        ],
+        "process_ratio_ci": [
+          0.3397,
+          0.3374,
+          0.4112
+        ]
+      },
+      "pysimdjson": {
+        "first_ns": 2081830,
+        "warm_ns": 1519988.75,
+        "process_ns": 49464608,
+        "cpu_ns": 8196718,
+        "rss": 16960,
+        "install_ns": 481,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.2916,
+          1.1073,
+          1.363
+        ],
+        "first_ratio_ci": [
+          1.0902,
+          0.9121,
+          1.2533
+        ],
+        "process_ratio_ci": [
+          0.9818,
+          0.9486,
+          1.1015
+        ]
+      },
+      "stock": {
+        "first_ns": 2269689,
+        "warm_ns": 1963189.0,
+        "process_ns": 48565295,
+        "cpu_ns": 10158335,
+        "rss": 13056,
+        "install_ns": 571,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "stock14": {
+        "first_ns": 2326382,
+        "warm_ns": 2542459.25,
+        "process_ns": 53115147,
+        "cpu_ns": 12566876,
+        "rss": 18500,
+        "install_ns": 551,
+        "native": {},
+        "hits": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 1939648,
+        "warm_ns": 1837309.5,
+        "process_ns": 51114048,
+        "cpu_ns": 9273509,
+        "rss": 13848,
+        "install_ns": 2929038,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0685,
+          0.8729,
+          1.1191
+        ],
+        "first_ratio_ci": [
+          1.1702,
+          1.0204,
+          1.3671
+        ],
+        "process_ratio_ci": [
+          0.9501,
+          0.9095,
+          1.1271
+        ]
+      }
+    },
+    "grouped_total": {
+      "base": {
+        "first_ns": 15590233,
+        "warm_ns": 15390259.25,
+        "process_ns": 124127571,
+        "cpu_ns": 77012892,
+        "rss": 13844,
+        "install_ns": 2860466,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9923,
+          0.9256,
+          1.1273
+        ],
+        "first_ratio_ci": [
+          0.9691,
+          0.9486,
+          1.0295
+        ],
+        "process_ratio_ci": [
+          0.9369,
+          0.8977,
+          1.0299
+        ]
+      },
+      "cinder": {
+        "first_ns": 19034202,
+        "warm_ns": 12143945.0,
+        "process_ns": 125421704,
+        "cpu_ns": 70792894,
+        "rss": 25996,
+        "install_ns": 9091767,
+        "native": {},
+        "hits": 0,
+        "compiled": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.5198,
+          1.2607,
+          1.7009
+        ],
+        "first_ratio_ci": [
+          0.9635,
+          0.8541,
+          1.0882
+        ],
+        "process_ratio_ci": [
+          1.1571,
+          0.9675,
+          1.2976
+        ]
+      },
+      "decode": {
+        "first_ns": 14595066,
+        "warm_ns": 14435055.25,
+        "process_ns": 122003488,
+        "cpu_ns": 72404398,
+        "rss": 16392,
+        "install_ns": 5012180,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 35,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0579,
+          0.9848,
+          1.2097
+        ],
+        "first_ratio_ci": [
+          1.0351,
+          0.9874,
+          1.0955
+        ],
+        "process_ratio_ci": [
+          0.9532,
+          0.9139,
+          1.0648
+        ]
+      },
+      "fast": {
+        "first_ns": 14612140,
+        "warm_ns": 13983070.5,
+        "process_ns": 111377105,
+        "cpu_ns": 71529850,
+        "rss": 16068,
+        "install_ns": 491,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0921,
+          1.035,
+          1.2394
+        ],
+        "first_ratio_ci": [
+          1.0339,
+          0.8113,
+          1.0896
+        ],
+        "process_ratio_ci": [
+          1.0442,
+          0.9658,
+          1.0941
+        ]
+      },
+      "fused": {
+        "first_ns": 6954081,
+        "warm_ns": 357420.5,
+        "process_ns": 53408363,
+        "cpu_ns": 8255194,
+        "rss": 17016,
+        "install_ns": 4861145,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          42.7265,
+          39.3453,
+          50.6597
+        ],
+        "first_ratio_ci": [
+          2.1725,
+          1.9841,
+          2.4092
+        ],
+        "process_ratio_ci": [
+          2.1775,
+          2.0189,
+          2.2939
+        ],
+        "fast_ratio_ci": [
+          39.1222,
+          36.2781,
+          42.5261
+        ]
+      },
+      "fused14": {
+        "first_ns": 9530758,
+        "warm_ns": 329313.5,
+        "process_ns": 58496262,
+        "cpu_ns": 10844706,
+        "rss": 22644,
+        "install_ns": 5554996,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          56.0454,
+          47.8635,
+          61.2479
+        ],
+        "first_ratio_ci": [
+          1.9242,
+          1.6157,
+          2.1573
+        ],
+        "process_ratio_ci": [
+          2.4809,
+          2.0919,
+          2.5885
+        ]
+      },
+      "msgspec": {
+        "first_ns": 14276012,
+        "warm_ns": 15214399.25,
+        "process_ns": 128231236,
+        "cpu_ns": 74712302,
+        "rss": 16828,
+        "install_ns": 521,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0037,
+          0.9763,
+          1.1418
+        ],
+        "first_ratio_ci": [
+          1.0583,
+          1.0252,
+          1.1606
+        ],
+        "process_ratio_ci": [
+          0.9069,
+          0.8045,
+          0.9603
+        ]
+      },
+      "orjson": {
+        "first_ns": 14759357,
+        "warm_ns": 14440057.5,
+        "process_ns": 120929269,
+        "cpu_ns": 72496387,
+        "rss": 15676,
+        "install_ns": 580,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0576,
+          0.967,
+          1.1886
+        ],
+        "first_ratio_ci": [
+          1.0236,
+          0.9804,
+          1.1081
+        ],
+        "process_ratio_ci": [
+          0.9617,
+          0.8959,
+          1.0334
+        ]
+      },
+      "pypy": {
+        "first_ns": 8429774,
+        "warm_ns": 6410705.25,
+        "process_ns": 155611831,
+        "cpu_ns": 33231523,
+        "rss": 82420,
+        "install_ns": 1462,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.3822,
+          2.2489,
+          2.9293
+        ],
+        "first_ratio_ci": [
+          1.7922,
+          1.5161,
+          2.0863
+        ],
+        "process_ratio_ci": [
+          0.7473,
+          0.7187,
+          0.7988
+        ]
+      },
+      "pysimdjson": {
+        "first_ns": 15717971,
+        "warm_ns": 15645699.25,
+        "process_ns": 116335929,
+        "cpu_ns": 78350862,
+        "rss": 16844,
+        "install_ns": 591,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9761,
+          0.9243,
+          1.1509
+        ],
+        "first_ratio_ci": [
+          0.9612,
+          0.9224,
+          1.0246
+        ],
+        "process_ratio_ci": [
+          0.9997,
+          0.9223,
+          1.0687
+        ]
+      },
+      "stock": {
+        "first_ns": 15108024,
+        "warm_ns": 15271322.0,
+        "process_ns": 116295950,
+        "cpu_ns": 77707004,
+        "rss": 13056,
+        "install_ns": 621,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "stock14": {
+        "first_ns": 18339515,
+        "warm_ns": 18456510.25,
+        "process_ns": 145120903,
+        "cpu_ns": 91651178,
+        "rss": 18500,
+        "install_ns": 701,
+        "native": {},
+        "hits": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 15437393,
+        "warm_ns": 17395532.75,
+        "process_ns": 134202919,
+        "cpu_ns": 85564198,
+        "rss": 13848,
+        "install_ns": 3249192,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8779,
+          0.8199,
+          1.0392
+        ],
+        "first_ratio_ci": [
+          0.9787,
+          0.853,
+          1.0769
+        ],
+        "process_ratio_ci": [
+          0.8666,
+          0.8207,
+          1.0354
+        ]
+      }
+    },
+    "squared_total": {
+      "base": {
+        "first_ns": 2064465,
+        "warm_ns": 2338756.5,
+        "process_ns": 55050118,
+        "cpu_ns": 11441453,
+        "rss": 14100,
+        "install_ns": 3316853,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8205,
+          0.7629,
+          0.898
+        ],
+        "first_ratio_ci": [
+          1.1063,
+          1.0366,
+          1.2293
+        ],
+        "process_ratio_ci": [
+          0.8239,
+          0.7655,
+          0.9468
+        ]
+      },
+      "cinder": {
+        "first_ns": 3809965,
+        "warm_ns": 2503691.25,
+        "process_ns": 65414901,
+        "cpu_ns": 13941169,
+        "rss": 25836,
+        "install_ns": 8371316,
+        "native": {},
+        "hits": 0,
+        "compiled": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.0051,
+          0.9372,
+          1.1084
+        ],
+        "first_ratio_ci": [
+          0.6341,
+          0.5442,
+          0.8047
+        ],
+        "process_ratio_ci": [
+          0.8092,
+          0.7585,
+          0.8532
+        ]
+      },
+      "decode": {
+        "first_ns": 1632674,
+        "warm_ns": 2442733.25,
+        "process_ns": 57359027,
+        "cpu_ns": 11635601,
+        "rss": 17284,
+        "install_ns": 4827245,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 35,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.7855,
+          0.6641,
+          0.9097
+        ],
+        "first_ratio_ci": [
+          1.3988,
+          1.1609,
+          1.5628
+        ],
+        "process_ratio_ci": [
+          0.7907,
+          0.6949,
+          0.8722
+        ]
+      },
+      "fast": {
+        "first_ns": 1484373,
+        "warm_ns": 1001626.5,
+        "process_ns": 47941227,
+        "cpu_ns": 5575320,
+        "rss": 16124,
+        "install_ns": 651,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.9157,
+          1.7502,
+          2.0782
+        ],
+        "first_ratio_ci": [
+          1.5386,
+          1.5064,
+          1.8383
+        ],
+        "process_ratio_ci": [
+          0.946,
+          0.8415,
+          1.124
+        ]
+      },
+      "fused": {
+        "first_ns": 6579036,
+        "warm_ns": 223787.25,
+        "process_ns": 52733395,
+        "cpu_ns": 7489376,
+        "rss": 17068,
+        "install_ns": 4838037,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          8.5745,
+          8.1162,
+          9.1519
+        ],
+        "first_ratio_ci": [
+          0.3471,
+          0.2953,
+          0.3806
+        ],
+        "process_ratio_ci": [
+          0.8601,
+          0.7665,
+          0.954
+        ],
+        "fast_ratio_ci": [
+          4.4758,
+          4.0634,
+          4.931
+        ]
+      },
+      "fused14": {
+        "first_ns": 10697357,
+        "warm_ns": 236062.75,
+        "process_ns": 59619268,
+        "cpu_ns": 11647960,
+        "rss": 22340,
+        "install_ns": 5253858,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          10.6602,
+          7.9258,
+          11.4841
+        ],
+        "first_ratio_ci": [
+          0.2258,
+          0.2149,
+          0.3035
+        ],
+        "process_ratio_ci": [
+          0.8878,
+          0.8367,
+          0.9275
+        ]
+      },
+      "msgspec": {
+        "first_ns": 1059102,
+        "warm_ns": 1168379.5,
+        "process_ns": 62528317,
+        "cpu_ns": 5750070,
+        "rss": 16212,
+        "install_ns": 471,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.6423,
+          1.5664,
+          1.8873
+        ],
+        "first_ratio_ci": [
+          2.1564,
+          2.1175,
+          2.3471
+        ],
+        "process_ratio_ci": [
+          0.7253,
+          0.696,
+          0.8044
+        ]
+      },
+      "orjson": {
+        "first_ns": 1457894,
+        "warm_ns": 1209204.75,
+        "process_ns": 53881819,
+        "cpu_ns": 6287269,
+        "rss": 15672,
+        "install_ns": 551,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.5869,
+          1.5178,
+          1.7985
+        ],
+        "first_ratio_ci": [
+          1.5665,
+          1.5223,
+          1.7023
+        ],
+        "process_ratio_ci": [
+          0.8417,
+          0.7881,
+          0.9752
+        ]
+      },
+      "pypy": {
+        "first_ns": 2018276,
+        "warm_ns": 777656.25,
+        "process_ns": 118453509,
+        "cpu_ns": 5224960,
+        "rss": 79588,
+        "install_ns": 1732,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.4675,
+          2.1822,
+          2.5689
+        ],
+        "first_ratio_ci": [
+          1.1316,
+          1.0352,
+          1.2839
+        ],
+        "process_ratio_ci": [
+          0.3829,
+          0.2884,
+          0.446
+        ]
+      },
+      "pysimdjson": {
+        "first_ns": 2121940,
+        "warm_ns": 1783318.25,
+        "process_ns": 53367202,
+        "cpu_ns": 9563130,
+        "rss": 16840,
+        "install_ns": 471,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.076,
+          0.6934,
+          1.256
+        ],
+        "first_ratio_ci": [
+          1.0763,
+          0.9263,
+          1.1128
+        ],
+        "process_ratio_ci": [
+          0.8498,
+          0.7467,
+          0.9391
+        ]
+      },
+      "stock": {
+        "first_ns": 2283849,
+        "warm_ns": 1918862.75,
+        "process_ns": 45354009,
+        "cpu_ns": 9967440,
+        "rss": 13056,
+        "install_ns": 621,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "stock14": {
+        "first_ns": 2415856,
+        "warm_ns": 2516475.75,
+        "process_ns": 52931162,
+        "cpu_ns": 12337966,
+        "rss": 18372,
+        "install_ns": 792,
+        "native": {},
+        "hits": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 1889235,
+        "warm_ns": 1934712.0,
+        "process_ns": 49170349,
+        "cpu_ns": 9686693,
+        "rss": 13844,
+        "install_ns": 2985832,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9918,
+          0.8971,
+          1.0536
+        ],
+        "first_ratio_ci": [
+          1.2089,
+          1.1482,
+          1.245
+        ],
+        "process_ratio_ci": [
+          0.9224,
+          0.8348,
+          1.057
+        ]
+      }
+    },
+    "total": {
+      "base": {
+        "first_ns": 1941391,
+        "warm_ns": 2151473.25,
+        "process_ns": 54204995,
+        "cpu_ns": 10472822,
+        "rss": 14100,
+        "install_ns": 3747282,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8718,
+          0.7577,
+          0.9392
+        ],
+        "first_ratio_ci": [
+          1.2523,
+          1.0796,
+          1.3872
+        ],
+        "process_ratio_ci": [
+          0.9317,
+          0.8262,
+          1.0045
+        ]
+      },
+      "cinder": {
+        "first_ns": 3849093,
+        "warm_ns": 2514216.5,
+        "process_ns": 62368020,
+        "cpu_ns": 13678108,
+        "rss": 25896,
+        "install_ns": 7570428,
+        "native": {},
+        "hits": 0,
+        "compiled": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.0787,
+          1.0095,
+          1.2916
+        ],
+        "first_ratio_ci": [
+          0.6285,
+          0.5537,
+          0.7646
+        ],
+        "process_ratio_ci": [
+          0.8317,
+          0.7812,
+          1.1097
+        ]
+      },
+      "decode": {
+        "first_ns": 1399557,
+        "warm_ns": 2330216.25,
+        "process_ns": 59680232,
+        "cpu_ns": 10842522,
+        "rss": 17348,
+        "install_ns": 5775764,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 35,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8049,
+          0.6922,
+          0.9192
+        ],
+        "first_ratio_ci": [
+          1.7371,
+          1.2204,
+          2.2322
+        ],
+        "process_ratio_ci": [
+          0.8462,
+          0.7561,
+          1.0003
+        ]
+      },
+      "fast": {
+        "first_ns": 1161745,
+        "warm_ns": 819443.25,
+        "process_ns": 44770052,
+        "cpu_ns": 4433292,
+        "rss": 16060,
+        "install_ns": 431,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.2889,
+          2.2018,
+          2.3816
+        ],
+        "first_ratio_ci": [
+          2.0927,
+          1.4118,
+          2.3557
+        ],
+        "process_ratio_ci": [
+          1.1281,
+          1.061,
+          1.2363
+        ]
+      },
+      "fused": {
+        "first_ns": 6510820,
+        "warm_ns": 223146.25,
+        "process_ns": 50508227,
+        "cpu_ns": 7342218,
+        "rss": 17008,
+        "install_ns": 4799615,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          8.4053,
+          7.0559,
+          9.0492
+        ],
+        "first_ratio_ci": [
+          0.3734,
+          0.3161,
+          0.4397
+        ],
+        "process_ratio_ci": [
+          0.9999,
+          0.858,
+          1.0579
+        ],
+        "fast_ratio_ci": [
+          3.6722,
+          3.1155,
+          3.8502
+        ]
+      },
+      "fused14": {
+        "first_ns": 9494734,
+        "warm_ns": 236368.25,
+        "process_ns": 56946597,
+        "cpu_ns": 10371362,
+        "rss": 22448,
+        "install_ns": 5523109,
+        "native": {
+          "parsed": 35,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 35,
+          "reused": 28
+        },
+        "hits": 35,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          11.474,
+          10.9657,
+          12.3148
+        ],
+        "first_ratio_ci": [
+          0.2548,
+          0.2279,
+          0.3178
+        ],
+        "process_ratio_ci": [
+          0.9108,
+          0.7833,
+          1.2442
+        ]
+      },
+      "msgspec": {
+        "first_ns": 960095,
+        "warm_ns": 1063020.25,
+        "process_ns": 62165582,
+        "cpu_ns": 5316185,
+        "rss": 16212,
+        "install_ns": 441,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.7644,
+          1.6143,
+          1.9032
+        ],
+        "first_ratio_ci": [
+          2.5322,
+          1.6042,
+          2.8598
+        ],
+        "process_ratio_ci": [
+          0.8124,
+          0.7331,
+          0.9003
+        ]
+      },
+      "orjson": {
+        "first_ns": 1291618,
+        "warm_ns": 1052449.75,
+        "process_ns": 51817762,
+        "cpu_ns": 5478547,
+        "rss": 15672,
+        "install_ns": 541,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.7821,
+          1.6188,
+          1.8815
+        ],
+        "first_ratio_ci": [
+          1.8822,
+          1.5096,
+          2.1778
+        ],
+        "process_ratio_ci": [
+          0.9746,
+          0.8872,
+          1.069
+        ]
+      },
+      "pypy": {
+        "first_ns": 1797087,
+        "warm_ns": 683174.0,
+        "process_ns": 123211952,
+        "cpu_ns": 4621261,
+        "rss": 78836,
+        "install_ns": 1422,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.7454,
+          2.2849,
+          2.9473
+        ],
+        "first_ratio_ci": [
+          1.3528,
+          1.0887,
+          1.6217
+        ],
+        "process_ratio_ci": [
+          0.4099,
+          0.3592,
+          0.4804
+        ]
+      },
+      "pysimdjson": {
+        "first_ns": 2029663,
+        "warm_ns": 1477798.25,
+        "process_ns": 50829565,
+        "cpu_ns": 7945644,
+        "rss": 16832,
+        "install_ns": 531,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.2692,
+          1.1174,
+          1.3572
+        ],
+        "first_ratio_ci": [
+          1.1978,
+          0.9609,
+          1.3246
+        ],
+        "process_ratio_ci": [
+          0.9936,
+          0.8906,
+          1.1732
+        ]
+      },
+      "stock": {
+        "first_ns": 2431136,
+        "warm_ns": 1875610.25,
+        "process_ns": 50503951,
+        "cpu_ns": 10072217,
+        "rss": 13056,
+        "install_ns": 621,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "stock14": {
+        "first_ns": 2418969,
+        "warm_ns": 2712097.0,
+        "process_ns": 51869140,
+        "cpu_ns": 13464430,
+        "rss": 18372,
+        "install_ns": 751,
+        "native": {},
+        "hits": 0,
+        "reference": "stock14",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "wheel": {
+        "first_ns": 2027139,
+        "warm_ns": 1922829.25,
+        "process_ns": 53091054,
+        "cpu_ns": 9725961,
+        "rss": 13848,
+        "install_ns": 3310744,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.9754,
+          0.8204,
+          1.0678
+        ],
+        "first_ratio_ci": [
+          1.1993,
+          0.9591,
+          1.5375
+        ],
+        "process_ratio_ci": [
+          0.9513,
+          0.7569,
+          1.0854
+        ]
+      }
+    }
+  },
+  "apps": {
+    "ape": {
+      "fused": {
+        "first_ns": 113950,
+        "warm_ns": 126230.66666666667,
+        "process_ns": 220229406,
+        "cpu_ns": 499142,
+        "rss": 39964,
+        "install_ns": 4731134,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.4966,
+          1.2646,
+          1.6945
+        ],
+        "first_ratio_ci": [
+          1.5052,
+          1.4357,
+          1.9592
+        ],
+        "process_ratio_ci": [
+          0.9993,
+          0.7265,
+          1.2414
+        ]
+      },
+      "stock": {
+        "first_ns": 171515,
+        "warm_ns": 188917.0,
+        "process_ns": 220069577,
+        "cpu_ns": 790215,
+        "rss": 36352,
+        "install_ns": 460,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "dbscan": {
+      "fused": {
+        "first_ns": 12279751,
+        "warm_ns": 8683195.0,
+        "process_ns": 80453912,
+        "cpu_ns": 38569931,
+        "rss": 15392,
+        "install_ns": 4593899,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          4.0525,
+          3.9271,
+          4.1588
+        ],
+        "first_ratio_ci": [
+          2.8477,
+          2.6994,
+          3.0596
+        ],
+        "process_ratio_ci": [
+          2.1795,
+          2.1006,
+          2.3842
+        ]
+      },
+      "stock": {
+        "first_ns": 34968514,
+        "warm_ns": 35188821.666666664,
+        "process_ns": 175347500,
+        "cpu_ns": 139773011,
+        "rss": 11776,
+        "install_ns": 490,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "django-load": {
+      "fused": {
+        "first_ns": 2349869,
+        "warm_ns": 3125911.3333333335,
+        "process_ns": 106672848,
+        "cpu_ns": 11736561,
+        "rss": 36792,
+        "install_ns": 4074498,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.4924,
+          1.3873,
+          1.6507
+        ],
+        "first_ratio_ci": [
+          1.6888,
+          1.5795,
+          2.1085
+        ],
+        "process_ratio_ci": [
+          0.9985,
+          0.9465,
+          1.0934
+        ]
+      },
+      "stock": {
+        "first_ns": 3968451,
+        "warm_ns": 4665178.666666667,
+        "process_ns": 106511615,
+        "cpu_ns": 18585396,
+        "rss": 29268,
+        "install_ns": 541,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "dspy": {
+      "fused": {
+        "first_ns": 2900237,
+        "warm_ns": 1993557.6666666667,
+        "process_ns": 2542137577,
+        "cpu_ns": 8860645,
+        "rss": 217320,
+        "install_ns": 4816082,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          21.952,
+          18.1182,
+          49.2391
+        ],
+        "first_ratio_ci": [
+          1.275,
+          0.7117,
+          1.803
+        ],
+        "process_ratio_ci": [
+          0.9683,
+          0.8648,
+          1.055
+        ]
+      },
+      "stock": {
+        "first_ns": 3697790,
+        "warm_ns": 43762656.0,
+        "process_ns": 2461559595,
+        "cpu_ns": 134266874,
+        "rss": 206456,
+        "install_ns": 591,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "fastapi": {
+      "fused": {
+        "first_ns": 12000086,
+        "warm_ns": 2234571.0,
+        "process_ns": 366191660,
+        "cpu_ns": 18494852,
+        "rss": 47260,
+        "install_ns": 4292853,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8814,
+          0.751,
+          1.0349
+        ],
+        "first_ratio_ci": [
+          0.9064,
+          0.8589,
+          1.0258
+        ],
+        "process_ratio_ci": [
+          1.0328,
+          0.8711,
+          1.1634
+        ]
+      },
+      "stock": {
+        "first_ns": 10877334,
+        "warm_ns": 1969631.0,
+        "process_ns": 378201430,
+        "cpu_ns": 17236020,
+        "rss": 44412,
+        "install_ns": 510,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "langgraph": {
+      "fused": {
+        "first_ns": 293686,
+        "warm_ns": 279975.6666666667,
+        "process_ns": 247819699,
+        "cpu_ns": 1158563,
+        "rss": 40264,
+        "install_ns": 4415084,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0597,
+          0.9377,
+          1.1049
+        ],
+        "first_ratio_ci": [
+          0.9264,
+          0.8183,
+          1.1542
+        ],
+        "process_ratio_ci": [
+          0.9927,
+          0.701,
+          1.0128
+        ]
+      },
+      "stock": {
+        "first_ns": 272084,
+        "warm_ns": 296684.0,
+        "process_ns": 246018727,
+        "cpu_ns": 1173705,
+        "rss": 38460,
+        "install_ns": 570,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "litellm": {
+      "fused": {
+        "first_ns": 30936,
+        "warm_ns": 6783.666666666667,
+        "process_ns": 1490468158,
+        "cpu_ns": 54511,
+        "rss": 162816,
+        "install_ns": 4585527,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.558,
+          1.3676,
+          1.5749
+        ],
+        "first_ratio_ci": [
+          0.8537,
+          0.8104,
+          1.1281
+        ],
+        "process_ratio_ci": [
+          1.0107,
+          0.9215,
+          1.1829
+        ]
+      },
+      "stock": {
+        "first_ns": 26409,
+        "warm_ns": 10569.0,
+        "process_ns": 1506431146,
+        "cpu_ns": 60389,
+        "rss": 152588,
+        "install_ns": 561,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "pydantic": {
+      "fused": {
+        "first_ns": 341767,
+        "warm_ns": 247788.0,
+        "process_ns": 107999173,
+        "cpu_ns": 1088699,
+        "rss": 25336,
+        "install_ns": 4335396,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0065,
+          0.8415,
+          1.0628
+        ],
+        "first_ratio_ci": [
+          1.0993,
+          0.9656,
+          1.1537
+        ],
+        "process_ratio_ci": [
+          0.9624,
+          0.927,
+          1.0577
+        ]
+      },
+      "stock": {
+        "first_ns": 375698,
+        "warm_ns": 249386.66666666666,
+        "process_ns": 103937948,
+        "cpu_ns": 1127256,
+        "rss": 23588,
+        "install_ns": 480,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "pyperf-load": {
+      "fused": {
+        "first_ns": 364952,
+        "warm_ns": 282499.6666666667,
+        "process_ns": 79752201,
+        "cpu_ns": 1227175,
+        "rss": 20688,
+        "install_ns": 4331280,
+        "native": {
+          "parsed": 560,
+          "declined": 0,
+          "materialized": 560,
+          "projected": 0,
+          "reused": 553
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.5475,
+          1.3371,
+          2.5394
+        ],
+        "first_ratio_ci": [
+          1.3166,
+          1.0714,
+          1.6766
+        ],
+        "process_ratio_ci": [
+          1.0299,
+          0.9734,
+          1.1441
+        ]
+      },
+      "stock": {
+        "first_ns": 480503,
+        "warm_ns": 437169.0,
+        "process_ns": 82135147,
+        "cpu_ns": 1754249,
+        "rss": 18560,
+        "install_ns": 571,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "requests-load": {
+      "fused": {
+        "first_ns": 3688588,
+        "warm_ns": 3072416.3333333335,
+        "process_ns": 126507804,
+        "cpu_ns": 13030735,
+        "rss": 33916,
+        "install_ns": 4581432,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.2926,
+          1.1368,
+          1.3993
+        ],
+        "first_ratio_ci": [
+          1.1101,
+          0.9255,
+          1.1336
+        ],
+        "process_ratio_ci": [
+          0.9656,
+          0.9208,
+          1.0421
+        ]
+      },
+      "stock": {
+        "first_ns": 4094680,
+        "warm_ns": 3971452.3333333335,
+        "process_ns": 122160170,
+        "cpu_ns": 15887594,
+        "rss": 29196,
+        "install_ns": 561,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "schema": {
+      "fused": {
+        "first_ns": 1456622,
+        "warm_ns": 1414189.0,
+        "process_ns": 96755179,
+        "cpu_ns": 5773274,
+        "rss": 20572,
+        "install_ns": 4568212,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0705,
+          0.9846,
+          1.2658
+        ],
+        "first_ratio_ci": [
+          1.0241,
+          0.9858,
+          1.0702
+        ],
+        "process_ratio_ci": [
+          0.9361,
+          0.8636,
+          0.9651
+        ]
+      },
+      "stock": {
+        "first_ns": 1491666,
+        "warm_ns": 1513860.0,
+        "process_ns": 90575806,
+        "cpu_ns": 5996396,
+        "rss": 18124,
+        "install_ns": 551,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "sglang": {
+      "fused": {
+        "first_ns": 149312,
+        "warm_ns": 140928.66666666666,
+        "process_ns": 968132680,
+        "cpu_ns": 569377,
+        "rss": 97864,
+        "install_ns": 4467394,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.6017,
+          1.4034,
+          2.4675
+        ],
+        "first_ratio_ci": [
+          0.9793,
+          0.8631,
+          1.2617
+        ],
+        "process_ratio_ci": [
+          1.074,
+          0.8608,
+          1.219
+        ]
+      },
+      "stock": {
+        "first_ns": 146227,
+        "warm_ns": 225721.66666666666,
+        "process_ns": 1039746476,
+        "cpu_ns": 855923,
+        "rss": 96380,
+        "install_ns": 550,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "statistics": {
+      "fused": {
+        "first_ns": 1903387,
+        "warm_ns": 1708812.6666666667,
+        "process_ns": 52431661,
+        "cpu_ns": 7011255,
+        "rss": 16500,
+        "install_ns": 4388135,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.1347,
+          1.0138,
+          1.2404
+        ],
+        "first_ratio_ci": [
+          1.1097,
+          0.983,
+          1.1802
+        ],
+        "process_ratio_ci": [
+          0.9467,
+          0.8454,
+          0.9695
+        ]
+      },
+      "stock": {
+        "first_ns": 2112146,
+        "warm_ns": 1938953.0,
+        "process_ns": 49634942,
+        "cpu_ns": 7924003,
+        "rss": 14336,
+        "install_ns": 521,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "transformers": {
+      "fused": {
+        "first_ns": 451961,
+        "warm_ns": 316266.3333333333,
+        "process_ns": 630445287,
+        "cpu_ns": 1309847,
+        "rss": 59776,
+        "install_ns": 4592356,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          0.8436,
+          0.634,
+          1.2105
+        ],
+        "first_ratio_ci": [
+          0.7239,
+          0.5165,
+          0.9843
+        ],
+        "process_ratio_ci": [
+          0.9824,
+          0.8618,
+          1.0833
+        ]
+      },
+      "stock": {
+        "first_ns": 327165,
+        "warm_ns": 266809.3333333333,
+        "process_ns": 619334871,
+        "cpu_ns": 1210500,
+        "rss": 57984,
+        "install_ns": 531,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "web3": {
+      "fused": {
+        "first_ns": 1170148,
+        "warm_ns": 617755.3333333334,
+        "process_ns": 519234157,
+        "cpu_ns": 2891614,
+        "rss": 62848,
+        "install_ns": 4522943,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          2.0164,
+          1.1016,
+          2.3749
+        ],
+        "first_ratio_ci": [
+          0.6852,
+          0.5532,
+          0.9306
+        ],
+        "process_ratio_ci": [
+          0.9237,
+          0.7898,
+          1.0577
+        ]
+      },
+      "stock": {
+        "first_ns": 801800,
+        "warm_ns": 1245624.3333333333,
+        "process_ns": 479625307,
+        "cpu_ns": 4546941,
+        "rss": 60184,
+        "install_ns": 461,
+        "native": {},
+        "hits": 0,
+        "reference": "stock",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "ablation": {
+    "ape": {
+      "fused": {
+        "first_ns": 139638,
+        "warm_ns": 124368.0,
+        "process_ns": 258700732,
+        "cpu_ns": 504841,
+        "rss": 39924,
+        "install_ns": 5027885,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.8013,
+          1.1889,
+          2.2552
+        ],
+        "first_ratio_ci": [
+          1.6098,
+          1.0208,
+          1.9033
+        ],
+        "process_ratio_ci": [
+          1.0265,
+          0.8866,
+          1.1075
+        ]
+      },
+      "off": {
+        "first_ns": 224793,
+        "warm_ns": 224025.66666666666,
+        "process_ns": 265547413,
+        "cpu_ns": 853799,
+        "rss": 38320,
+        "install_ns": 5055530,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "dbscan": {
+      "fused": {
+        "first_ns": 13273642,
+        "warm_ns": 9320114.0,
+        "process_ns": 90116623,
+        "cpu_ns": 42273598,
+        "rss": 15460,
+        "install_ns": 4791484,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0716,
+          0.9287,
+          1.262
+        ],
+        "first_ratio_ci": [
+          1.1853,
+          0.9472,
+          1.3919
+        ],
+        "process_ratio_ci": [
+          1.0294,
+          0.9669,
+          1.1287
+        ]
+      },
+      "off": {
+        "first_ns": 15733188,
+        "warm_ns": 9987720.333333334,
+        "process_ns": 92766224,
+        "cpu_ns": 47028487,
+        "rss": 14596,
+        "install_ns": 5158649,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "dspy": {
+      "fused": {
+        "first_ns": 4835303,
+        "warm_ns": 1982047.0,
+        "process_ns": 2696111553,
+        "cpu_ns": 11083230,
+        "rss": 217632,
+        "install_ns": 4887872,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          0.9954,
+          0.8306,
+          1.2504
+        ],
+        "first_ratio_ci": [
+          0.6062,
+          0.5155,
+          1.1965
+        ],
+        "process_ratio_ci": [
+          1.0114,
+          0.9097,
+          1.0443
+        ]
+      },
+      "off": {
+        "first_ns": 2931089,
+        "warm_ns": 1972926.6666666667,
+        "process_ns": 2726927060,
+        "cpu_ns": 8581250,
+        "rss": 207900,
+        "install_ns": 4527623,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "pyperf-load": {
+      "fused": {
+        "first_ns": 358363,
+        "warm_ns": 291873.0,
+        "process_ns": 90832480,
+        "cpu_ns": 1261085,
+        "rss": 20768,
+        "install_ns": 5395159,
+        "native": {
+          "parsed": 560,
+          "declined": 0,
+          "materialized": 560,
+          "projected": 0,
+          "reused": 553
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.3355,
+          1.2646,
+          1.5911
+        ],
+        "first_ratio_ci": [
+          1.1808,
+          0.6756,
+          1.6229
+        ],
+        "process_ratio_ci": [
+          0.9825,
+          0.8882,
+          1.0425
+        ]
+      },
+      "off": {
+        "first_ns": 423158,
+        "warm_ns": 389795.6666666667,
+        "process_ns": 89239520,
+        "cpu_ns": 1596915,
+        "rss": 20552,
+        "install_ns": 4464628,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "requests-load": {
+      "fused": {
+        "first_ns": 3784930,
+        "warm_ns": 3182522.6666666665,
+        "process_ns": 129288601,
+        "cpu_ns": 13218315,
+        "rss": 33992,
+        "install_ns": 4863963,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.3188,
+          1.1534,
+          1.4447
+        ],
+        "first_ratio_ci": [
+          1.0815,
+          1.0285,
+          1.3161
+        ],
+        "process_ratio_ci": [
+          1.1047,
+          0.9728,
+          1.1727
+        ]
+      },
+      "off": {
+        "first_ns": 4093387,
+        "warm_ns": 4196967.666666667,
+        "process_ns": 142829170,
+        "cpu_ns": 16834331,
+        "rss": 31160,
+        "install_ns": 4972791,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "schema": {
+      "fused": {
+        "first_ns": 1467288,
+        "warm_ns": 1373505.3333333333,
+        "process_ns": 100183096,
+        "cpu_ns": 5593887,
+        "rss": 20584,
+        "install_ns": 4921375,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0503,
+          0.9897,
+          1.1786
+        ],
+        "first_ratio_ci": [
+          1.0905,
+          0.9688,
+          1.1966
+        ],
+        "process_ratio_ci": [
+          0.9509,
+          0.797,
+          1.0111
+        ]
+      },
+      "off": {
+        "first_ns": 1600126,
+        "warm_ns": 1442607.0,
+        "process_ns": 95260626,
+        "cpu_ns": 6048013,
+        "rss": 20308,
+        "install_ns": 4391234,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "sglang": {
+      "fused": {
+        "first_ns": 148851,
+        "warm_ns": 152242.66666666666,
+        "process_ns": 1122958980,
+        "cpu_ns": 609907,
+        "rss": 98088,
+        "install_ns": 5047472,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 21
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.6299,
+          1.2754,
+          2.0007
+        ],
+        "first_ratio_ci": [
+          1.0154,
+          0.7766,
+          1.0462
+        ],
+        "process_ratio_ci": [
+          1.0321,
+          0.9303,
+          1.1147
+        ]
+      },
+      "off": {
+        "first_ns": 151143,
+        "warm_ns": 248138.0,
+        "process_ns": 1159030542,
+        "cpu_ns": 899848,
+        "rss": 97808,
+        "install_ns": 4605716,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "web3": {
+      "fused": {
+        "first_ns": 1213471,
+        "warm_ns": 602911.3333333334,
+        "process_ns": 541964595,
+        "cpu_ns": 3060811,
+        "rss": 63048,
+        "install_ns": 4576400,
+        "native": {
+          "parsed": 28,
+          "declined": 0,
+          "materialized": 28,
+          "projected": 0,
+          "reused": 28
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.5898,
+          1.2174,
+          1.7012
+        ],
+        "first_ratio_ci": [
+          1.3507,
+          0.8089,
+          1.5889
+        ],
+        "process_ratio_ci": [
+          0.9574,
+          0.7996,
+          1.0894
+        ]
+      },
+      "off": {
+        "first_ns": 1639047,
+        "warm_ns": 958523.6666666666,
+        "process_ns": 518878859,
+        "cpu_ns": 4730855,
+        "rss": 61028,
+        "install_ns": 4225342,
+        "native": {
+          "parsed": 0,
+          "declined": 0,
+          "materialized": 0,
+          "projected": 0,
+          "reused": 0
+        },
+        "hits": 0,
+        "reference": "off",
+        "warm_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "first_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "process_ratio_ci": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  }
+}

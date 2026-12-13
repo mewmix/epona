@@ -1,0 +1,20 @@
+{"case": "total", "mode": "stock", "events": 42724, "bytes": 2421343, "python_events": 42724, "native": {}, "memray": "1.21.0"}
+{"case": "total", "mode": "fast", "events": 15876, "bytes": 1033111, "python_events": 15876, "native": {}, "memray": "1.21.0"}
+{"case": "total", "mode": "decode", "events": 17589, "bytes": 1109922, "python_events": 17589, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "total", "mode": "fused", "events": 17589, "bytes": 1109922, "python_events": 17589, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "squared_total", "mode": "stock", "events": 46787, "bytes": 2551363, "python_events": 46787, "native": {}, "memray": "1.21.0"}
+{"case": "squared_total", "mode": "fast", "events": 19941, "bytes": 1163357, "python_events": 19939, "native": {}, "memray": "1.21.0"}
+{"case": "squared_total", "mode": "decode", "events": 21652, "bytes": 1239942, "python_events": 21652, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "squared_total", "mode": "fused", "events": 21652, "bytes": 1239942, "python_events": 21652, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "filtered_total", "mode": "stock", "events": 42724, "bytes": 2421343, "python_events": 42724, "native": {}, "memray": "1.21.0"}
+{"case": "filtered_total", "mode": "fast", "events": 15876, "bytes": 1033111, "python_events": 15876, "native": {}, "memray": "1.21.0"}
+{"case": "filtered_total", "mode": "decode", "events": 17589, "bytes": 1109922, "python_events": 17589, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "filtered_total", "mode": "fused", "events": 17589, "bytes": 1109922, "python_events": 17589, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "grouped_total", "mode": "stock", "events": 43363, "bytes": 2506147, "python_events": 43363, "native": {}, "memray": "1.21.0"}
+{"case": "grouped_total", "mode": "fast", "events": 16517, "bytes": 1118141, "python_events": 16515, "native": {}, "memray": "1.21.0"}
+{"case": "grouped_total", "mode": "decode", "events": 18228, "bytes": 1194726, "python_events": 18228, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "grouped_total", "mode": "fused", "events": 18228, "bytes": 1194726, "python_events": 18228, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "distances", "mode": "stock", "events": 1054191, "bytes": 34853107, "python_events": 1054191, "native": {}, "memray": "1.21.0"}
+{"case": "distances", "mode": "fast", "events": 1027343, "bytes": 33464875, "python_events": 1027343, "native": {}, "memray": "1.21.0"}
+{"case": "distances", "mode": "decode", "events": 1029056, "bytes": 33541686, "python_events": 1029056, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}
+{"case": "distances", "mode": "fused", "events": 1029056, "bytes": 33541686, "python_events": 1029056, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}, "memray": "1.21.0"}

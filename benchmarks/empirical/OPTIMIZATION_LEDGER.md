@@ -765,3 +765,7 @@ Apply the same 2,048 character or byte threshold and 8 MiB upper bound to cold a
 ### Fused JSON 8 — Separate upstream decoding gains from pre-existing acceleration
 
 Preserved stock profiles and paired process runs for 15 cases including real upstream functions and three constructed combinations. After fixing a profile module shadowing issue, replaced both entire DSPy and SGLang series with seven new blocks and kept the originals. Eight on/off pairs isolate the scanner. Web3 1.59×, SGLang 1.63× and Ape config 1.80× warm against off. DSPy 0.995× and DBSCAN 1.07× do not substantiate large JSON benefits. No upstream native projection hits. vLLM import failed without torch. No inference or whole-application claim.
+
+### Fused JSON 9 — Pair competitive samples and verify allocation attribution
+
+294 decoding and 455 mathematical fresh processes, seven blocks per pair, identical result digests. Candidate 1.95–2.93× stock large-document throughput and 0.50–0.64× fastsimdjson, tiny 0.925× stock. Fused 3.59–188× fastsimdjson plus Python warm with all 350 projected calls across 3.12 and 3.14. Only grouped and distance cases improved reliably end to end. Memray disabled projection, so measured object-domain allocator requests independently without tracing. 28–155 requests with one verified projection versus 42,663–1,053,991 on stock. Standalone reference processes verified all 128 distance outputs, with build contention affecting those timings.

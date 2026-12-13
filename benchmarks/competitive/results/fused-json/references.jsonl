@@ -1,0 +1,14 @@
+{"first_ns": 1205500, "warm_ns": 1932665, "block": 0, "process_ns": 14820840, "mode": "zig"}
+{"first_ns": 5739434, "warm_ns": 156647, "block": 0, "process_ns": 10322320, "mode": "cpp"}
+{"first_ns": 574023, "warm_ns": 1263844, "block": 1, "process_ns": 8283160, "mode": "cpp"}
+{"first_ns": 1392698, "warm_ns": 3493375, "block": 1, "process_ns": 19541029, "mode": "zig"}
+{"first_ns": 1483473, "warm_ns": 3475744, "block": 2, "process_ns": 19941284, "mode": "zig"}
+{"first_ns": 589806, "warm_ns": 1250091, "block": 2, "process_ns": 8194650, "mode": "cpp"}
+{"first_ns": 1519737, "warm_ns": 3387570, "block": 3, "process_ns": 17348003, "mode": "zig"}
+{"first_ns": 561925, "warm_ns": 239032, "block": 3, "process_ns": 8123924, "mode": "cpp"}
+{"first_ns": 531829, "warm_ns": 237457, "block": 4, "process_ns": 7897017, "mode": "cpp"}
+{"first_ns": 1404415, "warm_ns": 1343365, "block": 4, "process_ns": 17955386, "mode": "zig"}
+{"first_ns": 1364156, "warm_ns": 3357921, "block": 5, "process_ns": 16386835, "mode": "zig"}
+{"first_ns": 410419, "warm_ns": 159386, "block": 5, "process_ns": 7326110, "mode": "cpp"}
+{"first_ns": 411992, "warm_ns": 175363, "block": 6, "process_ns": 8739207, "mode": "cpp"}
+{"first_ns": 1351998, "warm_ns": 1947457, "block": 6, "process_ns": 15417877, "mode": "zig"}
