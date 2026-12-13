@@ -157,6 +157,11 @@ def _build_windows(
             include_dirs=[include_dir],
             extra_preargs=["/O2", "/std:c11"],
         )
+        hook_c_objs += compiler.compile(
+            [str(NATIVE_DIR / name) for name in ("vendor/simdjson/simdjson.cpp", "json_bridge.cpp")],
+            output_dir=str(build_dir / "obj_cpp"), include_dirs=[include_dir],
+            extra_preargs=["/O2", "/std:c++17", "/EHsc", "/DSIMDJSON_EXCEPTIONS=0", "/bigobj"],
+        )
         hook_pyd_tmp = build_dir / f"_epona_hook{ext_suffix}"
         compiler.link_shared_object(
             hook_c_objs,
@@ -261,6 +266,16 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
     is_free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
     if build_hook and (3, 11) <= sys.version_info[:2] < (3, 16) and not is_free_threaded:
         ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
+        cpp_objects = []
+        cxx = shlex.split(env.get("CXX") or sysconfig.get_config_var("CXX") or "c++")
+        if not shutil.which(cxx[0]):
+            cxx = ["c++"]
+        for name in ("vendor/simdjson/simdjson.cpp", "json_bridge.cpp"):
+            obj = build_dir / (Path(name).stem + ".o")
+            subprocess.run([*cxx, "-std=c++17", "-DSIMDJSON_EXCEPTIONS=0", "-O3",
+                            "-fvisibility=hidden", "-fPIC", include, "-c", str(NATIVE_DIR / name),
+                            "-o", str(obj)], env=env, check=True)
+            cpp_objects.append(str(obj))
         hook_so_tmp = build_dir / f"_epona_hook{ext_suffix}"
         subprocess.run(
             [
@@ -269,6 +284,7 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
                 "-fPIC",
                 include,
                 str(NATIVE_DIR / "eval_hook.c"),
+                *cpp_objects, "-lc++" if sys.platform == "darwin" else "-lstdc++",
                 *(["-ldl"] if sys.platform == "linux" else []),
                 "-o",
                 str(hook_so_tmp),

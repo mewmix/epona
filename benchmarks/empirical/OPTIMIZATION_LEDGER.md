@@ -737,3 +737,7 @@ Start from 0140cfb. The VM repair is byte-identical and the generator constant-p
 ### Fused JSON 1 — Pin simdjson 5.4.1 and compare parser candidates
 
 The 126 parser selection workers succeeded. Median parser-only Twitter, CITM and Canada costs were 171/433/2052 µs in upstream simdjson, 229/625/2829 in zimdjson and 2766/5380/17887 in Zig std. The C++ runtime chose icelake. simdjson-zig requires Zig 0.17.1 and failed on 0.14.1. Fully materialized fastsimdjson was fastest among the Python alternatives here. Adopt the unmodified upstream amalgamation under MIT with notices and keep Python construction and projection inside batched operations.
+
+### Fused JSON 2 — Encapsulate SIMD parsing in the versioned hook
+
+Statically compile the C++17 parser object into the existing CPython hook. A GIL-held C ABI runs one complete batch within an exclusive thread-local tape lease. Reentry declines, reuse is limited to 2 MiB inputs, larger inputs through 8 MiB use a temporary parser. Nulls, invalid Unicode, trailing input, reuse after rejection and four caller threads exercised on Linux 3.12. The core retains its abi3 interface. Other wheel targets require verification.

@@ -1,6 +1,7 @@
 #define EPONA_DEFINE_OPCODE_TABLES
 #include "py_frame_adapter.h"
 #include "set_snapshot.h"
+#include "json_bridge.h"
 
 
 /* =========================================================================
@@ -3513,6 +3514,8 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
 }
 
 static PyMethodDef hook_methods[] = {
+    {"_json_validate", ep_json_validate, METH_O, NULL},
+    {"_json_stats", ep_json_stats, METH_NOARGS, NULL},
 #if EPONA_PY_312
     {"_guarded_lookup_candidate", py_guarded_lookup_candidate, METH_O, NULL},
     {"_guarded_lookup_kernel", py_guarded_lookup_kernel, METH_VARARGS, NULL},
