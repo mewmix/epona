@@ -481,7 +481,7 @@ fn vmExecFrame(
     alloc: std.mem.Allocator,
     depth: u32,
     deopt: *bool,
-    ret_tup_out: ?*[8]u64,
+    ret_tup_out: ?[*]u64,
 ) u64 {
     const max_depth: u32 = if (R <= 32) 400 else 128;
     if (depth > max_depth) {
@@ -1408,6 +1408,19 @@ fn vmExecFrame(
             return 0;
         },
     }
+}
+
+// The core verifier limits this entry to straight-line scalar operations.
+// No Python allocations, callbacks or GIL release before publishing the snapshot.
+pub export fn za_vm_prefix(ctx: *const anyopaque, inputs: *const [8]u64, out: [*]u64) callconv(.C) c_int {
+    const prog: *const VmProgram = @ptrCast(@alignCast(ctx));
+    const unused: [8]u64 = @splat(0);
+    const seqs: [MAX_SEQS]SeqBuf = undefined;
+    var fresh: [MAX_FRESH]std.ArrayListUnmanaged(u64) = undefined;
+    var failed = false;
+    _ = vmExecFrame(MAX_REGS, MAX_SLOTS, prog, inputs, &unused, &unused, &seqs, &fresh,
+        std.heap.c_allocator, 0, &failed, out);
+    return @intFromBool(!failed);
 }
 
 /// Direct C-ABI `ZaCtxNativeFn` entrypoint invoked by `_epona_hook` PIC dispatch.

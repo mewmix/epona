@@ -512,7 +512,7 @@ def _allocate_shared_temporaries(rmap, definitions, uses, aliases, nslots, copie
     return high_water
 
 
-def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True, inspection: dict | None = None) -> Any | None:
+def compile_ir_to_vm_capsule(ir: IRFunction, *, resume_byte: int = 0, coalesce: bool = True, inspection: dict | None = None) -> Any | None:
     """Lower a Tier 3 `IRFunction` into an `_epona_core` VM `PyCapsule`, or None if unsupported."""
     if not CORE_AVAILABLE or not hasattr(core, "make_vm_kernel"):
         return None
@@ -530,7 +530,7 @@ def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True, inspectio
     # Validate return type
     ret_tuple_kinds = bytearray()
     if ir.return_tuple_types:
-        if len(ir.return_tuple_types) > 8:
+        if len(ir.return_tuple_types) > (16 if resume_byte else 8):
             return None
         ret_kind = TY_TUPLE_RET
         for tty in ir.return_tuple_types:
@@ -593,7 +593,10 @@ def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True, inspectio
     shared_slots = False
     eliminated = set()
     if coalesce:
-        allocation = _coalesce_registers(ir, block_order, smap, rmap)
+        # The overflow allocator has already recycled SSA ids on large blocks.
+        # Color prefix intervals from the original unique ids before encoding.
+        sources = {r: r for r in rmap} if resume_byte else rmap
+        allocation = _coalesce_registers(ir, block_order, smap, sources)
         if allocation is not None:
             rmap, nregs, eliminated = allocation
             shared_slots = True
@@ -810,6 +813,7 @@ def compile_ir_to_vm_capsule(ir: IRFunction, *, coalesce: bool = True, inspectio
         bool(ir.is_recursive),
         bool(ir.can_release_gil),
         shared_slots,
+        *((resume_byte,) if resume_byte else ()),
     )
     if capsule is not None and inspection is not None:
         names = {value: name[3:] for name, value in globals().items() if name.startswith("OP_")}

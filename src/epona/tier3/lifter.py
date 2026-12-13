@@ -683,10 +683,12 @@ def lift_code_to_ir(
     f_globals: dict[str, Any] | None = None,
     f_builtins: dict[str, Any] | None = None,
     funcobj: Any = None,
+    *,
+    region: list[NormInst] | None = None,
 ) -> IRFunction:
     if code.co_flags & (0x20 | 0x80 | 0x100 | 0x200 | 0x04 | 0x08):
         raise LiftError("generators, coroutines, *args, and **kwargs are not supported")
-    raw_insts = normalize_bytecode(code)
+    raw_insts = normalize_bytecode(code) if region is None else region
     if code.co_kwonlyargcount or (
         code.co_exceptiontable and not any(ins.opname == "LIST_APPEND" for ins in raw_insts)
     ):

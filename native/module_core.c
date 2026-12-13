@@ -1919,15 +1919,21 @@ static PyObject *py_make_recurrence_kernel(PyObject *m, PyObject *args) {
     return cap;
 }
 
+#include "partial.h"
+extern int za_vm_prefix(const void *, const uint64_t *, uint64_t *);
+
 typedef struct {
-    ZaCtxKernel header;
+    union {
+        ZaCtxKernel header;
+        EponaPrefix prefix;
+    };
     ZaVmProgram prog;
     ZaVmInst *owned_code;
     uint64_t *owned_consts;
 } ZaVmCapsule;
 
 static void release_vm_kernel_capsule(PyObject *cap) {
-    ZaVmCapsule *obj = (ZaVmCapsule *)PyCapsule_GetPointer(cap, "epona.ctx_native_fn");
+    ZaVmCapsule *obj = (ZaVmCapsule *)PyCapsule_GetPointer(cap, PyCapsule_GetName(cap));
     if (obj) {
         free(obj->owned_code);
         free(obj->owned_consts);
@@ -2018,7 +2024,7 @@ static const char *validate_vm_program(
                     return "OP_RET register out of bounds";
                 break;
             case 59: /* OP_SET_RET_TUP */
-                if (ins.dst >= ret_tuple_len || ins.dst >= 8 || ins.a >= nregs)
+                if (ins.dst >= ret_tuple_len || ins.a >= nregs)
                     return "OP_SET_RET_TUP operand out of bounds";
                 break;
             case 65: { /* OP_RANGE_INIT */
@@ -2204,14 +2210,14 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     PyObject *param_slots_b = NULL;
     PyObject *fresh_kinds_b = NULL;
     PyObject *ret_tuple_kinds_b = NULL;
-    unsigned int nslots = 0, nregs = 0, ret_kind = 0, entry_pc = 0;
+    unsigned int nslots = 0, nregs = 0, ret_kind = 0, entry_pc = 0, resume_byte = 0;
     int stream_inputs = 0, is_recursive = 0, can_release_gil = 0, shared_slots = 0;
     if (!PyArg_ParseTuple(
-            args, "OOOOOOIIIIppp|p",
+            args, "OOOOOOIIIIppp|pI",
             &code_bytes, &consts_bytes, &param_kinds_b, &param_slots_b,
             &fresh_kinds_b, &ret_tuple_kinds_b,
             &nslots, &nregs, &ret_kind, &entry_pc,
-            &stream_inputs, &is_recursive, &can_release_gil, &shared_slots)) {
+            &stream_inputs, &is_recursive, &can_release_gil, &shared_slots, &resume_byte)) {
         return NULL;
     }
     if (!PyBytes_CheckExact(code_bytes) || !PyBytes_CheckExact(consts_bytes) ||
@@ -2233,7 +2239,7 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     if (clen <= 0 || (clen % (Py_ssize_t)sizeof(ZaVmInst)) != 0 ||
         (klen % (Py_ssize_t)sizeof(uint64_t)) != 0 ||
         pklen != pslen || pklen < 0 || pklen > 8 ||
-        fklen < 0 || fklen > 16 || rtlen < 0 || rtlen > 8 ||
+        fklen < 0 || fklen > 16 || rtlen < 0 || rtlen > (resume_byte ? EPONA_PREFIX_OUTPUTS : 8) ||
         nslots > 64 || nregs > 255 || (shared_slots && nslots > nregs)) {
         PyErr_SetString(PyExc_ValueError, "invalid VM program dimensions");
         return NULL;
@@ -2260,6 +2266,28 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
         return NULL;
     }
 
+    if (resume_byte) {
+        /* A prefix writes raw words into caller-owned storage. Its verifier
+         * admits no sequence, allocation, call, jump or early return. */
+        const ZaVmInst *ops = (const ZaVmInst *)cptr;
+        if (!rtlen || !pklen || fklen || is_recursive || entry_pc || ret_kind != 11 ||
+            inst_count < 2 || ops[inst_count - 2].op != 60) goto bad_prefix;
+        for (Py_ssize_t i = 0; i < pklen; i++) if (pkptr[i] != 2) goto bad_prefix;
+        for (Py_ssize_t i = 0; i < rtlen; i++) if (rtptr[i] != 2) goto bad_prefix;
+        int outputs = 0;
+        for (uint32_t i = 0; i < inst_count - 2; i++) {
+            switch (ops[i].op) {
+                case 1: case 2: case 3: /* constant, load, store */
+                case 30: case 31: case 32: case 33: /* f64 arithmetic */
+                    break;
+                case 59:
+                    if (ops[i].dst != outputs++) goto bad_prefix;
+                    break;
+                default: goto bad_prefix;
+            }
+        }
+        if (outputs != rtlen) goto bad_prefix;
+    }
     ZaVmCapsule *obj = (ZaVmCapsule *)calloc(1, sizeof(ZaVmCapsule));
     if (!obj) return PyErr_NoMemory();
     obj->owned_code = (ZaVmInst *)malloc((size_t)clen);
@@ -2288,17 +2316,26 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
     if (fklen > 0) memcpy(obj->prog.fresh_kinds, fkptr, (size_t)fklen);
     obj->prog.ret_kind = (uint8_t)ret_kind;
     obj->prog.ret_tuple_len = (uint8_t)rtlen;
-    if (rtlen > 0) memcpy(obj->prog.ret_tuple_kinds, rtptr, (size_t)rtlen);
+    if (!resume_byte && rtlen > 0) memcpy(obj->prog.ret_tuple_kinds, rtptr, (size_t)rtlen);
     obj->prog.stream_inputs = stream_inputs ? 1 : 0;
     obj->prog.is_recursive = is_recursive ? 1 : 0;
     obj->prog.can_release_gil = can_release_gil ? 1 : 0;
     obj->prog.shared_slots = shared_slots ? 1 : 0;
     obj->prog.entry_pc = entry_pc;
 
-    obj->header.fn = za_vm_exec;
-    obj->header.ctx = &obj->prog;
+    if (resume_byte) {
+        obj->prefix.run = za_vm_prefix;
+        obj->prefix.program = &obj->prog;
+        obj->prefix.resume_byte = resume_byte;
+        obj->prefix.inputs = (unsigned int)pklen;
+        obj->prefix.outputs = (unsigned int)rtlen;
+    } else {
+        obj->header.fn = za_vm_exec;
+        obj->header.ctx = &obj->prog;
+    }
 
-    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_vm_kernel_capsule);
+    PyObject *cap = PyCapsule_New(obj, resume_byte ? EPONA_PREFIX_CAP : "epona.ctx_native_fn",
+                                  release_vm_kernel_capsule);
     if (!cap) {
         free(obj->owned_code);
         free(obj->owned_consts);
@@ -2312,6 +2349,9 @@ static PyObject *py_make_vm_kernel(PyObject *m, PyObject *args) {
         return NULL;
     }
     return cap;
+bad_prefix:
+    PyErr_SetString(PyExc_ValueError, "invalid scalar prefix program");
+    return NULL;
 }
 
 static PyObject *py_try_poly_range_sum(PyObject *m, PyObject *args) {

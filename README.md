@@ -221,6 +221,10 @@ The campaign adds exact mixed int/float comparisons, buffer and GIL lifetime saf
 
 Full Tier 1, Tier 2, and Tier 3 support covers ordinary GIL-enabled **CPython 3.11, 3.12, 3.13, 3.14, and 3.15** on Linux (`manylinux_2_28` & `musllinux_1_2`, x86_64/aarch64), macOS (`x86_64`/`arm64`), and Windows (`AMD64`/`ARM64`). Free-threaded builds (`Py_GIL_DISABLED`, `cp314t`/`cp315t`) and subinterpreters remain explicitly unsupported until separately qualified. Unsupported or unprofitable code falls back to CPython; cold compilation may outweigh short-lived workload gains.
 
+### Experimental partial execution
+
+On GIL-enabled CPython 3.12, `epona.install(enable_partial_execution=True, enable_zig_jit=False)` can run a hot straight-line float prefix through the existing VM and leave a following call to CPython. This is off by default. See [conditions, costs and limitations](docs/research/PARTIAL_NATIVE_EXECUTION.md).
+
 ## Documentation & verification
 
 - [Optimization ledger](benchmarks/empirical/OPTIMIZATION_LEDGER.md) and [empirical measurements](benchmarks/empirical/)

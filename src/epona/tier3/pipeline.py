@@ -143,6 +143,11 @@ class Tier3Pipeline:
                 and self._attach_guarded_lookup(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
+        if (self._partial_enabled() and hook._prefix_candidate(code)
+                and all(type(a) is float for a in sample_args)
+                and self._attach_prefix(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         from epona.tier3.bytecode_frontend import check_code_static_eligibility
 
         static_reject = check_code_static_eligibility(code)
@@ -580,6 +585,30 @@ class Tier3Pipeline:
         decisions = saved[1] if saved is not None and saved[0]() is code else ()
         return report(hook.admission_status(code), decisions)
 
+    def _partial_enabled(self):
+        return (self.config.enable_partial_execution and self.config.enable_ir_vm
+                and not self.config.enable_zig_jit and sys.version_info[:2] == (3, 12)
+                and hasattr(hook, "partial_stats"))
+
+    def _attach_prefix(self, code, args, namespace, builtins, full_name):
+        from epona.tier3.partial import prepare_prefix
+
+        start = time.perf_counter()
+        plan = prepare_prefix(code, args, self.config.hot_threshold)
+        if plan is None:
+            return False
+        capsule, offset, outputs = plan
+        hook.attach_native_capsule(code, capsule, namespace, builtins, arg_types=(float,) * len(args))
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - start) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-vm", arg_types=("f64",) * len(args), compile_ms=elapsed,
+            optimizations=("partial:scalar_prefix",),
+            reason=f"Resume at byte {offset} with {outputs} computed locals"))
+        return True
+
     def _attach_range(self, code, args, namespace, builtin_namespace, full_name):
         from epona.tier3.reductions import match_range, range_runner
 
@@ -785,6 +814,7 @@ class Tier3Pipeline:
                if hasattr(hook, "_set_provider") else {}),
             **({"guarded_objects": True}
                if self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate") else {}),
+            **({"partial_execution": True} if self._partial_enabled() else {}),
             **({"admission_diagnostics": True} if audited else {}),
         )
         self._installed = True
@@ -837,6 +867,16 @@ class Tier3Pipeline:
             if match:
                 return {"eligible": True, "qualname": code.co_qualname,
                         "dispatch_mode": f"precompiled:core.{match[0]}", "reason": _kernel_reason(match[0])}
+        if (self._partial_enabled() and hook._prefix_candidate(code)
+                and all(type(a) is float for a in sample_args)):
+            from epona.tier3.partial import prepare_prefix
+
+            prefix = prepare_prefix(code, sample_args, self.config.hot_threshold)
+            if prefix:
+                _, offset, outputs = prefix
+                return {"eligible": True, "qualname": code.co_qualname, "dispatch_mode": "ir-vm-prefix",
+                        "resume_byte": offset, "materialized_locals": outputs,
+                        "reason": "Scalar entry block with CPython call continuation"}
         observed = tuple(observe_value_type(a) for a in sample_args)
         try:
             ir = lift_code_to_ir(

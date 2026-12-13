@@ -773,3 +773,53 @@ Preserved stock profiles and paired process runs for 15 cases including real ups
 ### Fused JSON 10a — Repair projection handle lifetime and requalify fused execution
 
 ASan caught stack-use-after-scope in the range-for over a temporary simdjson_result. Copy the DOM object handle for the loop lifetime. Guard changes to whitespace, encoding and scanner bindings. The instrumented C++ parser, bridge and C hook passed 11 tests after repair, including additional mutation fuzzing, threads, reinstall, tracing and monitoring. The 455 fresh processes and projection controls were repeated. Use unprefixed results instead of pilot-* for projection. All 350 eligible hits verified, 3.38–155.73× fastsimdjson plus Python warm, 4.87× stock distance process. Allocation probe now records 43–170 requests. Tiling saves column storage with essentially neutral time at 65,536 rows. Opt-in panel 77 passes per 3.12–3.15, 32 applicable on 3.11.
+
+### Partial native execution baseline
+
+[Research notes](../../docs/research/PARTIAL_NATIVE_EXECUTION.md) record
+the tree comparison against 43acca0 and the 100-test baseline. Restored
+three missing moments archives from d17294f without changing runtime code.
+
+### Partial admission census on b84fe90
+
+[156 frame rows](../competitive/results/partial/census.json.gz) across eight
+CPU workloads isolate one large arithmetic prefix in a region-N density
+sweep. Zero Tier 3 hits. See the [boundary review](../../docs/research/PARTIAL_NATIVE_EXECUTION.md)
+for policy versus operation-level exclusions.
+
+### Empty-stack continuation pilot
+
+GIL CPython 3.12.14, compiler-free. [First timing and failed setup attempts](../competitive/results/partial/pilots.txt.gz)
+include the initial uncoalesced experiment at approximate parity. Recoloring
+unique SSA ids removed 150 slot operations. The [pre-gate worker block](../competitive/results/partial/initial.jsonl.gz)
+recorded 240,000 transitions for 240,000 water calls and matched digests.
+The [size sweep](../competitive/results/partial/size.jsonl.gz) guided the
+conservative admission check. Initial C ASan/UBSan run passed 57 focused
+tests. Twelve partial tests passed after adding monitoring and application
+coverage. These pilots precede final qualification.
+
+### Partial execution under changing types and unsupported calls
+
+[2980cdd paired workers](../competitive/results/partial/final.jsonl.gz)
+found 1.272× warm and 1.168× process against stock on water. The
+[mpmath profile](../competitive/results/partial/mp-profile.json.gz)
+confirms the whole lifter rejects the library's alternate exp binding.
+[Paired backend runs](../competitive/results/partial/mp.jsonl.gz)
+include a loss to stock with default interception. The
+[miss panel](../competitive/results/partial/misses.jsonl.gz) exposed
+60,000 replays on 60,000 late zero divisors. Unhook after 16 consecutive
+data misses. The [extended controls](../competitive/results/partial/controls.jsonl.gz)
+show 0.994× unsupported and 0.970× complete warm relative to b84fe90.
+Fourteen targeted tests pass. Keep the flag off by default.
+
+### Partial execution checkpoint on 354c10f
+
+[Research report](../../docs/research/PARTIAL_NATIVE_EXECUTION.md) and
+[raw captures](../competitive/results/partial/) include 306 passing tests,
+64 focused C ASan/UBSan passes and the other four minor-version smokes.
+Seven application blocks after miss backoff gave 1.210× stock warm and
+1.126× process. With mpmath frames excluded in every Epona arm, 15
+longer blocks gave 1.078× stock warm on the upstream dynamic call.
+Process improvement remains uncertain. The default mpmath configuration
+lost to stock. The complete-region control still needs qualification.
+Keep partial execution opt-in on the 3.12 compiler-free path.
