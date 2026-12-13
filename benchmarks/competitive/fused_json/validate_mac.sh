@@ -101,6 +101,10 @@ if [[ "${EPONA_DIAGNOSTICS:-0}" == 1 ]]; then
     EPONA_SIMD_JSON=1 "$CAND" -X importtime benchmarks/competitive/fused_json/validate_local.py \
         --worker distances fused --rows 4096 --queries 128 --calls 4 \
         > "$OUT/import-trace-worker.json" 2> "$OUT/import-trace.log"
+    for rows in 4096 16384; do
+        "$CAND" benchmarks/competitive/fused_json/materialization_control.py \
+            --rows "$rows" --output "$OUT/materialization-$rows.json" 2>&1 | tee -a "$OUT/materialization.log"
+    done
 fi
 # Keep benchmark environments compiler-free until measurements are finished.
 if [[ "${EPONA_FULL_TESTS:-0}" == 1 ]]; then

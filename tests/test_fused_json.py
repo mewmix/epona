@@ -406,6 +406,10 @@ from epona.tier3 import json_region
 assert 'epona.tier3.aggregation' not in sys.modules
 assert 'epona.tier3.ir' not in sys.modules
 assert 'epona.tier3.types' not in sys.modules
+assert 'epona.tier2.descriptors' not in sys.modules
+from epona.tier2.schema_arena import _json_projection
+from epona.tier2.descriptors import _json_projection as legacy_projection
+assert _json_projection is legacy_projection
 from epona.tier3.moment_ir import MomentIR
 from epona.tier3.ir import MomentIR as legacy
 assert MomentIR is legacy
@@ -414,3 +418,25 @@ assert ir.lower() == (0, 0, 0, 1, -2, 1)
 assert ir.required_orders == (0, 1, 2)
 """
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_shared_projection_arena_layout():
+    from epona.tier2.schema_arena import _json_projection
+
+    nodes, fields, root, select = _json_projection(("record", "amount"), ("category",), grouped=True)
+    assert nodes == (
+        (1, 0, 0, -1, 0.0, 0.0, 0, 0),
+        (10, 2, 0, -1, 0.0, 0.0, 0, 1),
+        (10, 2, 0, -1, 0.0, 0.0, 1, 1),
+        (7, 0, 0, -1, 0.0, 0.0, 2, 0),
+        (0, 0, 0, -1, 0.0, 0.0, 0, 0),
+        (10, 2, 0, -1, 0.0, 0.0, 2, 1),
+        (7, 0, 0, -1, 0.0, 0.0, 5, 0),
+    )
+    assert fields == (("amount", 0, True, None, False),
+                      ("record", 1, True, None, False),
+                      ("category", 4, True, None, False))
+    assert (root, select) == (3, 6)
+    assert _json_projection(("amount",), ("active",))[0][3][0] == 3
+    with pytest.raises(ValueError):
+        _json_projection(("a", "b", "c"))

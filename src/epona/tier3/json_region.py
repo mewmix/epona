@@ -1,7 +1,7 @@
 """Prove the whole parse-consume region, then reuse MomentIR and a schema arena."""
 from epona.native_loader import GUARD_FALLBACK, core, hook
 from epona.tier1 import json_backend
-from epona.tier2.descriptors import _json_projection
+from epona.tier2.schema_arena import _json_projection
 from epona.tier3.lifting import _field
 from epona.tier3.moments import polynomial
 from epona.tier3.prepared import _original_builtin
