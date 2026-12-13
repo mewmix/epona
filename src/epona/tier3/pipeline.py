@@ -132,6 +132,12 @@ class Tier3Pipeline:
                 and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
+        if (len(sample_args) in (1, 2) and len(code.co_code) <= 256
+                and all(type(a) is list or type(a) is tuple for a in sample_args)
+                and (not code.co_names or set(code.co_names) <= {"append", "get", "sum", "min", "max", "zip"})
+                and self._attach_scan_relational(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         if (code.co_names == ("sum", "range") or (math_only and code.co_names == ("range",))):
             if self._attach_range(code, sample_args, f_globals, f_builtins, full_name):
                 return
@@ -698,6 +704,42 @@ class Tier3Pipeline:
             qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
             tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
             optimizations=(f"aggregation:{plan.strategy}",), reason="Complete factorized integer reduction",
+        ))
+        return True
+
+    def _attach_scan_relational(self, code, args, namespace, builtin_namespace, full_name):
+        if not hasattr(hook, "attach_native_capsule"):
+            return False
+        from epona.tier3.scan_relational import make_scan_relational_capsule, match_scan_relational
+
+        started = time.perf_counter()
+        plan = match_scan_relational(code, args, namespace, builtin_namespace)
+        if plan is None:
+            return False
+        cap = make_scan_relational_capsule(plan)
+        if cap is None:
+            return False
+        fg = namespace if isinstance(namespace, dict) else {}
+        fb = builtin_namespace if isinstance(builtin_namespace, dict) else builtins.__dict__
+        watched = plan.watched_globals or None
+        hook.attach_native_capsule(
+            code,
+            cap,
+            fg,
+            fb,
+            arg_types=plan.guard_types,
+            watched_global_keys=watched,
+            watch_builtins=bool(watched),
+        )
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_kernel_matches += 1
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
+            cache_hit=True, optimizations=(f"scan_rel:{plan.strategy}",),
+            reason="Complete structural scan/tree/relational kernel",
         ))
         return True
 

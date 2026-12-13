@@ -582,6 +582,12 @@ extern PyObject *za_try_wide_isqrt(PyObject *, PyObject *);
 extern PyObject *za_modring_chain_pow(PyObject *, const ZaModRingCtx *, PyObject *, PyObject *, int64_t);
 extern PyObject *za_modring_modpow_sum(PyObject *, const ZaModRingCtx *, PyObject *, PyObject *);
 extern PyObject *za_modring_modinv_batch(PyObject *, const ZaModRingCtx *, PyObject *);
+extern PyObject *za_prefix_scan_i64(PyObject *, PyObject *, int);
+extern PyObject *za_range_queries_i64(PyObject *, PyObject *, PyObject *, int);
+extern PyObject *za_monoid_reduce_i64(PyObject *, PyObject *, int);
+extern PyObject *za_groupby_i64(PyObject *, PyObject *, int);
+extern PyObject *za_fused_filter_map_i64(PyObject *, PyObject *, int64_t, int64_t, int, int64_t);
+extern PyObject *za_fused_zip_affine_i64(PyObject *, PyObject *, PyObject *, int64_t, int64_t, int64_t);
 
 /* =========================================================================
  * WideModRing Type (Native-Resident u256 Montgomery Modular Arithmetic)
@@ -1729,6 +1735,130 @@ static PyObject *py_make_literal_byte_count_kernel(PyObject *m, PyObject *arg) {
         return NULL;
     }
     return cap;
+}
+
+typedef struct {
+    ZaCtxKernel header;
+    int kind;   /* 0=prefix_scan, 1=range_queries, 2=monoid, 3=groupby, 4=filter_map, 5=zip_affine */
+    int op;     /* op or cmp_op */
+    int64_t p0; /* scale / a */
+    int64_t p1; /* bias / b */
+    int64_t p2; /* thresh / bias */
+} ZaScanRelCtx;
+
+static PyObject *abi_scan_rel_dispatch(const void *ctx_ptr, PyObject *const *args,
+                                       Py_ssize_t nargs, PyObject *globals, int *guard_failed) {
+    (void)globals;
+    if (!g_core_module_ref) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    const ZaScanRelCtx *c = (const ZaScanRelCtx *)ctx_ptr;
+    PyObject *res = NULL;
+    switch (c->kind) {
+        case 0:
+            if (nargs != 1) { *guard_failed = 1; return NULL; }
+            res = za_prefix_scan_i64(g_core_module_ref, args[0], c->op);
+            break;
+        case 1:
+            if (nargs != 2) { *guard_failed = 1; return NULL; }
+            res = za_range_queries_i64(g_core_module_ref, args[0], args[1], c->op);
+            break;
+        case 2:
+            if (nargs != 1) { *guard_failed = 1; return NULL; }
+            res = za_monoid_reduce_i64(g_core_module_ref, args[0], c->op);
+            break;
+        case 3:
+            if (nargs != 1) { *guard_failed = 1; return NULL; }
+            res = za_groupby_i64(g_core_module_ref, args[0], c->op);
+            break;
+        case 4:
+            if (nargs != 1) { *guard_failed = 1; return NULL; }
+            res = za_fused_filter_map_i64(g_core_module_ref, args[0], c->p0, c->p1, c->op, c->p2);
+            break;
+        case 5:
+            if (nargs != 2) { *guard_failed = 1; return NULL; }
+            res = za_fused_zip_affine_i64(g_core_module_ref, args[0], args[1], c->p0, c->p1, c->p2);
+            break;
+        default:
+            *guard_failed = 1;
+            return NULL;
+    }
+    return abi_finish(res, guard_failed);
+}
+
+static PyObject *make_scan_rel_capsule(PyObject *m, int kind, int op, int64_t p0, int64_t p1, int64_t p2) {
+    ZaScanRelCtx *obj = (ZaScanRelCtx *)malloc(sizeof(*obj));
+    if (!obj) return PyErr_NoMemory();
+    obj->header.fn = abi_scan_rel_dispatch;
+    obj->header.ctx = obj;
+    obj->kind = kind;
+    obj->op = op;
+    obj->p0 = p0;
+    obj->p1 = p1;
+    obj->p2 = p2;
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) {
+        free(obj);
+        return NULL;
+    }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) {
+        Py_DECREF(m);
+        Py_DECREF(cap);
+        return NULL;
+    }
+    return cap;
+}
+
+static PyObject *py_make_scan_rel_kernel(PyObject *m, PyObject *args) {
+    int kind = 0, op = 0;
+    long long p0 = 0, p1 = 0, p2 = 0;
+    if (!PyArg_ParseTuple(args, "ii|LLL:make_scan_rel_kernel", &kind, &op, &p0, &p1, &p2)) return NULL;
+    return make_scan_rel_capsule(m, kind, op, (int64_t)p0, (int64_t)p1, (int64_t)p2);
+}
+
+static PyObject *py_prefix_scan_i64(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "Oi:_prefix_scan_i64", &seq, &op)) return NULL;
+    return za_prefix_scan_i64(m, seq, op);
+}
+
+static PyObject *py_range_queries_i64(PyObject *m, PyObject *args) {
+    PyObject *xs = NULL, *qs = NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "OOi:_range_queries_i64", &xs, &qs, &op)) return NULL;
+    return za_range_queries_i64(m, xs, qs, op);
+}
+
+static PyObject *py_monoid_reduce_i64(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "Oi:_monoid_reduce_i64", &seq, &op)) return NULL;
+    return za_monoid_reduce_i64(m, seq, op);
+}
+
+static PyObject *py_groupby_i64(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "Oi:_groupby_i64", &seq, &op)) return NULL;
+    return za_groupby_i64(m, seq, op);
+}
+
+static PyObject *py_fused_filter_map_i64(PyObject *m, PyObject *args) {
+    PyObject *seq = NULL;
+    long long scale = 1, bias = 0, thresh = 0;
+    int cmp_op = 0;
+    if (!PyArg_ParseTuple(args, "OLLiL:_fused_filter_map_i64", &seq, &scale, &bias, &cmp_op, &thresh)) return NULL;
+    return za_fused_filter_map_i64(m, seq, (int64_t)scale, (int64_t)bias, cmp_op, (int64_t)thresh);
+}
+
+static PyObject *py_fused_zip_affine_i64(PyObject *m, PyObject *args) {
+    PyObject *xs = NULL, *ys = NULL;
+    long long a = 1, b = 1, bias = 0;
+    if (!PyArg_ParseTuple(args, "OOLLL:_fused_zip_affine_i64", &xs, &ys, &a, &b, &bias)) return NULL;
+    return za_fused_zip_affine_i64(m, xs, ys, (int64_t)a, (int64_t)b, (int64_t)bias);
 }
 
 static PyObject *py_make_affine_kernel(PyObject *m, PyObject *plan_obj) {
@@ -3307,6 +3437,13 @@ static PyMethodDef module_methods[] = {
     {"make_literal_byte_count_kernel", py_make_literal_byte_count_kernel, METH_O, NULL},
     {"make_poly_kernel", py_make_poly_kernel, METH_O, "Create direct C-ABI context-bound Faulhaber degree-2/3 polynomial range-sum kernel capsule."},
     {"make_recurrence_kernel", py_make_recurrence_kernel, METH_VARARGS, "Create direct C-ABI context-bound O(log n) 2-state linear recurrence kernel capsule."},
+    {"make_scan_rel_kernel", py_make_scan_rel_kernel, METH_VARARGS, "Create direct C-ABI scan/tree/relational/fused-materialization kernel capsule."},
+    {"_prefix_scan_i64", py_prefix_scan_i64, METH_VARARGS, NULL},
+    {"_range_queries_i64", py_range_queries_i64, METH_VARARGS, NULL},
+    {"_monoid_reduce_i64", py_monoid_reduce_i64, METH_VARARGS, NULL},
+    {"_groupby_i64", py_groupby_i64, METH_VARARGS, NULL},
+    {"_fused_filter_map_i64", py_fused_filter_map_i64, METH_VARARGS, NULL},
+    {"_fused_zip_affine_i64", py_fused_zip_affine_i64, METH_VARARGS, NULL},
     {"try_parse_decimal", py_try_parse_decimal, METH_O, NULL},
     {"try_format_decimal", py_try_format_decimal, METH_O, NULL},
     {"json_parse_decimal", py_json_parse_decimal, METH_O, NULL},

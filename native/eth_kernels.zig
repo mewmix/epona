@@ -547,6 +547,10 @@ inline fn writeU64Word(word: *[32]u8, v: u64) void {
     std.mem.writeInt(u64, word[24..32], v, .big);
 }
 
+inline fn writeUsizeWord(word: *[32]u8, v: usize) void {
+    writeU64Word(word, @intCast(v));
+}
+
 fn readUsizeWord(word: *const [32]u8) ?usize {
     var hi: u8 = 0;
     for (word[0..24]) |b| hi |= b;
@@ -660,7 +664,9 @@ export fn za_try_abi_encode(module: Object, types_obj: Object, values_obj: Objec
             py.PyErr_Clear();
             return k.za_return_fallback(module);
         }
-        const at = parseAbiType(tptr[0..@intCast(tsz)]) orelse return k.za_return_fallback(module);
+        const at = parseAbiType(tptr[0..@intCast(tsz)]) orelse {
+            return tryAbiEncodeNested(module, types_obj, tinfo.len, tinfo.is_list, values_obj, vinfo.is_list);
+        };
         types[i] = at;
         head_bytes += at.headSize();
 
@@ -994,7 +1000,13 @@ export fn za_try_abi_decode(
             py.PyErr_Clear();
             return k.za_return_fallback(module);
         }
-        const at = parseAbiType(tptr[0..@intCast(tsz)]) orelse return k.za_return_fallback(module);
+        const at = parseAbiType(tptr[0..@intCast(tsz)]) orelse {
+            if (as_dict) return k.za_return_fallback(module);
+            return tryAbiDecodeNested(
+                module, types_obj, n, tinfo.is_list, data,
+                strict_int != 0, checksum_addr_int != 0, currency_cls, hexbytes_cls,
+            );
+        };
         types[i] = at;
         head_bytes += at.headSize();
     }
@@ -1148,3 +1160,617 @@ export fn za_try_abi_decode(
     }
     return out_container;
 }
+
+// =========================================================================
+// Recursive Nested EVM ABI Codec (Tuples & Nested Dynamic/Static Arrays)
+// =========================================================================
+
+const MAX_ABI_NODES: usize = 64;
+const MAX_ABI_DEPTH: usize = 8;
+
+const NodeKind = enum(u8) {
+    prim,
+    dyn_bytes,
+    dyn_string,
+    dyn_array,
+    static_array,
+    tuple,
+};
+
+const AbiNode = struct {
+    kind: NodeKind,
+    is_dynamic: bool,
+    prim_kind: AbiPrimKind = .uint_n,
+    param: u16 = 0, // bit/byte width or static array count
+    head_size: usize = 32,
+    child_start: u8 = 0, // single child idx (arrays) or index into children[] (tuple)
+    child_count: u8 = 0,
+};
+
+const AbiArena = struct {
+    nodes: [MAX_ABI_NODES]AbiNode = undefined,
+    node_len: u8 = 0,
+    children: [MAX_ABI_NODES]u8 = undefined,
+    child_len: u8 = 0,
+
+    fn addNode(self: *AbiArena, node: AbiNode) ?u8 {
+        if (self.node_len >= MAX_ABI_NODES) return null;
+        const idx = self.node_len;
+        self.nodes[idx] = node;
+        self.node_len += 1;
+        return idx;
+    }
+
+    fn parse(self: *AbiArena, raw: []const u8, depth: usize) ?u8 {
+        if (depth > MAX_ABI_DEPTH or raw.len == 0) return null;
+        const s = std.mem.trim(u8, raw, " ");
+        if (s.len == 0) return null;
+
+        // 1. Check trailing array suffix `[...]` at top-level bracket depth
+        if (s[s.len - 1] == ']') {
+            const lb = std.mem.lastIndexOfScalar(u8, s, '[') orelse return null;
+            const elem_idx = self.parse(s[0..lb], depth + 1) orelse return null;
+            const elem = self.nodes[elem_idx];
+            const inner = s[lb + 1 .. s.len - 1];
+            if (inner.len == 0) {
+                return self.addNode(.{
+                    .kind = .dyn_array,
+                    .is_dynamic = true,
+                    .head_size = 32,
+                    .child_start = elem_idx,
+                    .child_count = 1,
+                });
+            }
+            const arr_len = parseUintDec(inner) orelse return null;
+            if (arr_len == 0 or arr_len > 256) return null;
+            const is_dyn = elem.is_dynamic;
+            const hs: usize = if (is_dyn) 32 else @as(usize, arr_len) * elem.head_size;
+            return self.addNode(.{
+                .kind = .static_array,
+                .is_dynamic = is_dyn,
+                .param = arr_len,
+                .head_size = hs,
+                .child_start = elem_idx,
+                .child_count = 1,
+            });
+        }
+
+        // 2. Tuple `(T1,T2,...)`
+        if (s[0] == '(' and s[s.len - 1] == ')') {
+            const body = s[1 .. s.len - 1];
+            if (body.len == 0) return null;
+            var local_kids: [MAX_ABI_FIELDS]u8 = undefined;
+            var kcnt: usize = 0;
+            var start: usize = 0;
+            var paren: usize = 0;
+            var is_dyn = false;
+            var sum_head: usize = 0;
+            for (body, 0..) |ch, i| {
+                if (ch == '(') {
+                    paren += 1;
+                } else if (ch == ')') {
+                    if (paren == 0) return null;
+                    paren -= 1;
+                } else if (ch == ',' and paren == 0) {
+                    if (kcnt >= MAX_ABI_FIELDS) return null;
+                    const kid = self.parse(body[start..i], depth + 1) orelse return null;
+                    local_kids[kcnt] = kid;
+                    kcnt += 1;
+                    if (self.nodes[kid].is_dynamic) is_dyn = true;
+                    sum_head += self.nodes[kid].head_size;
+                    start = i + 1;
+                }
+            }
+            if (paren != 0 or kcnt >= MAX_ABI_FIELDS) return null;
+            const last_kid = self.parse(body[start..], depth + 1) orelse return null;
+            local_kids[kcnt] = last_kid;
+            kcnt += 1;
+            if (self.nodes[last_kid].is_dynamic) is_dyn = true;
+            sum_head += self.nodes[last_kid].head_size;
+
+            if (@as(usize, self.child_len) + kcnt > MAX_ABI_NODES) return null;
+            const cstart = self.child_len;
+            for (0..kcnt) |i| {
+                self.children[self.child_len] = local_kids[i];
+                self.child_len += 1;
+            }
+            return self.addNode(.{
+                .kind = .tuple,
+                .is_dynamic = is_dyn,
+                .head_size = if (is_dyn) 32 else sum_head,
+                .child_start = cstart,
+                .child_count = @intCast(kcnt),
+            });
+        }
+
+        // 3. Leaf types
+        if (std.mem.eql(u8, s, "bytes")) {
+            return self.addNode(.{ .kind = .dyn_bytes, .is_dynamic = true, .head_size = 32 });
+        }
+        if (std.mem.eql(u8, s, "string")) {
+            return self.addNode(.{ .kind = .dyn_string, .is_dynamic = true, .head_size = 32 });
+        }
+        const prim = parsePrimType(s) orelse return null;
+        return self.addNode(.{
+            .kind = .prim,
+            .is_dynamic = false,
+            .prim_kind = prim.kind,
+            .param = prim.param,
+            .head_size = 32,
+        });
+    }
+};
+
+fn nestedMeasureValue(arena: *const AbiArena, idx: u8, val: Object, depth: usize) ?usize {
+    if (depth > MAX_ABI_DEPTH) return null;
+    const node = arena.nodes[idx];
+    switch (node.kind) {
+        .prim => return 32,
+        .dyn_bytes => {
+            if (za_is_bytes_or_sub(val) != 0) {
+                const sz: usize = @intCast(py.PyBytes_Size(val));
+                return 32 + pad32(sz);
+            }
+            return null;
+        },
+        .dyn_string => {
+            if (k.za_is_unicode_exact(val) == 0) return null;
+            var sz: py.Py_ssize_t = 0;
+            if (py.PyUnicode_AsUTF8AndSize(val, &sz) == null) {
+                py.PyErr_Clear();
+                return null;
+            }
+            return 32 + pad32(@intCast(sz));
+        },
+        .dyn_array => {
+            const info = getSeqLenAndKind(val) orelse return null;
+            const elem = arena.nodes[node.child_start];
+            var total: usize = 32;
+            if (!elem.is_dynamic) {
+                // Still validate element counts recursively if static tuple/array
+                if (elem.kind == .prim) {
+                    total += info.len * 32;
+                } else {
+                    for (0..info.len) |i| {
+                        const sz = nestedMeasureValue(arena, node.child_start, getSeqItem(val, info.is_list, i), depth + 1) orelse return null;
+                        total += sz;
+                    }
+                }
+            } else {
+                total += info.len * 32;
+                for (0..info.len) |i| {
+                    const sz = nestedMeasureValue(arena, node.child_start, getSeqItem(val, info.is_list, i), depth + 1) orelse return null;
+                    total += sz;
+                }
+            }
+            return total;
+        },
+        .static_array => {
+            const info = getSeqLenAndKind(val) orelse return null;
+            if (info.len != node.param) return null;
+            const elem = arena.nodes[node.child_start];
+            var total: usize = 0;
+            if (!elem.is_dynamic) {
+                for (0..info.len) |i| {
+                    const sz = nestedMeasureValue(arena, node.child_start, getSeqItem(val, info.is_list, i), depth + 1) orelse return null;
+                    total += sz;
+                }
+            } else {
+                total += info.len * 32;
+                for (0..info.len) |i| {
+                    const sz = nestedMeasureValue(arena, node.child_start, getSeqItem(val, info.is_list, i), depth + 1) orelse return null;
+                    total += sz;
+                }
+            }
+            return total;
+        },
+        .tuple => {
+            const info = getSeqLenAndKind(val) orelse return null;
+            if (info.len != node.child_count) return null;
+            var total: usize = 0;
+            for (0..node.child_count) |i| {
+                const kid = arena.children[node.child_start + i];
+                const knode = arena.nodes[kid];
+                const item = getSeqItem(val, info.is_list, i);
+                if (knode.is_dynamic) {
+                    const tail_sz = nestedMeasureValue(arena, kid, item, depth + 1) orelse return null;
+                    total += 32 + tail_sz;
+                } else {
+                    const sz = nestedMeasureValue(arena, kid, item, depth + 1) orelse return null;
+                    total += sz;
+                }
+            }
+            return total;
+        },
+    }
+}
+
+fn nestedEncodeValue(module: Object, arena: *const AbiArena, idx: u8, val: Object, dst: []u8, depth: usize) ?usize {
+    if (depth > MAX_ABI_DEPTH) return null;
+    const node = arena.nodes[idx];
+    switch (node.kind) {
+        .prim => {
+            if (dst.len < 32) return null;
+            if (!encodePrimWord(module, node.prim_kind, node.param, val, dst[0..32])) return null;
+            return 32;
+        },
+        .dyn_bytes => {
+            if (za_is_bytes_or_sub(val) == 0) return null;
+            var ptr: [*c]u8 = null;
+            var sz: py.Py_ssize_t = 0;
+            if (py.PyBytes_AsStringAndSize(val, &ptr, &sz) < 0) {
+                py.PyErr_Clear();
+                return null;
+            }
+            const blen: usize = @intCast(sz);
+            const padded = pad32(blen);
+            if (dst.len < 32 + padded) return null;
+            writeUsizeWord(dst[0..32], blen);
+            if (blen > 0) @memcpy(dst[32 .. 32 + blen], ptr[0..blen]);
+            if (padded > blen) @memset(dst[32 + blen .. 32 + padded], 0);
+            return 32 + padded;
+        },
+        .dyn_string => {
+            if (k.za_is_unicode_exact(val) == 0) return null;
+            var sz: py.Py_ssize_t = 0;
+            const ptr = py.PyUnicode_AsUTF8AndSize(val, &sz);
+            if (ptr == null) {
+                py.PyErr_Clear();
+                return null;
+            }
+            const slen: usize = @intCast(sz);
+            const padded = pad32(slen);
+            if (dst.len < 32 + padded) return null;
+            writeUsizeWord(dst[0..32], slen);
+            if (slen > 0) @memcpy(dst[32 .. 32 + slen], ptr[0..slen]);
+            if (padded > slen) @memset(dst[32 + slen .. 32 + padded], 0);
+            return 32 + padded;
+        },
+        .dyn_array => {
+            const info = getSeqLenAndKind(val) orelse return null;
+            if (dst.len < 32) return null;
+            writeUsizeWord(dst[0..32], info.len);
+            const body = dst[32..];
+            const elem = arena.nodes[node.child_start];
+            if (!elem.is_dynamic) {
+                var pos: usize = 0;
+                for (0..info.len) |i| {
+                    const written = nestedEncodeValue(module, arena, node.child_start, getSeqItem(val, info.is_list, i), body[pos..], depth + 1) orelse return null;
+                    pos += written;
+                }
+                return 32 + pos;
+            } else {
+                const head_total = info.len * 32;
+                if (body.len < head_total) return null;
+                var tail_pos: usize = head_total;
+                for (0..info.len) |i| {
+                    writeUsizeWord(body[i * 32 ..][0..32], tail_pos);
+                    const written = nestedEncodeValue(module, arena, node.child_start, getSeqItem(val, info.is_list, i), body[tail_pos..], depth + 1) orelse return null;
+                    tail_pos += written;
+                }
+                return 32 + tail_pos;
+            }
+        },
+        .static_array => {
+            const info = getSeqLenAndKind(val) orelse return null;
+            if (info.len != node.param) return null;
+            const elem = arena.nodes[node.child_start];
+            if (!elem.is_dynamic) {
+                var pos: usize = 0;
+                for (0..info.len) |i| {
+                    const written = nestedEncodeValue(module, arena, node.child_start, getSeqItem(val, info.is_list, i), dst[pos..], depth + 1) orelse return null;
+                    pos += written;
+                }
+                return pos;
+            } else {
+                const head_total = info.len * 32;
+                if (dst.len < head_total) return null;
+                var tail_pos: usize = head_total;
+                for (0..info.len) |i| {
+                    writeUsizeWord(dst[i * 32 ..][0..32], tail_pos);
+                    const written = nestedEncodeValue(module, arena, node.child_start, getSeqItem(val, info.is_list, i), dst[tail_pos..], depth + 1) orelse return null;
+                    tail_pos += written;
+                }
+                return tail_pos;
+            }
+        },
+        .tuple => {
+            const info = getSeqLenAndKind(val) orelse return null;
+            if (info.len != node.child_count) return null;
+            var head_total: usize = 0;
+            for (0..node.child_count) |i| {
+                const kid = arena.children[node.child_start + i];
+                head_total += arena.nodes[kid].head_size;
+            }
+            if (dst.len < head_total) return null;
+            var head_pos: usize = 0;
+            var tail_pos: usize = head_total;
+            for (0..node.child_count) |i| {
+                const kid = arena.children[node.child_start + i];
+                const knode = arena.nodes[kid];
+                const item = getSeqItem(val, info.is_list, i);
+                if (knode.is_dynamic) {
+                    writeUsizeWord(dst[head_pos..][0..32], tail_pos);
+                    head_pos += 32;
+                    const written = nestedEncodeValue(module, arena, kid, item, dst[tail_pos..], depth + 1) orelse return null;
+                    tail_pos += written;
+                } else {
+                    const written = nestedEncodeValue(module, arena, kid, item, dst[head_pos..], depth + 1) orelse return null;
+                    head_pos += written;
+                }
+            }
+            return tail_pos;
+        },
+    }
+}
+
+fn tryAbiEncodeNested(
+    module: Object,
+    types_obj: Object,
+    n: usize,
+    t_is_list: bool,
+    values_obj: Object,
+    v_is_list: bool,
+) Object {
+    var arena = AbiArena{};
+    var roots: [MAX_ABI_FIELDS]u8 = undefined;
+    var head_total: usize = 0;
+    var tail_total: usize = 0;
+
+    for (0..n) |i| {
+        const tobj = getSeqItem(types_obj, t_is_list, i);
+        if (k.za_is_unicode_exact(tobj) == 0) return k.za_return_fallback(module);
+        var tsz: py.Py_ssize_t = 0;
+        const tptr = py.PyUnicode_AsUTF8AndSize(tobj, &tsz);
+        if (tptr == null) {
+            py.PyErr_Clear();
+            return k.za_return_fallback(module);
+        }
+        const root_idx = arena.parse(tptr[0..@intCast(tsz)], 0) orelse return k.za_return_fallback(module);
+        roots[i] = root_idx;
+        const rnode = arena.nodes[root_idx];
+        const val = getSeqItem(values_obj, v_is_list, i);
+        if (rnode.is_dynamic) {
+            head_total += 32;
+            const sz = nestedMeasureValue(&arena, root_idx, val, 0) orelse return k.za_return_fallback(module);
+            tail_total += sz;
+        } else {
+            const sz = nestedMeasureValue(&arena, root_idx, val, 0) orelse return k.za_return_fallback(module);
+            head_total += sz;
+        }
+    }
+
+    const total = head_total + tail_total;
+    const out = py.PyBytes_FromStringAndSize(null, @intCast(total));
+    if (out == null) return null;
+    const dst = py.PyBytes_AsString(out)[0..total];
+
+    var head_pos: usize = 0;
+    var tail_pos: usize = head_total;
+    for (0..n) |i| {
+        const ridx = roots[i];
+        const rnode = arena.nodes[ridx];
+        const val = getSeqItem(values_obj, v_is_list, i);
+        if (rnode.is_dynamic) {
+            writeUsizeWord(dst[head_pos..][0..32], tail_pos);
+            head_pos += 32;
+            const written = nestedEncodeValue(module, &arena, ridx, val, dst[tail_pos..], 0) orelse {
+                py.Py_DecRef(out);
+                return k.za_return_fallback(module);
+            };
+            tail_pos += written;
+        } else {
+            const written = nestedEncodeValue(module, &arena, ridx, val, dst[head_pos..], 0) orelse {
+                py.Py_DecRef(out);
+                return k.za_return_fallback(module);
+            };
+            head_pos += written;
+        }
+    }
+    return out;
+}
+
+fn nestedDecodeValue(
+    module: Object,
+    arena: *const AbiArena,
+    idx: u8,
+    data: []const u8,
+    strict: bool,
+    checksum_addr: bool,
+    currency_cls: Object,
+    hexbytes_cls: Object,
+    depth: usize,
+) error{ Fallback, PyErr }!Object {
+    if (depth > MAX_ABI_DEPTH) return error.Fallback;
+    const node = arena.nodes[idx];
+    switch (node.kind) {
+        .prim => {
+            if (data.len < 32) return error.Fallback;
+            return decodePrimWord(
+                module, node.prim_kind, node.param, data[0..32],
+                strict, checksum_addr, currency_cls, hexbytes_cls,
+            );
+        },
+        .dyn_bytes, .dyn_string => {
+            if (data.len < 32) return error.Fallback;
+            const blen = readUsizeWord(data[0..32]) orelse return error.Fallback;
+            const body = data[32..];
+            if (blen > body.len) return error.Fallback;
+            if (strict) {
+                const padded = pad32(blen);
+                if (padded > body.len) return error.Fallback;
+                var acc: u8 = 0;
+                for (body[blen..padded]) |b| acc |= b;
+                if (acc != 0) return error.Fallback;
+            }
+            if (node.kind == .dyn_bytes) {
+                const raw = py.PyBytes_FromStringAndSize(body.ptr, @intCast(blen));
+                return wrapIf(hexbytes_cls, raw) orelse return error.PyErr;
+            } else {
+                const s = py.PyUnicode_FromStringAndSize(body.ptr, @intCast(blen));
+                if (s == null) {
+                    py.PyErr_Clear();
+                    return error.Fallback;
+                }
+                return s;
+            }
+        },
+        .dyn_array => {
+            if (data.len < 32) return error.Fallback;
+            const count = readUsizeWord(data[0..32]) orelse return error.Fallback;
+            const body = data[32..];
+            const elem = arena.nodes[node.child_start];
+            const elem_head = elem.head_size;
+            if (elem_head == 0 or count > body.len / elem_head) return error.Fallback;
+            const tup = py.PyTuple_New(@intCast(count));
+            if (tup == null) return error.PyErr;
+            errdefer py.Py_DecRef(tup);
+            for (0..count) |i| {
+                const slot_off = i * elem_head;
+                const item = if (elem.is_dynamic) blk: {
+                    const rel_off = readUsizeWord(body[slot_off..][0..32]) orelse return error.Fallback;
+                    if (rel_off > body.len) return error.Fallback;
+                    break :blk try nestedDecodeValue(
+                        module, arena, node.child_start, body[rel_off..],
+                        strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                    );
+                } else try nestedDecodeValue(
+                    module, arena, node.child_start, body[slot_off..],
+                    strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                );
+                k.za_tuple_set_steal(tup, @intCast(i), item);
+            }
+            return tup;
+        },
+        .static_array => {
+            const count: usize = @intCast(node.param);
+            const elem = arena.nodes[node.child_start];
+            const elem_head = elem.head_size;
+            if (elem_head == 0 or count > data.len / elem_head) return error.Fallback;
+            const tup = py.PyTuple_New(@intCast(count));
+            if (tup == null) return error.PyErr;
+            errdefer py.Py_DecRef(tup);
+            for (0..count) |i| {
+                const slot_off = i * elem_head;
+                const item = if (elem.is_dynamic) blk: {
+                    const rel_off = readUsizeWord(data[slot_off..][0..32]) orelse return error.Fallback;
+                    if (rel_off > data.len) return error.Fallback;
+                    break :blk try nestedDecodeValue(
+                        module, arena, node.child_start, data[rel_off..],
+                        strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                    );
+                } else try nestedDecodeValue(
+                    module, arena, node.child_start, data[slot_off..],
+                    strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                );
+                k.za_tuple_set_steal(tup, @intCast(i), item);
+            }
+            return tup;
+        },
+        .tuple => {
+            var head_total: usize = 0;
+            for (0..node.child_count) |i| {
+                head_total += arena.nodes[arena.children[node.child_start + i]].head_size;
+            }
+            if (data.len < head_total) return error.Fallback;
+            const tup = py.PyTuple_New(@intCast(node.child_count));
+            if (tup == null) return error.PyErr;
+            errdefer py.Py_DecRef(tup);
+            var head_pos: usize = 0;
+            for (0..node.child_count) |i| {
+                const kid = arena.children[node.child_start + i];
+                const knode = arena.nodes[kid];
+                const item = if (knode.is_dynamic) blk: {
+                    const rel_off = readUsizeWord(data[head_pos..][0..32]) orelse return error.Fallback;
+                    head_pos += 32;
+                    if (rel_off > data.len) return error.Fallback;
+                    break :blk try nestedDecodeValue(
+                        module, arena, kid, data[rel_off..],
+                        strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                    );
+                } else blk: {
+                    const res = try nestedDecodeValue(
+                        module, arena, kid, data[head_pos..],
+                        strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                    );
+                    head_pos += knode.head_size;
+                    break :blk res;
+                };
+                k.za_tuple_set_steal(tup, @intCast(i), item);
+            }
+            return tup;
+        },
+    }
+}
+
+fn tryAbiDecodeNested(
+    module: Object,
+    types_obj: Object,
+    n: usize,
+    t_is_list: bool,
+    data: []const u8,
+    strict: bool,
+    checksum_addr: bool,
+    currency_cls: Object,
+    hexbytes_cls: Object,
+) Object {
+    var arena = AbiArena{};
+    var roots: [MAX_ABI_FIELDS]u8 = undefined;
+    var head_total: usize = 0;
+    for (0..n) |i| {
+        const tobj = getSeqItem(types_obj, t_is_list, i);
+        if (k.za_is_unicode_exact(tobj) == 0) return k.za_return_fallback(module);
+        var tsz: py.Py_ssize_t = 0;
+        const tptr = py.PyUnicode_AsUTF8AndSize(tobj, &tsz);
+        if (tptr == null) {
+            py.PyErr_Clear();
+            return k.za_return_fallback(module);
+        }
+        const root_idx = arena.parse(tptr[0..@intCast(tsz)], 0) orelse return k.za_return_fallback(module);
+        roots[i] = root_idx;
+        head_total += arena.nodes[root_idx].head_size;
+    }
+    if (data.len < head_total) return k.za_return_fallback(module);
+
+    const out_tup = py.PyTuple_New(@intCast(n));
+    if (out_tup == null) return null;
+
+    var head_pos: usize = 0;
+    for (0..n) |i| {
+        const ridx = roots[i];
+        const rnode = arena.nodes[ridx];
+        const item = blk: {
+            if (rnode.is_dynamic) {
+                const rel_off = readUsizeWord(data[head_pos..][0..32]) orelse {
+                    py.Py_DecRef(out_tup);
+                    return k.za_return_fallback(module);
+                };
+                head_pos += 32;
+                if (rel_off > data.len) {
+                    py.Py_DecRef(out_tup);
+                    return k.za_return_fallback(module);
+                }
+                break :blk nestedDecodeValue(
+                    module, &arena, ridx, data[rel_off..],
+                    strict, checksum_addr, currency_cls, hexbytes_cls, 0,
+                ) catch |err| {
+                    py.Py_DecRef(out_tup);
+                    return if (err == error.Fallback) k.za_return_fallback(module) else null;
+                };
+            } else {
+                const res = nestedDecodeValue(
+                    module, &arena, ridx, data[head_pos..],
+                    strict, checksum_addr, currency_cls, hexbytes_cls, 0,
+                ) catch |err| {
+                    py.Py_DecRef(out_tup);
+                    return if (err == error.Fallback) k.za_return_fallback(module) else null;
+                };
+                head_pos += rnode.head_size;
+                break :blk res;
+            }
+        };
+        k.za_tuple_set_steal(out_tup, @intCast(i), item);
+    }
+    return out_tup;
+}
+
