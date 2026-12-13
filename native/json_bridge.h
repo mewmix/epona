@@ -9,6 +9,7 @@ extern "C" {
 /* All entry points hold the GIL. No parser-owned memory crosses this ABI.
  * A rejected document must be replayed by the original Python scanner. */
 PyObject *ep_json_validate(PyObject *, PyObject *);
+PyObject *ep_json_provider(PyObject *, PyObject *);
 PyObject *ep_json_scanner(PyObject *, PyObject *);
 PyObject *ep_json_stats(PyObject *, PyObject *);
 #ifdef __cplusplus

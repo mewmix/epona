@@ -493,3 +493,22 @@ def compile_schema(
         fallback=fallback,
         telemetry=telemetry,
     )
+
+
+def _json_projection(path, predicate=(), *, grouped=False):
+    """Lower bounded, required record paths through the existing schema arena."""
+    arena = _ArenaBuilder()
+
+    def column(keys, kind):
+        if not (1 <= len(keys) <= 2 and all(type(key) is str for key in keys)):
+            raise ValueError("expected one or two exact field names")
+        child = arena.add_node(kind)
+        for key in reversed(keys):
+            arena.fields.append((key, child, True, None, False))
+            child = arena.add_node(NODE_STRUCT, flags=EXTRA_ALLOW,
+                                   child_start=len(arena.fields)-1, child_count=1)
+        return arena.add_node(NODE_LIST, child_start=child)
+
+    value = column(path, NODE_INT)
+    select = column(predicate, NODE_ANY if grouped else NODE_BOOL) if predicate else None
+    return tuple(arena.nodes), tuple(arena.fields), value, select

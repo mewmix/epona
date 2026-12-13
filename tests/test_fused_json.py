@@ -110,3 +110,24 @@ def test_random_documents_and_mutations(enabled):
     expected = [outcome(x) for x in cases]
     with epona.install(enable_zig_jit=False):
         assert [outcome(x) for x in cases] == expected
+
+
+def test_projection_provider():
+    from epona.tier2.descriptors import _json_projection
+    from epona.native_loader import GUARD_FALLBACK, core
+    provider = hook._json_provider()
+    def run(text, keys=(), pred=(), group=False):
+        schema = _json_projection(("a","x"),pred,grouped=group)
+        return core._aggregate_region(provider,(text,schema),keys,14 if group else 8,
+                                      1 if group else 0 if keys else 4,(0,1,0,0,0,0))
+    rows = '[{"a":{"x":2,"\\u0078":4},"k":"A","ok":true},{"a":{"x":-3},"k":"B","ok":false}]'
+    assert run(rows) == 1
+    assert run(rows,pred=("ok",)) == 4
+    assert run(rows,["B","C","A","B"],("k",),True) == [-3,0,4,-3]
+    for bad in (rows+"!",rows[:-1],rows.replace('2,','2.5,').replace(':4}',':5.5}'),
+                rows.replace('-3','9223372036854775808'), '[{}]', '[{"a":1}]',
+                rows.replace('"A"', '["bad",]'),rows.replace('"A"', '['*180+'0'+']'*180)):
+        assert run(bad) is GUARD_FALLBACK
+    assert run(rows.replace("true","null"),pred=("ok",)) is GUARD_FALLBACK
+    assert run(rows.replace("true","false"),pred=("ok",)) == 0
+    assert run(rows,["A",3],("k",),True) is GUARD_FALLBACK

@@ -3515,6 +3515,7 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
 
 static PyMethodDef hook_methods[] = {
     {"_json_validate", ep_json_validate, METH_O, NULL},
+    {"_json_provider", ep_json_provider, METH_NOARGS, NULL},
     {"_json_scanner", ep_json_scanner, METH_O, NULL},
     {"_json_stats", ep_json_stats, METH_NOARGS, NULL},
 #if EPONA_PY_312

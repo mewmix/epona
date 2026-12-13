@@ -52,6 +52,7 @@ struct Lease {
         if (!n || size_t(n) > limit || (data[0] != '[' && data[0] != '{')) return false;
         auto &parser = size_t(n) <= retained ? pool.parser : temporary;
         if (parser.capacity() >= size_t(n)) ++metrics.reused;
+        else if (parser.allocate(size_t(n), 128)) return false; // bound ignored subtrees too
         // true requests a padded copy. Never read past Python-owned input.
         if (parser.parse(data, size_t(n), true).get(root)) return false;
         ++metrics.parsed;
@@ -186,4 +187,176 @@ extern "C" PyObject *ep_json_scanner(PyObject *, PyObject *original) {
     static PyMethodDef def = {"scan_once", reinterpret_cast<PyCFunction>(scan),
                               METH_FASTCALL | METH_KEYWORDS, nullptr};
     return PyCFunction_New(&def, original);
+}
+
+#include <unordered_map>
+namespace {
+bool as_view(PyObject *value, std::string_view &out) {
+    if (!PyUnicode_CheckExact(value) || PyUnicode_GET_LENGTH(value)>256) return false;
+    Py_ssize_t n;
+    const char *p = PyUnicode_AsUTF8AndSize(value, &n);
+    if (!p) {
+        if (PyErr_ExceptionMatches(PyExc_UnicodeEncodeError)) PyErr_Clear();
+        return false;
+    }
+    out = {p, size_t(n)};
+    return true;
+}
+
+bool integer(PyObject *o, int64_t &value) {
+    if (!PyLong_CheckExact(o)) return false;
+    int overflow;
+    value = PyLong_AsLongLongAndOverflow(o, &overflow);
+    return !overflow && !PyErr_Occurred();
+}
+
+PyObject *at(PyObject *tuple, int64_t i) {
+    if (!tuple || !PyTuple_CheckExact(tuple) || i<0 || i>=PyTuple_GET_SIZE(tuple)) return nullptr;
+    return PyTuple_GET_ITEM(tuple, i);
+}
+
+// Read only the Tier 2 list -> required field(s) -> leaf subset.
+struct Path {
+    std::string_view names[2];
+    unsigned count = 0;
+    bool read(PyObject *arena, PyObject *root, int leaf) {
+        PyObject *nodes = at(arena,0), *fields = at(arena,1);
+        int64_t i, k;
+        if (!root || !integer(root,i)) return false;
+        for (unsigned level=0; level<=3; ++level) {
+            PyObject *node = at(nodes,i);
+            if (!at(node,7) || !integer(at(node,0),k)) return false;
+            if (level && k == leaf) return count != 0;
+            if (!integer(at(node,6),i)) return false;
+            if (!level) {
+                if (k != 7) return false; // NODE_LIST
+                continue;
+            }
+            int64_t width;
+            if (k!=10 || count==2 || !integer(at(node,7),width) || width!=1) return false;
+            PyObject *field = at(fields,i);
+            if (at(field,2) != Py_True || !integer(at(field,1),i) ||
+                !as_view(at(field,0),names[count])) return false;
+            ++count;
+        }
+        return false;
+    }
+
+    bool get(dom::element row, dom::element &value) const {
+        for (unsigned j=0; j<count; ++j) {
+            if (!row.is_object()) return false;
+            bool found = false;
+            // Last occurrence wins, including escaped equivalent names.
+            for (auto field : row.get_object().value_unsafe()) {
+                if (field.key == names[j]) {
+                    value = field.value;
+                    found = true;
+                }
+            }
+            if (!found) return false;
+            row = value;
+        }
+        return true;
+    }
+};
+
+template<class T> using Groups = std::unordered_map<T, int64_t>;
+struct Index {
+    Groups<int64_t> numbers;
+    Groups<std::string_view> names;
+    bool strings = false;
+    bool insert(PyObject *query, int64_t &id) {
+        if (strings) {
+            std::string_view s;
+            if (!as_view(query,s)) return false;
+            id = names.emplace(s,int64_t(names.size()+1)).first->second;
+        } else {
+            int64_t n;
+            if (!integer(query,n)) return false;
+            id = numbers.emplace(n,int64_t(numbers.size()+1)).first->second;
+        }
+        return true;
+    }
+    bool lookup(dom::element key, int64_t &id) const {
+        if (strings) {
+            if (!key.is_string()) return false;
+            auto it = names.find(key.get_string().value_unsafe());
+            id = it == names.end() ? 0 : it->second;
+        } else {
+            int64_t n;
+            if (key.get_int64().get(n)) return false;
+            auto it = numbers.find(n);
+            id = it == numbers.end() ? 0 : it->second;
+        }
+        return true;
+    }
+};
+
+bool project(dom::element root, PyObject *arena, PyObject *queries, int op, int flags,
+             EponaAggregate *a) {
+    const bool grouped = op == AG_GROUP;
+    const bool scalar = flags == AG_SCALAR;
+    if (!root.is_array() || !at(arena,3) ||
+        !(grouped ? flags==AG_PAIRS : op==AG_QUADRATIC && (flags==0 || scalar))) return false;
+    Path value, select;
+    if (!value.read(arena,at(arena,2),1)) return false;
+    if (grouped || at(arena,3)!=Py_None) {
+        if (!select.read(arena,at(arena,3), grouped ? 0 : 3)) return false;
+    }
+    if (!PyTuple_CheckExact(queries) && !PyList_CheckExact(queries)) return false;
+    const auto rows = root.get_array().value_unsafe();
+    size_t n = rows.size();
+    size_t m = scalar ? 1 : size_t(Py_SIZE(queries));
+    if (!n || !m || m > 4096 || n+m > 262144) return false;
+    a->keys = static_cast<int64_t *>(PyMem_Malloc((n+m)*(grouped ? 2 : 1)*sizeof(int64_t)));
+    if (!a->keys) return false;
+    a->m = m;
+    a->values = a->keys + (grouped ? n : 0);
+    a->queries = a->values+n;
+    a->upper = grouped ? a->queries+m : a->queries;
+    Index index;
+    for (size_t j=0; j<m; ++j) {
+        if (scalar) { a->queries[j] = 0; break; }
+        PyObject *q = PyList_CheckExact(queries) ? PyList_GET_ITEM(queries,j) : PyTuple_GET_ITEM(queries,j);
+        if (grouped) {
+            if (!j) index.strings = PyUnicode_CheckExact(q);
+            if (!index.insert(q,a->queries[j])) return false;
+            a->upper[j] = 0;
+        } else if (!integer(q,a->queries[j])) return false;
+    }
+    a->groups = index.names.size() + index.numbers.size() + 1;
+    a->n = 0;
+    for (auto row : rows) {
+        dom::element item;
+        if (select.count) {
+            if (!select.get(row,item)) return false;
+            if (grouped) {
+                if (!index.lookup(item,a->keys[a->n])) return false;
+                if (!a->keys[a->n]) continue;
+            } else {
+                if (!item.is_bool()) return false;
+                if (!item.get_bool().value_unsafe()) continue;
+            }
+        }
+        if (!value.get(row,item) || item.get_int64().get(a->values[a->n])) return false;
+        ++a->n;
+    }
+    return true;
+}
+
+// module_core owns and frees the allocation even on a late proof failure.
+int prepare_json(PyObject *packed, PyObject *queries, PyObject *weights,
+                 int op, int flags, EponaAggregate *a) {
+    if (weights || !at(packed,1)) return 0;
+    bool ok = visit(at(packed,0), [&](dom::element root) {
+        return project(root,at(packed,1),queries,op,flags,a);
+    });
+    if (ok) ++metrics.projected;
+    return ok;
+}
+} // namespace
+
+extern "C" PyObject *ep_json_provider(PyObject *, PyObject *) {
+    static EponaAggregateProvider provider = {prepare_json};
+    return PyCapsule_New(&provider, EPONA_AGGREGATE_PROVIDER, nullptr);
 }

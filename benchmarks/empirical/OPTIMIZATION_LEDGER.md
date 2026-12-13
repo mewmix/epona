@@ -745,3 +745,7 @@ Statically compile the C++17 parser object into the existing CPython hook. A GIL
 ### Fused JSON 3 — Guard the default Tier 1 scanner and materialize exact Python values
 
 Opt-in EPONA_SIMD_JSON=decode leaves standard loads, hooks, bytes decoding and diagnostics with CPython. Restricted to default exact scanner settings, offset zero, at least 2048 characters and bounded containers. Memoized keys are local to one document. Restores only the owned scanner and yields to the decimal experiment. The 3.12 pilot recorded ten native calls each and 2.28× Twitter, 3.37× Canada and 2.42× CITM CPU gains. Four tests passed per version including 240 generated documents and corruptions, unsupported numbers, encoding, nesting, callbacks and ownership. Competitive costs measured separately.
+
+### Fused JSON 4 — Feed required Tier 2 fields to existing Zig aggregations
+
+A private provider consumes NODE_LIST, STRUCT and leaf paths in the schema arena. One validated DOM feeds bounded native i64 columns, Boolean selection and grouped query IDs with duplicate and order preservation. The existing operation 8/14 Zig bridge owns reduction and boxing. Five tests pass on 3.12 including escaped duplicate names, ignored malformed subtrees and missing or out-of-range fields. Seven nested-column batches each verified ten native hits per path. Floating-point and arbitrary validator execution remain outside the proof.
