@@ -615,42 +615,12 @@ Django and eth_utils. Coverage includes immediate math, indexed aggregation,
 record mutation, heterogeneous fields, identity, callback and exception
 order, and changes in selectivity after attachment.
 
-### 2026-12-12 — Workload frontier, runtime probes
+### Algebraic frontier — generator admission
 
-Research only at e61cf9a. See competitive/frontier and competitive/results/workload-frontier for locked cohorts, activation timings, perf denial, PyPy and 3.14 Ethereum build failures and dated download counts. CinderX auto compiled the arithmetic probe. This is an activation check, no performance claim.
-
-### 2026-12-12 — Reproduce competitive controls across isolated tiers and runtime cohorts
-
-Seven randomized blocks, 126 processes, five existing fixtures. All output digests agreed across both cohorts. See frontier/check.py controls and results/workload-frontier/controls.jsonl.gz. Keep this intentionally math-heavy panel separate from application aggregates.
-
-### 2026-12-12 — Exercise upstream web, data, tooling and loopback APIs in locked panels
-
-Pilot in 32 fresh interpreters. All available first and repeated results agreed. PyPy lacks orjson, LibYAML bindings, NumPy, pandas, Polars, SciPy and scikit-learn here. Record these as unavailable and avoid comparing unequal process panels. Full raw blocks follow. The sandbox denied local sockets, reran with loopback permission.
-
-### 2026-12-12 — Verify instrumented pyperformance workers and reproduce the independent panel
-
-All 280 fresh workers returned activation sidecars and pyperf results. Seven interleaved blocks for the five existing official definitions, one warmup then one value. Precompiled warm geometric means 1.081x on 3.12 and 1.106x on 3.14. This small panel is not the full suite. Compilation may still occur on the second invocation. Additional definition probes follow.
-
-### 2026-12-12 — Qualify genuine Ape CLI, compilation and local provider lifecycles
-
-154 fresh processes. All exits clean, help, compiled contract records and canonical scenarios agreed, including per-provider gas and trace checks. The first fixture used a balance getter shadowed by Ape and an invalid ape.plugins reference. Fixed only the new fixture and driver before timing. Median paired precompiled test ratio 1.008x [0.954, 1.036]. Anvil includes frame traversal unavailable in eth-tester. Additional test blocks scheduled due to uncertainty.
-
-### 2026-12-12 — Verify Ethereum backends, mocked RPC and differential library outcomes
-
-Record seven full library blocks, stock compatibility sweep of other pyperformance definitions and eight further Ape test blocks. Fifteen paired test blocks give 0.986x precompiled [0.938,1.036]. The initial crypto assertion incorrectly assumed malformed ABI always raises. Stock and both Epona modes return 120 after Ape calldata and raise in isolation. Kept failed raw run, repeated all seven blocks with actual outcomes. All 17 matched. Coincurve and pure-Python ECC vectors agree. The first key conversion probe needed to_bytes().
-
-### 2026-12-12 — Join CPU profiles with admission decisions, allocation traces and native timing
-
-54 cases replayed with identical digests. Stock profiles and Memray captures are diagnostic. cProfile, tracing and monitoring stopped native hits on both Epona probes. Initial py-spy sandbox denial resolved using local process sampling permission, 542 samples and zero errors. Instrumented try_* boundaries sum to 0.11 percent of standalone Ape script wall in one diagnostic run. Counters include declined attempts, no all-tier coverage inference.
-
-### 2026-12-12 — Compare 42 independent worker definitions, library panels and Ape with cold and warm costs
-
-Seven interleaved blocks per engine, 2,352 official workers and 280 longer warmup workers. Precompiled geometric means 1.017x and 1.012x warm but 0.947x and 0.938x process. All eight spectral vector digests agree. Of 97 definitions, 96 ran at least once on both stock versions after isolated dependency and socket retries. Fixed WebSocket port in use. The remaining 54 working stock definitions are compatibility probes only. Profiling and qualification limits in the research notes.
-
-### 2026-12-12 — Test three reversible post-profile hypotheses in isolated workers
-
-63 fresh processes. Native schema success screening plus residual regex measured 3.164x vs stock. Materialized integer key intersections measured 1.172x. Reject regex rule grouping at 0.953x process. All first and final digests agree. Added malformed record and lexer differential checks. An initial Schema probe needed its bound try_check method. No changes to upstream or Epona sources.
-
-### 2026-12-12 — Publish the workload frontier, engineering priorities and reproducibility audit
-
-Separate Ape script tier controls added 56 processes with matching state. Tier 1 alone reached 1.043x [1.028,1.107]. Reused Zig cache reduced median compilation to 6.98 ms but did not establish a process improvement. Regenerated tables and checked archived results and links. Targeted tests passed 44 on 3.12. On 3.14, 21 passed, 20 skipped and three generator native-hit assertions failed after matching values. Kept the runtime unchanged. See docs/research/WORKLOAD_FRONTIER.md for limits, raw data and commands.
+The previous workload census found three first-call native-hit failures on
+CPython 3.14.10. Its compiler can omit the leading None constant. Supporting
+the generator in either of the first two slots in both admission checks
+restored those hits. The existing test_aggregation and test_admission suites
+passed 24/24 on both 3.12.14 and 3.14.10, including monitoring, shadowing
+and differential controls. No performance claim from this admission check.
+See [research scope](../../docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md).

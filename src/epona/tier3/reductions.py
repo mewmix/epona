@@ -20,9 +20,10 @@ def _safe_constants(code, allow_child):
     for i, value in enumerate(code.co_consts):
         if value is None or (type(value) is int and -(1 << 63) <= value < 1 << 63):
             continue
-        if (not allow_child or i != 1 or type(value) is not types.CodeType
+        if (not allow_child or i > 1 or type(value) is not types.CodeType
                 or not value.co_flags & 0x20 or not _safe_constants(value, False)):
             return False
+        allow_child = False  # Exactly one generator, with or without a leading None.
     return all(type(name) is str for name in code.co_names) and len(code.co_names) <= 2
 
 
