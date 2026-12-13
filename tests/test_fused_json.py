@@ -232,3 +232,113 @@ def test_fusion_does_not_change_observable_failures(fusion,monkeypatch):
                 return super().startswith(*a)
         assert total(Text(data)) == 3584 and effects[-1]=="check"
         assert hook._json_stats()["projected"]==before
+
+
+def test_reinstall_concurrent_and_nested_decoding(enabled):
+    import gc
+
+    text = json.dumps([{"amount": n} for n in range(256)])
+    expected = json.loads(text)
+    original = json._default_decoder.scan_once
+    for _ in range(3):
+        with epona.install(enable_zig_jit=False):
+            gc.collect()
+            assert total(text) == sum(range(256))
+            seen = []
+
+            def nested_decode(obj):
+                seen.append(obj)
+                return json.loads(text)
+
+            assert json.loads('{"ok":true}', object_hook=nested_decode) == expected
+            assert seen == [{"ok": True}]
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                assert all(x == expected for x in pool.map(json.loads, [text]*48))
+            assert json.loads(text.encode()) == expected
+        assert json._default_decoder.scan_once is original
+
+
+def test_mutated_utf8_and_decimal_inputs(enabled):
+    import random
+
+    rng = random.Random(998)
+    cases = []
+    sample = json.dumps([{"amount": -123, "name": "β🍎"}]*96, ensure_ascii=False).encode()
+    for _ in range(512):
+        i = rng.randrange(len(sample))
+        damaged = sample[:i] + rng.randbytes(rng.randrange(1, 5)) + sample[i+1:]
+        cases.append(damaged)
+        cases.append(damaged.decode("utf-8", "replace"))
+    for _ in range(32):
+        numbers = ["-0.0", "1e-324", "-5e-324"]
+        for _ in range(128):
+            numbers.append(f"{rng.randrange(1,10)}.{rng.getrandbits(100)}e{rng.randrange(-340,309)}")
+        cases.append("[" + ",".join(numbers) + "]")
+    expected = list(map(outcome, cases))
+    with epona.install(enable_zig_jit=False):
+        assert list(map(outcome, cases)) == expected
+
+
+def test_callback_guards_and_monitoring(fusion, monkeypatch):
+    import gc
+    import sys
+    import types
+
+    text = json.dumps([{"amount": 5}]*256)
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert total(text) == 1280
+        before = hook._json_stats()["projected"]
+        effects = []
+
+        def size(data):
+            effects.append(len(data))
+            return len(data)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(json, "len", size, raising=False)
+            assert total(text.encode()) == 1280
+            assert effects == [len(text)]
+        child = next(c for c in total.__code__.co_consts if type(c) is types.CodeType)
+        monitor = sys.monitoring
+        tool = next(i for i in range(6) if monitor.get_tool(i) is None)
+        monitor.use_tool_id(tool, "JSON guard")
+        called = []
+        try:
+            monitor.register_callback(tool, monitor.events.PY_START, lambda code, _: called.append(code))
+            monitor.set_local_events(tool, child, monitor.events.PY_START)
+            assert total(text) == 1280
+            assert called == [child]
+        finally:
+            monitor.set_local_events(tool, child, 0)
+            monitor.register_callback(tool, monitor.events.PY_START, None)
+            monitor.free_tool_id(tool)
+
+        def trace(frame, event, arg):
+            if event == "call" and frame.f_code is child:
+                called.append(child)
+
+        old = sys.gettrace()
+        try:
+            sys.settrace(trace)
+            assert total(text) == 1280
+        finally:
+            sys.settrace(old)
+        assert len(called) > 1
+        assert hook._json_stats()["projected"] == before
+
+
+def test_custom_whitespace_before_install(fusion, monkeypatch):
+    decoder = json.JSONDecoder.decode
+    original, = decoder.__defaults__
+    seen = []
+
+    def whitespace(*args):
+        seen.append(args[1])
+        return original(*args)
+
+    text = json.dumps([{"amount": 5}]*256)
+    monkeypatch.setattr(decoder, "__defaults__", (whitespace,))
+    with epona.install(enable_zig_jit=False):
+        assert total(text) == 1280
+        assert seen == [0, len(text)]

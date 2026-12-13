@@ -247,7 +247,9 @@ struct Path {
             if (!row.is_object()) return false;
             bool found = false;
             // Last occurrence wins, including escaped equivalent names.
-            for (auto field : row.get_object().value_unsafe()) {
+            // Copy the handle before the temporary simdjson_result expires.
+            const auto object = row.get_object().value_unsafe();
+            for (auto field : object) {
                 if (field.key == names[j]) {
                     value = field.value;
                     found = true;

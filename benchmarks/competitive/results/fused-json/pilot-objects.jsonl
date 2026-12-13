@@ -1,0 +1,20 @@
+{"case": "total", "mode": "stock", "events": 42663, "bytes": 2133603, "native": {}}
+{"case": "total", "mode": "fast", "events": 15867, "bytes": 999623, "native": {}}
+{"case": "total", "mode": "decode", "events": 34283, "bytes": 3426463, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}}
+{"case": "total", "mode": "fused", "events": 28, "bytes": 2240, "native": {"parsed": 1, "declined": 0, "materialized": 0, "projected": 1, "reused": 1}}
+{"case": "squared_total", "mode": "stock", "events": 46726, "bytes": 2263623, "native": {}}
+{"case": "squared_total", "mode": "fast", "events": 19930, "bytes": 1129643, "native": {}}
+{"case": "squared_total", "mode": "decode", "events": 38346, "bytes": 3556491, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}}
+{"case": "squared_total", "mode": "fused", "events": 28, "bytes": 2240, "native": {"parsed": 1, "declined": 0, "materialized": 0, "projected": 1, "reused": 1}}
+{"case": "filtered_total", "mode": "stock", "events": 42663, "bytes": 2133603, "native": {}}
+{"case": "filtered_total", "mode": "fast", "events": 15867, "bytes": 999623, "native": {}}
+{"case": "filtered_total", "mode": "decode", "events": 34283, "bytes": 3426472, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}}
+{"case": "filtered_total", "mode": "fused", "events": 28, "bytes": 2240, "native": {"parsed": 1, "declined": 0, "materialized": 0, "projected": 1, "reused": 1}}
+{"case": "grouped_total", "mode": "stock", "events": 43163, "bytes": 2189847, "native": {}}
+{"case": "grouped_total", "mode": "fast", "events": 16368, "bytes": 1055915, "native": {}}
+{"case": "grouped_total", "mode": "decode", "events": 18065, "bytes": 1129130, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}}
+{"case": "grouped_total", "mode": "fused", "events": 143, "bytes": 5920, "native": {"parsed": 1, "declined": 0, "materialized": 0, "projected": 1, "reused": 1}}
+{"case": "distances", "mode": "stock", "events": 1053991, "bytes": 34536807, "native": {}}
+{"case": "distances", "mode": "fast", "events": 1027196, "bytes": 33402875, "native": {}}
+{"case": "distances", "mode": "decode", "events": 1028893, "bytes": 33476090, "native": {"parsed": 1, "declined": 0, "materialized": 1, "projected": 0, "reused": 1}}
+{"case": "distances", "mode": "fused", "events": 155, "bytes": 6304, "native": {"parsed": 1, "declined": 0, "materialized": 0, "projected": 1, "reused": 1}}
