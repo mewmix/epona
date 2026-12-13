@@ -440,3 +440,33 @@ def test_shared_projection_arena_layout():
     assert _json_projection(("amount",), ("active",))[0][3][0] == 3
     with pytest.raises(ValueError):
         _json_projection(("a", "b", "c"))
+
+
+@pytest.mark.skipif(not hasattr(hook, "_json_scanner_known_hash"),
+                    reason="known-hash experiment is specific to CPython 3.12")
+def test_known_hash_scanner_parity():
+    """No cross-document memo, preserve duplicate-key order and nested collisions."""
+    scanner = hook._json_scanner_known_hash(json._default_decoder.scan_once)
+    # Identical length and boundary bytes collide in the document front cache.
+    a, b = "attribute-one-z", "attribute-two-z"
+    row = {a: {b: 1, a: 2}, b: [3, {a: 4, b: 5}],
+           "unicode🍎": "value", "pad": "x" * 64}
+    payload = json.dumps([row] * 48, ensure_ascii=False)
+    payload = payload.replace('"attribute-one-z": 4', '"attribute-one-z": 1, "attribute-one-z": 4')
+    reference = json.loads(payload)
+    before = hook._json_stats()["materialized"]
+    value, end = scanner(payload + "  ", 0)
+    assert value == reference and end == len(payload)
+    assert repr(value) == repr(reference)
+    assert hook._json_stats()["materialized"] == before + 1
+    first = next(iter(value[0]))
+    assert first is next(iter(value[1]))
+    other, _ = scanner(payload, 0)
+    assert first is not next(iter(other[0]))
+    for bad in (payload + "!", payload[:-1], payload.replace('"value"', 'NaN')):
+        def result(call):
+            try:
+                return repr(call(bad, 0))
+            except Exception as exc:
+                return type(exc), str(exc), getattr(exc, "pos", None)
+        assert result(scanner) == result(json._default_decoder.scan_once)

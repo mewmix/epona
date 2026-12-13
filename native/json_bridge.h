@@ -13,6 +13,9 @@ extern "C" {
 PyObject *ep_json_validate(PyObject *, PyObject *);
 PyObject *ep_json_provider(PyObject *, PyObject *);
 PyObject *ep_json_scanner(PyObject *, PyObject *);
+#if PY_VERSION_HEX >= 0x030C0000 && PY_VERSION_HEX < 0x030D0000
+PyObject *ep_json_scanner_known_hash(PyObject *, PyObject *);
+#endif
 PyObject *ep_json_stats(PyObject *, PyObject *);
 #ifdef __cplusplus
 }

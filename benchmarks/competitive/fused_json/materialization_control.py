@@ -27,8 +27,9 @@ def worker(mode, rows, calls):
     if mode == "validate":
         fn = hook._json_validate
         expected = True
-    elif mode == "scanner":
-        scanner = hook._json_scanner(json._default_decoder.scan_once)
+    elif mode in ("scanner", "known-hash"):
+        factory = hook._json_scanner if mode == "scanner" else hook._json_scanner_known_hash
+        scanner = factory(json._default_decoder.scan_once)
         fn = lambda data: scanner(data, 0)
         expected = (reference, len(data))
     else:
@@ -52,7 +53,7 @@ def worker(mode, rows, calls):
     assert result == expected
     delta = {k: v-before[k] for k,v in after.items()}
     assert delta["parsed"] == calls+1, delta
-    assert delta["materialized"] == (calls+1 if mode == "scanner" else 0), delta
+    assert delta["materialized"] == (calls+1 if mode != "validate" else 0), delta
     assert delta["projected"] == 0, delta
     return dict(mode=mode, rows=rows, input_bytes=len(data.encode()), digest=digest,
                 first_ns=first, samples_ns=times, native=delta,
@@ -62,7 +63,7 @@ def worker(mode, rows, calls):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--worker", choices=("validate", "scanner"))
+    p.add_argument("--worker", choices=("validate", "scanner", "known-hash"))
     p.add_argument("--rows", type=int, default=4096)
     p.add_argument("--calls", type=int, default=16)
     p.add_argument("--blocks", type=int, default=7)
@@ -76,7 +77,11 @@ def main():
     if args.output is None:
         p.error("--output required")
     rng = random.Random(904)
+    from epona.native_loader import hook
+
     modes = ["validate", "scanner"]
+    if hasattr(hook, "_json_scanner_known_hash"):
+        modes.append("known-hash")
     env = dict(os.environ, EPONA_SIMD_JSON="")
     env.pop("PYTHONPATH", None)
     env["PYTHONNOUSERSITE"] = "1"
@@ -97,6 +102,12 @@ def main():
     report = dict(rows=records, summary=summary,
                   paired_extra_ns=statistics.median(p["scanner"]["warm_ns"]-p["validate"]["warm_ns"] for p in pairs),
                   interpretation="Scanner minus validation includes graph construction and scanner overhead, not an isolated allocation profile.")
+    if "known-hash" in modes:
+        ratios = [p["scanner"]["warm_ns"]/p["known-hash"]["warm_ns"] for p in pairs]
+        report["known_hash_comparison"] = dict(
+            paired_speedup=statistics.median(ratios),
+            ratios=ratios,
+            paired_savings_ns=statistics.median(p["scanner"]["warm_ns"]-p["known-hash"]["warm_ns"] for p in pairs))
     args.output.write_text(json.dumps(report, indent=2)+"\n")
     print(json.dumps(summary, indent=2))
 

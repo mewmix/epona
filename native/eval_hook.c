@@ -3577,6 +3577,9 @@ static PyMethodDef hook_methods[] = {
     {"_json_validate", ep_json_validate, METH_O, NULL},
     {"_json_provider", ep_json_provider, METH_NOARGS, NULL},
     {"_json_scanner", ep_json_scanner, METH_O, NULL},
+#if PY_VERSION_HEX >= 0x030C0000 && PY_VERSION_HEX < 0x030D0000
+    {"_json_scanner_known_hash", ep_json_scanner_known_hash, METH_O, NULL},
+#endif
     {"_json_stats", ep_json_stats, METH_NOARGS, NULL},
 #if EPONA_PY_312
     {"_guarded_lookup_candidate", py_guarded_lookup_candidate, METH_O, NULL},

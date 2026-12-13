@@ -3,6 +3,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <type_traits>
 
 namespace {
 namespace dom = simdjson::dom;
@@ -91,12 +92,17 @@ extern "C" PyObject *ep_json_stats(PyObject *, PyObject *) {
 namespace {
 // Keep repeated names identical within a document, never across documents.
 // The tiny front cache is borrowed from memo, including on hash collisions.
+template<bool KnownHash>
 struct Materializer {
     struct Slot {
         std::string_view bytes;
         PyObject *key = nullptr;
     };
-    Slot cache[128]{};
+    struct HashedSlot : Slot {
+        Py_hash_t hash = 0;
+    };
+    using CacheSlot = std::conditional_t<KnownHash, HashedSlot, Slot>;
+    CacheSlot cache[128]{};
     PyObject *memo = PyDict_New();
     ~Materializer() { Py_XDECREF(memo); }
 
@@ -104,16 +110,37 @@ struct Materializer {
         return PyUnicode_DecodeUTF8(s.data(), Py_ssize_t(s.size()), nullptr);
     }
 
-    PyObject *key(std::string_view s) {
+    PyObject *key(std::string_view s, Py_hash_t &hash) {
         size_t i = s.empty() ? 0 : s.size()*17 + uint8_t(s.front())*7 + uint8_t(s.back());
-        Slot &slot = cache[i % 128];
-        if (slot.key && slot.bytes == s) return slot.key;
+        CacheSlot &slot = cache[i % 128];
+        if (slot.key && slot.bytes == s) {
+            if constexpr (KnownHash) hash = slot.hash;
+            return slot.key;
+        }
         PyObject *k = text(s);
         if (!k) return nullptr;
         PyObject *stored = PyDict_SetDefault(memo, k, k);
         Py_DECREF(k);
-        slot = {s, stored};
+        if (!stored) return nullptr;
+        if constexpr (KnownHash) {
+            hash = PyObject_Hash(stored);
+            if (hash == -1) return nullptr;
+            slot.hash = hash;
+        }
+        slot.bytes = s;
+        slot.key = stored;
         return stored;
+    }
+
+    static int insert(PyObject *out, PyObject *name, PyObject *value, Py_hash_t hash) {
+#if PY_VERSION_HEX >= 0x030C0000 && PY_VERSION_HEX < 0x030D0000
+        // Experiment only on the version whose exported private API is
+        // qualified by the benchmark. The installed scanner uses the
+        // public API. Keys are exact Unicode owned by the document memo.
+        if constexpr (KnownHash) return _PyDict_SetItem_KnownHash(out, name, value, hash);
+#endif
+        (void)hash;
+        return PyDict_SetItem(out, name, value);
     }
 
     PyObject *build(dom::element node, unsigned depth = 0) {
@@ -146,9 +173,12 @@ struct Materializer {
             out = obj.size() > 5 ? _PyDict_NewPresized(Py_ssize_t(obj.size())) : PyDict_New();
             if (out) {
                 for (auto entry : obj) {
-                    PyObject *name = key(entry.key);
+                    Py_hash_t hash = 0;
+                    PyObject *name = key(entry.key, hash);
+                    // Save the hash in a local before descending: recursion
+                    // may replace the same front-cache slot.
                     PyObject *value = name ? build(entry.value, depth+1) : nullptr;
-                    int ok = value ? PyDict_SetItem(out, name, value) : -1;
+                    int ok = value ? insert(out, name, value, hash) : -1;
                     Py_XDECREF(value);
                     if (ok < 0) { Py_CLEAR(out); break; }
                 }
@@ -159,6 +189,7 @@ struct Materializer {
     }
 };
 
+template<bool KnownHash>
 PyObject *scan(PyObject *original, PyObject *const *args, Py_ssize_t n, PyObject *kwargs) {
     int overflow = 0;
     if (n == 2 && !kwargs && PyUnicode_CheckExact(args[0]) &&
@@ -166,7 +197,7 @@ PyObject *scan(PyObject *original, PyObject *const *args, Py_ssize_t n, PyObject
         PyLong_AsLongAndOverflow(args[1], &overflow) == 0 && !overflow && !PyErr_Occurred()) {
         PyObject *value = nullptr;
         if (visit(args[0], [&](dom::element root) {
-            Materializer builder;
+            Materializer<KnownHash> builder;
             if (builder.memo) value = builder.build(root);
             return value != nullptr;
         })) {
@@ -184,10 +215,18 @@ PyObject *scan(PyObject *original, PyObject *const *args, Py_ssize_t n, PyObject
 } // namespace
 
 extern "C" PyObject *ep_json_scanner(PyObject *, PyObject *original) {
-    static PyMethodDef def = {"scan_once", reinterpret_cast<PyCFunction>(scan),
+    static PyMethodDef def = {"scan_once", reinterpret_cast<PyCFunction>(scan<false>),
                               METH_FASTCALL | METH_KEYWORDS, nullptr};
     return PyCFunction_New(&def, original);
 }
+
+#if PY_VERSION_HEX >= 0x030C0000 && PY_VERSION_HEX < 0x030D0000
+extern "C" PyObject *ep_json_scanner_known_hash(PyObject *, PyObject *original) {
+    static PyMethodDef def = {"scan_once", reinterpret_cast<PyCFunction>(scan<true>),
+                              METH_FASTCALL | METH_KEYWORDS, nullptr};
+    return PyCFunction_New(&def, original);
+}
+#endif
 
 #include <unordered_map>
 namespace {
