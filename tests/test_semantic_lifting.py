@@ -177,3 +177,77 @@ def test_prefix_estimate_no_python_comparisons():
         assert comparisons == [0, 1, 2]*256 and hits(membership) == 0
         gc.collect()
         assert membership(rows, [1]*255+[-1]) == 255 and hits(membership) == 1
+
+
+def test_record_and_descriptor_boundaries():
+    from collections import namedtuple
+    events = []
+
+    class Row(namedtuple("Base", "first second value")):
+        def __iter__(self):
+            events.append("unpack")
+            return super().__iter__()
+
+    class Slotted:
+        __slots__ = ("_value",)
+
+        @property
+        def value(self):
+            events.append("property")
+            return self._value
+
+    def attributes(rows):
+        return sum(r.value for r in rows)
+
+    item = Slotted()
+    item._value = 7
+    plain = [(None,"x",1)]*600
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert triples(plain) == 600
+        start = hits(triples)
+        assert triples(plain[:-1]+[Row(0,0,5)]) == 604
+        assert events == ["unpack"] and hits(triples) == start
+        with pytest.raises(ValueError):
+            triples(plain[:-1]+[(1,2)])
+        assert attributes([item]*600) == 4200
+        assert hits(attributes) == 0 and events == ["unpack"]+["property"]*600
+
+
+def test_lifted_child_instrumentation_and_width():
+    values = list(range(512))
+    expected = scalar(values)
+    child = next(c for c in scalar.__code__.co_consts if type(c) is type(scalar.__code__))
+    calls = []
+
+    def trace(frame,event,arg):
+        if frame.f_code is child and event == "call":
+            calls.append(event)
+        return trace
+
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert scalar(values) == expected
+        start = hits(scalar)
+        old = sys.gettrace()
+        try:
+            sys.settrace(trace)
+            assert scalar(values) == expected
+        finally:
+            sys.settrace(old)
+        assert calls and hits(scalar) == start
+        if sys.monitoring.get_tool(4) is None:
+            mon = sys.monitoring
+            mon.use_tool_id(4, "epona-child-check")
+            try:
+                mon.register_callback(4, mon.events.PY_RESUME, lambda *args: calls.append("resume"))
+                mon.set_local_events(4, child, mon.events.PY_RESUME)
+                assert scalar(values) == expected
+                assert calls.count("resume") == len(values) and hits(scalar) == start
+            finally:
+                mon.set_local_events(4, child, 0)
+                mon.register_callback(4, mon.events.PY_RESUME, None)
+                mon.free_tool_id(4)
+        high = range(1<<120,(1<<120)+512)
+        assert scalar(high) == (sum(x*x for x in high),)
+        assert hits(scalar) == start
