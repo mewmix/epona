@@ -773,3 +773,9 @@ Preserved stock profiles and paired process runs for 15 cases including real ups
 ### Fused JSON 10a — Repair projection handle lifetime and requalify fused execution
 
 ASan caught stack-use-after-scope in the range-for over a temporary simdjson_result. Copy the DOM object handle for the loop lifetime. Guard changes to whitespace, encoding and scanner bindings. The instrumented C++ parser, bridge and C hook passed 11 tests after repair, including additional mutation fuzzing, threads, reinstall, tracing and monitoring. The 455 fresh processes and projection controls were repeated. Use unprefixed results instead of pilot-* for projection. All 350 eligible hits verified, 3.38–155.73× fastsimdjson plus Python warm, 4.87× stock distance process. Allocation probe now records 43–170 requests. Tiling saves column storage with essentially neutral time at 65,536 rows. Opt-in panel 77 passes per 3.12–3.15, 32 applicable on 3.11.
+
+### Partial native execution baseline
+
+[Research notes](../../docs/research/PARTIAL_NATIVE_EXECUTION.md) record
+the tree comparison against 43acca0 and the 100-test baseline. Restored
+three missing moments archives from d17294f without changing runtime code.
