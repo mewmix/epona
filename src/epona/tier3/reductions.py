@@ -14,17 +14,20 @@ def _instructions(code):
     return [i for i in normalize_bytecode(code) if i.opname != "NOP"]
 
 
-def _safe_constants(code, allow_child):
+def _safe_constants(code, allow_child, lifted=False):
     if len(code.co_consts) > 16 or len(code.co_code) > 512 or code.co_nlocals > 16:
         return False
     for i, value in enumerate(code.co_consts):
         if value is None or (type(value) is int and -(1 << 63) <= value < 1 << 63):
             continue
-        if (not allow_child or i > 1 or type(value) is not types.CodeType
-                or not value.co_flags & 0x20 or not _safe_constants(value, False)):
+        if lifted and ((type(value) is str and len(value) <= 4096) or
+                       (type(value) is float and value == 0.5)):
+            continue
+        if (not allow_child or i > (2 if lifted else 1) or type(value) is not types.CodeType
+                or not value.co_flags & 0x20 or not _safe_constants(value, False, lifted)):
             return False
         allow_child = False  # Exactly one generator, with or without a leading None.
-    return all(type(name) is str for name in code.co_names) and len(code.co_names) <= 2
+    return all(type(name) is str for name in code.co_names) and len(code.co_names) <= 4
 
 
 def _signature(code):
@@ -35,10 +38,10 @@ def _signature(code):
             code.co_kwonlyargcount, code.co_flags & 0x3af)
 
 
-def reduction(code, namespace, builtins):
+def reduction(code, namespace, builtins, *, lifted=False):
     if (code.co_freevars or code.co_kwonlyargcount or code.co_flags & 0x3ac
             or type(namespace) is not dict or type(builtins) is not dict
-            or not _safe_constants(code, sys.version_info >= (3, 12))):
+            or not _safe_constants(code, sys.version_info >= (3, 12), lifted)):
         return None
     child = next((c for c in code.co_consts if type(c) is types.CodeType), None)
     outer = _instructions(code)
@@ -60,20 +63,26 @@ def reduction(code, namespace, builtins):
     return outer, inner[:stop], child
 
 
+def dependencies(code):
+    names = code.co_names + tuple(name for c in code.co_consts if type(c) is types.CodeType
+                                  for name in c.co_names)
+    return tuple(dict.fromkeys(name for name in names if name != "append"))
+
+
 def bindings_valid(code, namespace, builtins):
-    if "sum" in code.co_names or "range" in code.co_names:
+    names = dependencies(code)
+    if names:
         # A dictionary lookup can run a foreign key's equality method.
         # Bound the proof even in modules with huge generated namespaces.
         if (len(namespace) + len(builtins) > 8192
                 or any(type(key) is not str for d in (namespace, builtins) for key in d)):
             return False
-        for name in code.co_names:
-            if name in ("sum", "range"):
-                value = namespace.get(name, builtins.get(name))
-                if name == "range" and value is not BUILTIN_RANGE:
-                    return False
-                if name == "sum" and not _original_builtin(name, value):
-                    return False
+        for name in names:
+            value = namespace.get(name, builtins.get(name))
+            if name == "range" and value is not BUILTIN_RANGE:
+                return False
+            if name != "range" and not _original_builtin(name, value):
+                return False
     return True
 
 

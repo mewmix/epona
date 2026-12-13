@@ -1,0 +1,2 @@
+https://github.com/mewmix/epona/releases/download/v0.1.0.dev29/epona-0.1.0.dev29-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+4e6768b0fa19f413a63fe9f32942b7f266f809b2b2aa26e428b3a2ffe02be586  /tmp/epona-0.1.0.dev29-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl

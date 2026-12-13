@@ -3,15 +3,15 @@
 
 /* Private GIL-held hook/core bridge. Only the hook inspects container storage.
  * Keep the operation order in sync with aggregation.py and aggregation.zig. */
-#define EPONA_AGGREGATE_PROVIDER "epona.aggregate_provider.v1"
-enum { AG_EQ, AG_LT, AG_LE, AG_GT, AG_GE, AG_WINDOW, AG_PRODUCT, AG_ADD };
-enum { AG_PAIRS = 1, AG_COUNT = 2, AG_SCALAR = 4 };
+#define EPONA_AGGREGATE_PROVIDER "epona.aggregate_provider.v3"
+enum { AG_EQ, AG_LT, AG_LE, AG_GT, AG_GE, AG_WINDOW, AG_PRODUCT, AG_ADD, AG_QUADRATIC, AG_PIECE, AG_VECTOR, AG_DISTANCE, AG_INVERSIONS, AG_OVERLAP, AG_GROUP, AG_SEMI, AG_ANTI };
+enum { AG_PAIRS = 1, AG_COUNT = 2, AG_SCALAR = 4, AG_ZIP = 8, AG_SINGLE = 16, AG_DELTA = 32, AG_FIELD = 64 };
 typedef struct {
     size_t n, m, groups;
     int64_t *keys, *values, *queries, *upper;
 } EponaAggregate;
 
 typedef struct {
-    int (*prepare)(PyObject *, PyObject *, int, int, EponaAggregate *);
+    int (*prepare)(PyObject *, PyObject *, PyObject *, int, int, EponaAggregate *);
 } EponaAggregateProvider;
 #endif

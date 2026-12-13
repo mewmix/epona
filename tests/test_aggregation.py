@@ -424,3 +424,412 @@ def test_decline_generator_effects_and_non_polynomials(isolated_gc):
             assert fn(*args) == reference and hits(fn) == 0
         assert calls([1] * 100, [1] * 100) == [300] * 100
         assert len(seen) == 10000 and hits(calls) == 0
+
+
+def squared_distances(values, centers):
+    return [sum((v - c) ** 2 for v in values) for c in centers]
+
+
+def expanded_distances(values, centers):
+    return [sum([v * v - 2 * v * c + c * c for v in values]) for c in centers]
+
+
+def distances_loop(centers, values):
+    results = []
+    for c in centers:
+        total = 0
+        for v in values:
+            total = total + (c - v) * (c - v)
+        results.append(total)
+    return results
+
+
+def quadratic_total(xs, ys):
+    total = 0
+    for x in xs:
+        for y in ys:
+            total += (x + 2 * y - 3) * (x - y + 7)
+    return total
+
+
+def cancelled(xs, ys):
+    total = 0
+    for x in xs:
+        for y in ys:
+            total += (x + 1) * y - y
+    return total
+
+
+@pytest.mark.parametrize("fn", [squared_distances, expanded_distances, distances_loop, quadratic_total, cancelled])
+def test_moment_admission(fn, isolated_gc):
+    if sys.version_info < (3, 12) and fn in (squared_distances, expanded_distances):
+        pytest.skip("needs inlined comprehension")
+    rng = random.Random(31)
+    cases = []
+    for _ in range(6):
+        xs = [rng.randrange(-(1 << 63), 1 << 63) for _ in range(109)]
+        ys = tuple(rng.choice([-(1 << 63), (1 << 63) - 1, 0, 1]) for _ in range(101))
+        cases.append((xs, ys, fn(xs, ys)))
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False) as runtime:
+        gc.collect()
+        for xs, ys, expected in cases:
+            before = hits(fn)
+            result = fn(xs, ys)
+            assert type(result) is type(expected) and result == expected
+            if sys.version_info >= (3, 12):
+                assert hits(fn) == before + 1
+        report = runtime.tier3.analyze_callable(fn, (xs, ys))
+        if fn is cancelled:
+            assert report["representation"] == "factor" and report["expression"] == "*"
+        else:
+            assert report["representation"] == "moments"
+            if fn is not quadratic_total:
+                assert report["coefficients"] == (0, 0, 0, 1, -2, 1)
+        before = hits(fn)
+        assert fn([], []) == (0 if fn in (quadratic_total, cancelled) else [])
+        assert hits(fn) == before
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_moment_mutation_and_fallback(isolated_gc):
+    events = []
+
+    class Custom(int):
+        def __sub__(self, other):
+            events.append(other)
+            return int(self) - other
+
+    rows = [1] * 109
+    probes = list(range(101))
+    reference = squared_distances(rows, probes)
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert squared_distances(rows, probes) == reference
+        rows[0] = 3
+        probes[0] = 4
+        assert squared_distances(rows, probes)[0] == 108 * 9 + 1
+        assert hits(squared_distances) == 2
+        for v in (True, 1.5, 1 << 100, Custom(7)):
+            rows[-1] = v
+            result = squared_distances(rows, probes)
+            plain = int(v) if type(v) is Custom else v
+            expected = (3 - 4)**2 + 107 * (1 - 4)**2 + (plain - 4)**2
+            assert result[0] == expected and type(result[0]) is type(expected)
+        assert events == probes
+        rows[-1] = None
+        with pytest.raises(TypeError):
+            squared_distances(rows, probes)
+        assert squared_distances([], probes) == [0] * len(probes)
+        assert squared_distances(rows, []) == []
+        assert hits(squared_distances) == 2
+
+
+def test_quadratic_rejections_and_bridge():
+    from epona.tier3.aggregation import match_aggregate
+
+    def cubic(xs, ys):
+        return [sum((x-y)**3 for x in xs) for y in ys]
+
+    def divide(xs, ys):
+        return [sum(x // y for x in xs) for y in ys]
+
+    def callback(xs, ys):
+        return [sum(round(x-y) for x in xs) for y in ys]
+
+    def coefficient_overflow(xs, ys):
+        return [sum((x * (1 << 62)) * 4 + y for x in xs) for y in ys]
+
+    def wrong_slot(xs, ys):
+        total = 0
+        for x in xs:
+            for y in ys:
+                total += (total - y) ** 2
+        return total
+
+    args = ([-(1 << 63)] * 100, [-(1 << 63)] * 100)
+    for fn in (cubic, divide, callback, coefficient_overflow, wrong_slot):
+        assert match_aggregate(fn.__code__, args, fn.__globals__, fn.__builtins__) is None
+
+    provider = hook._aggregate_provider()
+    for bad in (None, (1,), (1 << 90,) * 6, (True,) * 6):
+        assert core._aggregate_region(provider, *args, 8, 0, bad) is GUARD_FALLBACK
+    limit = -(1 << 63)
+    expected = (1 + 2 * limit + 3 * limit**2) * limit * 10000
+    assert core._aggregate_region(provider, *args, 8, 4, (limit,) * 6) == expected
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_randomized_quadratic_identities(isolated_gc):
+    """Generate independent Python bytecode for products and squares of affine forms."""
+    rng = random.Random(679)
+    values = [rng.randrange(-(1 << 63), 1 << 63) for _ in range(100)]
+    queries = tuple(rng.randrange(-(1 << 63), 1 << 63) for _ in range(96))
+
+    def linear():
+        a, b, c = (rng.randint(-20, 20) for _ in range(3))
+        return f"({a} * v + {b} * q + {c})"
+
+    cases = []
+    for i in range(64):
+        a, b = linear(), linear()
+        term = (f"{a} ** 2", f"-{a} * {b}", f"{a} * {b}", f"{a} - {b}")[i % 4]
+        namespace = {}
+        exec(f"def case(values, queries):\n    return [sum({term} for v in values) for q in queries]",
+             namespace)
+        fn = namespace["case"]
+        cases.append((term, fn, fn(values, queries)))
+
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False):
+        for term, fn, expected in cases:
+            gc.collect()
+            assert fn(values, queries) == expected, term
+            assert hits(fn) == 1, term
+
+
+def check_batch(fn, args):
+    expected = fn(*args)
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False):
+        gc.collect()
+        actual = fn(*args)
+        assert type(actual) is type(expected) and actual == expected
+        assert hits(fn) == 1
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+@pytest.mark.parametrize("term", [
+    "abs(v-q)", "abs(2*q-2*v+3)", "max(v-q, 0)**2", "min(v,q)",
+    "min(max(v-q,-3), 7)", "v*v if v <= q else q", "q if q > v else v*q",
+    "v**2 for v in rows if v < q", "max(q-v,0)+max(v-q,0)",
+])
+def test_partition(term, isolated_gc):
+    ns = {}
+    gen = term if " for " in term else term + " for v in rows"
+    exec(f"def case(rows, queries): return [sum({gen}) for q in queries]", ns)
+    rows = [-(1 << 63), (1 << 63)-1, -5, -1, 0, 0, 1, 7, 8] * 16
+    check_batch(ns["case"], (rows, tuple(reversed(rows))))
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_nested_builtin_invalidation(isolated_gc):
+    ns = {}
+    exec("def case(xs, ys): return [sum(abs(x-y) for x in xs) for y in ys]", ns)
+    fn = ns["case"]
+    xs = [3] * 100
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert fn(xs, xs) == [0] * 100
+        assert hits(fn) == 1
+        ns["abs"] = lambda x: 17
+        assert fn(xs, xs) == [1700] * 100
+        assert hits(fn) <= 1
+
+
+def weighted(values, weights, centers):
+    return [sum(w * (v - q)**2 for v, w in zip(values, weights)) for q in centers]
+
+
+def weighted_abs(rows, centers):
+    return [sum(w * abs(v - q) for v, w in rows) for q in centers]
+
+
+def vector(rows, centers):
+    return [sum((x-a)**2 + (y-b)**2 for x, y in rows) for a, b in centers]
+
+
+def bilinear(rows, centers):
+    return [sum(x*a + y*b for x, y in rows) for a, b in centers]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+@pytest.mark.parametrize("fn", [weighted, weighted_abs, vector, bilinear])
+def test_weighted_and_vector(fn, isolated_gc):
+    values = [-(1 << 63), (1 << 63)-1, -6, 0, 0, 5] * 24
+    weights = tuple(reversed(values[2:]))
+    pairs = list(zip(values, weights))
+    if fn is weighted:
+        args = (values + [None], weights, values)
+    else:
+        args = (pairs, values if fn is weighted_abs else pairs[::-1])
+    check_batch(fn, args)
+
+
+def pair_distance(xs):
+    total = 0
+    for i in range(len(xs)):
+        for j in range(i+1, len(xs)):
+            total += abs(xs[j] - xs[i])
+    return total
+
+
+def inversions(xs):
+    total = 0
+    for i in range(len(xs)):
+        for j in range(i+1, len(xs)):
+            if xs[i] > xs[j]:
+                total += 1
+    return total
+
+
+def overlaps(rows, windows):
+    return [sum(1 for a, b in rows if a <= hi and lo <= b) for lo, hi in windows]
+
+
+@pytest.mark.parametrize("fn", [pair_distance, inversions, overlaps])
+def test_order(fn, isolated_gc):
+    if sys.version_info < (3, 12) and fn is overlaps:
+        pytest.skip("requires generator admission")
+    xs = [-(1 << 63), (1 << 63)-1, -6, 0, 0, 5] * 32
+    windows = [(-8, -6), (-6, 0), (0, 0), (1, 6)] * 48
+    check_batch(fn, (windows, windows[::-1]) if fn is overlaps else (xs,))
+
+
+def weighted_overlap(rows, windows):
+    return [sum(w for a, b, w in rows if a <= hi and lo <= b) for lo, hi in windows]
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_overlap_fallback(isolated_gc):
+    rows = [(1, 1, 2), (1, 4, -5), (0, 2, 1 << 62)] * 50
+    windows = [(1, 1), (0, 4), (3, 3)] * 40
+    expected = weighted_overlap(rows, windows)
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert weighted_overlap(rows, windows) == expected
+        assert hits(weighted_overlap) == 1
+        rows[0] = (3, 1, 4)
+        assert weighted_overlap(rows, windows)[1] == expected[1] + 2
+        assert hits(weighted_overlap) == 1
+
+
+def grouped_square(rows, queries):
+    return [sum((v-q)**2 for k, v in rows if k == target) for target, q in queries]
+
+
+def semi(rows, queries):
+    return sum(1 for q in queries if q in rows)
+
+
+def anti(rows, queries):
+    return sum(1 for q in queries if q not in rows)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+@pytest.mark.parametrize("fn", [grouped_square, semi, anti])
+@pytest.mark.parametrize("convert", [int, str, lambda x: bytes([x])])
+def test_joins(fn, convert, isolated_gc):
+    rows = [convert(i % 301) if convert in (int, str) else convert(i % 210) for i in range(400)]
+    probes = rows[::-1] + [convert(251)] * 60
+    if fn is grouped_square:
+        rows = list(zip(rows, [-(1 << 63), 0] * 200))
+        probes = list(zip(probes, [(1 << 63)-1, -7] * 230))
+    check_batch(fn, (rows, probes))
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_derive_statistics():
+    from epona.tier3.aggregation import match_aggregate
+    for fn, required in [(weighted_abs, (0, 1)), (bilinear, (1,)), (grouped_square, (0, 1, 2))]:
+        plan = match_aggregate(fn.__code__, ([], []), fn.__globals__, fn.__builtins__)
+        assert plan.moments.required_orders == required
+        assert plan.moments.grouped == (fn is grouped_square)
+        assert plan.moments.weighted == (fn is weighted_abs)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_algebraic_callback_and_trace_boundaries(isolated_gc):
+    events = []
+
+    class Value(int):
+        def __sub__(self, q):
+            events.append(q)
+            return int(self)-q
+
+    def distance(xs, qs):
+        return [sum(abs(x-q) for x in xs) for q in qs]
+
+    xs, qs = [3]*160, list(range(144))
+    expected = distance(xs, qs)
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert distance(xs, qs) == expected
+        assert hits(distance) == 1
+        xs[-1] = Value(3)
+        assert distance(xs, qs) == expected and events == qs
+        xs[-1] = 1 << 90
+        assert distance(xs, qs)[0] == (1 << 90)+159*3
+        xs[-1] = 3.0
+        assert type(distance(xs, qs)[0]) is float
+        xs[-1] = None
+        assert distance(xs, []) == [] and distance([], qs) == [0]*len(qs)
+        with pytest.raises(TypeError):
+            distance(xs, qs)
+        xs[-1] = 3
+        seen = []
+
+        def trace(frame, event, arg):
+            if frame.f_code is distance.__code__ and event == "call":
+                seen.append(event)
+            return None
+
+        previous = sys.gettrace()
+        try:
+            sys.settrace(trace)
+            assert distance(xs, qs) == expected
+        finally:
+            sys.settrace(previous)
+        assert seen == ["call"] and hits(distance) == 1
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_weighted_shadow_and_mutation(isolated_gc):
+    values, weights, queries = [2]*160, [4]*160, [1]*140
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert weighted(values, weights, queries) == [640]*140
+        weights[-1] = -3
+        assert weighted(values, weights, queries) == [633]*140
+        assert hits(weighted) == 2
+        weights[-1] = None
+        with pytest.raises(TypeError):
+            weighted(values, weights, queries)
+        globals()["zip"] = lambda a, b: [(7, 9)]
+        try:
+            assert weighted(values, weights, queries) == [324]*140
+        finally:
+            del globals()["zip"]
+
+
+def test_moment_bridge_envelope():
+    provider = hook._aggregate_provider()
+    limit = -(1 << 63)
+    x = [limit]*128
+    pairs = [(limit, limit)]*128
+    for c in (1 << 22, -(1 << 22)):
+        expected = (1+2*limit+3*limit**2)*c*limit*128
+        assert core._aggregate_region(provider, pairs, x, 8, 1, (c,)*6) == [expected]*128
+    for c in (-4194305, 4194305):
+        assert core._aggregate_region(provider, pairs, x, 8, 1, (c,)*6) is GUARD_FALLBACK
+    for op, flags, coeff in [(9, 0, (1,)*19), (10, 0, (1,)*12), (14, 0, (1,)*6),
+                             (8, 8, (1,)*6), (9, 0, (False,)*20)]:
+        assert core._aggregate_region(provider, x, x, op, flags, coeff) is GUARD_FALLBACK
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="requires generator admission")
+def test_random_partition_identities(isolated_gc):
+    rng = random.Random(101)
+    rows = [rng.randrange(-100,100) for _ in range(160)]
+    qs = [rng.randrange(-100,100) for _ in range(133)]
+    cases = []
+    for _ in range(32):
+        a, b, c = (rng.randrange(-8,9) for _ in range(3))
+        p = f"({a}*(v-q)+{b})"
+        term = rng.choice((f"abs({p})", f"max({p},{c})**2", f"min(max({p},{c}),8)",
+                           f"min({p}, {c})*(q+v)"))
+        ns = {}
+        exec(f"def case(xs, qs): return [sum({term} for v in xs) for q in qs]", ns)
+        fn = ns["case"]
+        cases.append((term, fn, fn(rows, qs)))
+    with epona.install(enable_zig_jit=False):
+        for term, fn, expected in cases:
+            gc.collect()
+            assert fn(rows, qs) == expected and hits(fn) == 1, term
