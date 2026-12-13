@@ -761,3 +761,7 @@ Use the v4 private snapshot bridge to feed 512-value tiles to Zig, reusing sumI6
 ### Fused JSON 7 — Share document limits and avoid cold schema imports
 
 Apply the same 2,048 character or byte threshold and 8 MiB upper bound to cold admission and attached execution. Eligible complete sums use the existing Tier 3 guard order, with the default scanner available on replay. Bound the query count at 4096. Lazy Tier 2 imports reduced a fresh-process distance probe from 14.46 to 7.70 ms, with five hits each. Small and unsupported cases still pay dispatch overhead. Rechecked 73 JSON and math tests on each 3.12–3.15 and 30 applicable on 3.11. Missing jsonschema in three lean cohorts was resolved through separate test-only directories, then all seven schema tests passed per cohort.
+
+### Fused JSON 8 — Separate upstream decoding gains from pre-existing acceleration
+
+Preserved stock profiles and paired process runs for 15 cases including real upstream functions and three constructed combinations. After fixing a profile module shadowing issue, replaced both entire DSPy and SGLang series with seven new blocks and kept the originals. Eight on/off pairs isolate the scanner. Web3 1.59×, SGLang 1.63× and Ape config 1.80× warm against off. DSPy 0.995× and DBSCAN 1.07× do not substantiate large JSON benefits. No upstream native projection hits. vLLM import failed without torch. No inference or whole-application claim.
