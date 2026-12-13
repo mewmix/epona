@@ -725,3 +725,7 @@ The saved workload status calls success native_execution. Prefer that status and
 ### Semantic lifting 10a — Audit native execution and replay application controls
 
 All 5,880 eligible large-call hits across 3.11–3.15 with matching manual, Zig and stock results. 744 targeted passes and no failures. Includes seeded threshold and width tests and callback and KeyError ordering. Reused the 42-definition pyperformance panel with 1,176 fresh workers and 98 Ape lifecycle runs. Stock divided by precompiled process geomeans were 0.951× and 0.948× on 3.12 and 3.14 and 0.990× on Ape. Preserve the sandboxed Foundry timeout separately. The indexed fixture required its original Matplotlib 3.10.8 dataset. The first staged moment control lacked bitset_reference, so the successful replay used the original script in place. Raw measurements and a standalone integrity audit accompany the replay driver.
+
+### Semantic lifting 10b — Document semantic lifting decisions and reproducibility
+
+Published the upstream, negative, mathematical and independent results separately. Verified links, shell syntax and the saved results with the standard-library audit. Three upstream functions show attributable warm gains, while integer DBSCAN alone establishes a clear enclosing workload win. Keep expanded recognition experimental. Recommend the independent VM fix, separate review of low-cost admission changes, and further work on dispatch and dynamic operations. See docs/research/SEMANTIC_LIFTING_FRONTIER.md.

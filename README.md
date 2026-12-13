@@ -118,6 +118,8 @@ Profitable complete reductions can specialize on the first call. On CPython 3.12
 
 The precompiled path checks both domains on every call. It supports exact lists and tuples, homogeneous integer, text or bytes equality keys, integer range queries and bounded separable integer expressions. Small batches and unsupported inputs use Python. [Supported forms, costs, controls and qualification](docs/research/INDEXED_AGGREGATION.md).
 
+[Experimental record and iterator lifting](docs/research/SEMANTIC_LIFTING_FRONTIER.md) lets selected integer sums reuse these kernels over constant field paths, paired sequences and other guarded inputs. The study reports both the gain from repeated high-dimensional integer distances and the costs on short, floating-point and subclass inputs.
+
 ### Prepared set algebra
 
 On GIL-enabled CPython 3.12 and later, Tier 3 can prepare a shared set universe for repeated algebra in an eligible comprehension or append loop. It recognizes operations such as `[len(rows[i] & rows[j]) for i, j in pairs]` and chooses among stock execution and precompiled dense, sparse, mixed or incidence-based kernels. The native path accepts exact `set` and `frozenset` rows in a list or tuple, with one supported key family across all rows. Supported keys are exact `str`, exact `bytes` and signed 64-bit `int` including Python's Boolean equality rules. Each invocation validates its input and builds a fresh snapshot. `epona lab` reports the estimated preparation cost, selected representation and native backend for an eligible input.
