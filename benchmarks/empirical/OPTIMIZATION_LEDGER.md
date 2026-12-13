@@ -786,3 +786,14 @@ three missing moments archives from d17294f without changing runtime code.
 CPU workloads isolate one large arithmetic prefix in a region-N density
 sweep. Zero Tier 3 hits. See the [boundary review](../../docs/research/PARTIAL_NATIVE_EXECUTION.md)
 for policy versus operation-level exclusions.
+
+### Empty-stack continuation pilot
+
+GIL CPython 3.12.14, compiler-free. [First timing and failed setup attempts](../competitive/results/partial/pilots.txt.gz)
+include the initial uncoalesced experiment at approximate parity. Recoloring
+unique SSA ids removed 150 slot operations. The [pre-gate worker block](../competitive/results/partial/initial.jsonl.gz)
+recorded 240,000 transitions for 240,000 water calls and matched digests.
+The [size sweep](../competitive/results/partial/size.jsonl.gz) guided the
+conservative admission check. Initial C ASan/UBSan run passed 57 focused
+tests. Twelve partial tests passed after adding monitoring and application
+coverage. These pilots precede final qualification.

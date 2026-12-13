@@ -1,5 +1,6 @@
 #define EPONA_DEFINE_OPCODE_TABLES
 #include "py_frame_adapter.h"
+#include "partial.h"
 #include "set_snapshot.h"
 #include "json_bridge.h"
 
@@ -124,6 +125,7 @@ typedef struct {
     uint8_t check_arg_types;
     uint8_t check_elem_kinds;
     int8_t batch_guard; /* -1 set pairs, 0 ordinary, 1 + 2*op + inner for aggregation */
+    uint8_t is_prefix;
 } PicEntry;
 
 /* Lazily allocated ONLY for code objects that actually specialize or reject signatures.
@@ -156,6 +158,8 @@ typedef struct {
 #define META_FLAG_VC_HOOKED    (1u << 2)
 #define META_FLAG_MATH_PROBE   (1u << 3)
 #define META_FLAG_SMALL_BATCH  (1u << 4)
+#define META_FLAG_PREFIX       (1u << 5)
+#define PREFIX_HOT_CALLS 1024u
 
 /* Minimal 24-byte cold metadata attached via PyUnstable_Code_SetExtra. */
 typedef struct {
@@ -216,6 +220,7 @@ static int g_compiler_free = 0;
 static int g_prepared_sequences = 0;
 static int g_set_algebra = 0;
 static int g_guarded_objects = 0;
+static int g_partial_execution = 0;
 static int g_telemetry_level = TELEMETRY_COUNTERS;
 static uint8_t g_supported_opcode[256];
 
@@ -577,6 +582,7 @@ static void clear_entry(PicEntry *entry) {
     entry->native_fn = NULL;
     entry->ctx_fn = NULL;
     entry->ctx_ptr = NULL;
+    entry->is_prefix = 0;
     entry->entry_hits = 0;
     entry->nargs = 0;
     entry->check_arg_types = 0;
@@ -678,12 +684,14 @@ static int is_excluded_module(PyObject *mod_obj) {
     return 0;
 }
 
+#include "partial_312.h"
+
 static int guarded_object_candidate(PyCodeObject *code) {
     return g_guarded_objects && epona_object_lookup_candidate(code);
 }
 
 static int screen_code(PyCodeObject *code, int *has_loop) {
-    if (guarded_object_candidate(code)) {
+    if (guarded_object_candidate(code) || prefix_candidate(code)) {
         *has_loop = 0;
         return 1;
     }
@@ -1873,7 +1881,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         }
     }
     if (meta == &g_ineligible_sentinel) {
-        if (!guarded_object_candidate(code)) {
+        if (!guarded_object_candidate(code) && !prefix_candidate(code)) {
             mark_admission(code, ADMISSION_STATIC);
             return 0;
         }
@@ -1901,7 +1909,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         has_loop = epona_code_likely_has_loop(code);
     }
     if (g_compiler_free && !has_loop && !epona_code_has_sum_name(code) &&
-        !epona_code_may_self_recurse(code) && !guarded_object_candidate(code)) {
+        !epona_code_may_self_recurse(code) && !guarded_object_candidate(code) && !prefix_candidate(code)) {
         mark_admission(code, ADMISSION_COMPILER_FREE);
         return 0;
     }
@@ -1938,7 +1946,7 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
             else if (!screen_code(new_code, &has_loop)) decision = ADMISSION_STATIC;
             else if (g_compiler_free && !has_loop && !epona_code_has_sum_name(new_code) &&
                      !epona_code_may_self_recurse(new_code) &&
-                     !guarded_object_candidate(new_code)) decision = ADMISSION_COMPILER_FREE;
+                     !guarded_object_candidate(new_code) && !prefix_candidate(new_code)) decision = ADMISSION_COMPILER_FREE;
             if (decision == ADMISSION_HOOKED) {
                 if (func->vectorcall == g_default_func_vectorcall) {
                     hook_function(func);
@@ -2119,6 +2127,8 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
 
     if (meta->state == STATE_COLD && g_compile_callback != NULL) {
         if (meta->call_count == 1) {
+            if (prefix_candidate(code)) meta->flags |= META_FLAG_PREFIX;
+            else meta->flags &= ~META_FLAG_PREFIX;
             int nargs = code->co_argcount;
             if (nargs >= 1 && nargs <= 8 &&
                 za_try_fast_match_attach(code, meta, args, nargs, func->func_globals, func->func_builtins)) {
@@ -2141,6 +2151,7 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
             }
         }
         uint32_t thresh = (meta->flags & META_FLAG_HAS_LOOP) ? g_loop_threshold : g_hot_threshold;
+        if ((meta->flags & META_FLAG_PREFIX) && thresh < PREFIX_HOT_CALLS) thresh = PREFIX_HOT_CALLS;
         if (meta->call_count >= thresh) {
             int nargs = code->co_argcount;
             if (meta->spec != NULL && meta->spec->rejected_sig_count > 0) {
@@ -2302,6 +2313,92 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
     return &g_fallback_marker;
 }
 
+#if EPONA_PY_312
+static uint64_t prefix_hits, prefix_rejects, prefix_deopts;
+static uint64_t prefix_guard_ns, prefix_vm_ns, prefix_box_ns;
+
+static PyObject *py_partial_stats(PyObject *self, PyObject *unused) {
+    return Py_BuildValue("{s:K,s:K,s:K,s:K,s:K,s:K}",
+        "transitions", (unsigned long long)prefix_hits,
+        "early_rejects", (unsigned long long)prefix_rejects,
+        "vm_deopts", (unsigned long long)prefix_deopts,
+        "guard_ns", (unsigned long long)prefix_guard_ns,
+        "vm_ns", (unsigned long long)prefix_vm_ns,
+        "materialize_ns", (unsigned long long)prefix_box_ns);
+}
+
+/* No Python callback or tracked allocation between validation and commit.
+ * Any fallible work happens before the thread owns a new frame. */
+static PyObject *run_prefix(PyThreadState *ts, PyFunctionObject *func, PyCodeObject *code,
+                            SpecState *spec, PyObject *const *args, int nargs) {
+    PicEntry *entry = &spec->mono;
+    const EponaPrefix *plan = entry->ctx_ptr;
+    int timed = g_telemetry_level == TELEMETRY_DETAILED;
+    uint64_t start = timed ? now_ns() : 0;
+    uint64_t inputs[8], outputs[EPONA_PREFIX_OUTPUTS];
+    PyObject *boxed[EPONA_PREFIX_OUTPUTS];
+    if (!g_partial_execution || !_PyThreadState_HasStackSpace(ts, code->co_framesize) ||
+        _PyInterpreterState_GetEvalFrameFunc(ts->interp) != _PyEval_EvalFrameDefault ||
+        code->_co_instrumentation_version != ts->interp->monitoring_version ||
+        _Py_atomic_load_relaxed(&ts->interp->ceval.eval_breaker) ||
+        !guards_valid_func(spec, func) || pic_entry_match(entry, args, nargs) != ZA_STATUS_OK)
+        goto reject;
+    for (int i = 0; i < nargs; i++) {
+        if (!PyFloat_CheckExact(args[i])) goto reject;
+        double value = PyFloat_AS_DOUBLE(args[i]);
+        if (!Py_IS_FINITE(value)) goto reject;
+        memcpy(&inputs[i], &value, sizeof(value));
+    }
+    uint64_t ready = timed ? now_ns() : 0;
+    if (!plan->run(plan->program, inputs, outputs)) {
+        prefix_deopts++;
+        g_total_value_deopts++;
+        goto miss;
+    }
+    uint64_t finished = timed ? now_ns() : 0;
+    for (unsigned int i = 0; i < plan->outputs; i++) {
+        double value;
+        memcpy(&value, &outputs[i], sizeof(value));
+        boxed[i] = PyFloat_FromDouble(value);
+        if (!boxed[i]) {
+            while (i) Py_DECREF(boxed[--i]);
+            return NULL;
+        }
+    }
+
+    /* _PyFrame_PushUnchecked consumes func and initializes the empty stack.
+     * The evaluator assumes ownership of the frame and every slot. */
+    Py_INCREF(func);
+    _PyInterpreterFrame *frame = _PyFrame_PushUnchecked(ts, func, nargs + plan->outputs);
+    for (int i = 0; i < nargs; i++) frame->localsplus[i] = Py_NewRef(args[i]);
+    for (unsigned int i = 0; i < plan->outputs; i++) frame->localsplus[nargs+i] = boxed[i];
+    frame->prev_instr = _PyCode_CODE(code) + plan->resume_byte / 2 - 1;
+    entry->entry_hits++;
+    prefix_hits++;
+    if (g_telemetry_level >= TELEMETRY_COUNTERS) {
+        spec->hits++;
+        g_total_native_hits++;
+    }
+    if (timed) {
+        uint64_t end = now_ns();
+        prefix_guard_ns += ready - start;
+        prefix_vm_ns += finished - ready;
+        prefix_box_ns += end - finished;
+        spec->total_native_ns += end - start;
+    }
+    /* The suffix may raise, re-enter or uninstall Epona. Never touch the
+     * PIC, interpret a result sentinel, or retry after this transfer. */
+    return _PyEval_EvalFrameDefault(ts, frame, 0);
+
+reject:
+    prefix_rejects++;
+miss:
+    spec->guard_fails++;
+    g_total_guard_fails++;
+    return &g_fallback_marker;
+}
+#endif
+
 static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
     PyThreadState *tstate,
     PyFunctionObject *func,
@@ -2321,9 +2418,11 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
 
     SpecState *spec = meta->spec;
 #if EPONA_PY_312
+    PicEntry *mono = &spec->mono;
+    if (EPONA_UNLIKELY(mono->is_prefix))
+        return run_prefix(tstate, func, code, spec, args, nargs);
     /* A boxed lookup owns no escaping temporaries and cannot call Python.
      * Its complete guards subsume the generic mono entry's argument checks. */
-    PicEntry *mono = &spec->mono;
     if (EPONA_UNLIKELY(g_guarded_objects && mono->ctx_fn == run_guarded_lookup &&
                        spec->pic_count == 1 && !mono->dep_count &&
                        !(spec->guard_mask & ~(GUARD_BIT_GLOBALS | GUARD_BIT_BUILTINS)) &&
@@ -2791,7 +2890,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
         "compile_callback", "profile_callback", "fallback_sentinel",
         "hot_threshold", "loop_threshold", "profile_only", "measure_time",
         "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", "set_algebra",
-        "admission_diagnostics", "guarded_objects", "math_callback", NULL
+        "admission_diagnostics", "guarded_objects", "math_callback", "partial_execution", NULL
     };
     PyObject *compile_cb = Py_None, *math_cb = Py_None;
     PyObject *profile_cb = Py_None;
@@ -2806,14 +2905,14 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     int prepared_sequences = 0;
     int set_algebra = 0;
     int admission_diagnostics = 0;
-    int guarded_objects = 0;
+    int guarded_objects = 0, partial_execution = 0;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "|OOOIIppiOpppppO", kwlist,
+            args, kwargs, "|OOOIIppiOpppppOp", kwlist,
             &compile_cb, &profile_cb, &fb_sentinel,
             &hot_thresh, &loop_thresh, &profile_only, &measure_time,
             &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences, &set_algebra,
-            &admission_diagnostics, &guarded_objects, &math_cb)) {
+            &admission_diagnostics, &guarded_objects, &math_cb, &partial_execution)) {
         return NULL;
     }
 
@@ -2871,6 +2970,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     g_compiler_free = compiler_free;
     g_prepared_sequences = prepared_sequences;
     g_set_algebra = set_algebra;
+    g_partial_execution = partial_execution && compiler_free && !use_pep523 && EPONA_PY_312;
     g_guarded_objects = guarded_objects && EPONA_PY_312;
     g_admission_diagnostics = admission_diagnostics;
     if (telemetry_level >= TELEMETRY_OFF && telemetry_level <= TELEMETRY_DETAILED) {
@@ -3265,6 +3365,17 @@ static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObje
     void *fn = NULL;
     ZaCtxNativeFn ctx_fn = NULL;
     const void *ctx_ptr = NULL;
+    int prefix = 0;
+#if EPONA_PY_312
+    if (PyCapsule_IsValid(capsule, EPONA_PREFIX_CAP)) {
+        ctx_ptr = PyCapsule_GetPointer(capsule, EPONA_PREFIX_CAP);
+        if (!ctx_ptr || !prefix_shape((PyCodeObject *)code_obj, ctx_ptr)) {
+            PyErr_SetString(PyExc_ValueError, "invalid scalar prefix boundary");
+            return NULL;
+        }
+        prefix = 1;
+    } else
+#endif
     if (PyCapsule_IsValid(capsule, "epona.native_fn")) {
         fn = PyCapsule_GetPointer(capsule, "epona.native_fn");
         if (!fn) return NULL;
@@ -3365,6 +3476,7 @@ static PyObject *py_attach_native_capsule(PyObject *self, PyObject *args, PyObje
     ent->native_fn = (ZigNativeFn)fn;
     ent->ctx_fn = ctx_fn;
     ent->ctx_ptr = ctx_ptr;
+    ent->is_prefix = (uint8_t)prefix;
     ent->library = Py_NewRef(capsule);
     ent->dependencies = (dependencies != Py_None && PyTuple_GET_SIZE(dependencies)) ? Py_NewRef(dependencies) : NULL;
     ent->dep_vec = dep_vec;
@@ -3520,7 +3632,8 @@ static PyObject *py_admission_status(PyObject *self, PyObject *code_obj) {
     SpecState *spec = meta ? meta->spec : NULL;
     return Py_BuildValue("{s:I,s:I,s:I,s:K,s:K,s:z,s:i,s:O}",
         "flags", flags, "observed_calls", meta ? meta->call_count : 0,
-        "threshold", meta && (meta->flags & META_FLAG_HAS_LOOP) ? g_loop_threshold : g_hot_threshold,
+        "threshold", meta && (meta->flags & META_FLAG_PREFIX) && g_hot_threshold < PREFIX_HOT_CALLS
+                     ? PREFIX_HOT_CALLS : meta && (meta->flags & META_FLAG_HAS_LOOP) ? g_loop_threshold : g_hot_threshold,
         "native_hits", (unsigned long long)(spec ? spec->hits : 0),
         "guard_fails", (unsigned long long)(spec ? spec->guard_fails : 0),
         "static_reason", detail.reason, "opcode", detail.opcode,
@@ -3556,6 +3669,10 @@ static PyObject *py_get_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
 
 static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     (void)self;
+#if EPONA_PY_312
+    prefix_hits = prefix_rejects = prefix_deopts = 0;
+    prefix_guard_ns = prefix_vm_ns = prefix_box_ns = 0;
+#endif
     g_total_eval_calls = 0;
     g_total_native_hits = 0;
     g_total_guard_fails = 0;
@@ -3595,6 +3712,10 @@ static PyMethodDef hook_methods[] = {
     {"uninstall", py_uninstall, METH_NOARGS, "Uninstall PEP 523 eval-frame hook."},
     {"set_enabled", py_set_enabled, METH_O, "Enable or pause eval-frame hook."},
     {"attach_native", (PyCFunction)py_attach_native, METH_VARARGS | METH_KEYWORDS, "Attach compiled Zig native function."},
+#if EPONA_PY_312
+    {"_prefix_candidate", py_prefix_candidate, METH_O, NULL},
+    {"partial_stats", py_partial_stats, METH_NOARGS, "Scalar prefix outcomes and detailed timings."},
+#endif
     {"attach_native_capsule", (PyCFunction)py_attach_native_capsule, METH_VARARGS | METH_KEYWORDS, "Attach direct C-ABI ZigNativeFn PyCapsule."},
     {"attach_callable", (PyCFunction)py_attach_callable, METH_VARARGS | METH_KEYWORDS, "Attach fast C callable."},
     {"reject_signature", py_reject_signature, METH_VARARGS, "Reject one observed argument signature without blacklisting code."},

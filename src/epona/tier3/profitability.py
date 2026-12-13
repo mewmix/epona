@@ -154,6 +154,7 @@ def evaluate_profitability(
     path: str,  # "kernel" | "warm" | "cold"
     call_count: int = 16,
     hot_threshold: int = 16,
+    prefix_constants: int | None = None,
 ) -> ProfitabilityDecision:
     """Decide whether specializing `ir` on `path` has positive expected net utility."""
     has_loop, is_recursive, arith_ops, math_ops, subscr_ops, allocations, est_trips = _analyze_ir_work(ir, sample_args)
@@ -210,10 +211,19 @@ def evaluate_profitability(
         t_compile = _T_COMPILE_COLD_NS
         t_attach = _T_ATTACH_WARM_NS
 
+    if prefix_constants is not None:
+        # 3.12 compiler-free prefix sweep and water-density capture. Arithmetic
+        # already specialized by CPython costs less than generic Python ops.
+        # Account for VM dispatch, constants, frame transfer and local boxing.
+        saving_ns = (7.0 - 3.5) * arith_ops - 2.0 * prefix_constants - 55.0 - t_unbox
+        saving_ns -= 6.0 * len(ir.return_tuple_types) + guard_cost
+        t_attach = 300_000.0 + 30_000.0 * arith_ops
     utility_ns = expected_calls * saving_ns - t_compile - t_attach
 
     reason = ""
-    if saving_ns <= 0.0:
+    if prefix_constants is not None and utility_ns <= 0:
+        reason = f"prefix preparation exceeds expected savings ({utility_ns:.0f} ns)"
+    elif saving_ns <= 0.0:
         reason = (f"negative per-call saving ({saving_ns:.1f} ns/call; "
                   f"ops={arith_ops}, math={math_ops}, loop={has_loop})")
     elif not (path in ("kernel", "warm") or has_loop or is_recursive or math_ops >= 2

@@ -65,6 +65,7 @@ class AccelConfig:
         "enable_prepared_sequences",
         "enable_set_algebra",
         "enable_guarded_objects",
+        "enable_partial_execution",
         "enable_gil_release",
         "gil_release_min_work",
         "measure_native_time",
@@ -98,6 +99,7 @@ class AccelConfig:
         enable_prepared_sequences: bool = False,
         enable_set_algebra: bool = True,
         enable_guarded_objects: bool = False,
+        enable_partial_execution: bool = False,
         enable_gil_release: bool = True,
         gil_release_min_work: int = 2048,
         measure_native_time: bool = False,
@@ -129,6 +131,7 @@ class AccelConfig:
         self.enable_prepared_sequences = enable_prepared_sequences
         self.enable_set_algebra = enable_set_algebra
         self.enable_guarded_objects = enable_guarded_objects
+        self.enable_partial_execution = enable_partial_execution
         self.enable_gil_release = enable_gil_release
         self.gil_release_min_work = gil_release_min_work
         self.measure_native_time = measure_native_time

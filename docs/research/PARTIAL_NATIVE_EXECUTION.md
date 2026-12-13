@@ -144,3 +144,37 @@ the original math.exp binding, but the default compiler-free policy excludes
 this straight-line whole function. Rebinding the call to arbitrary Python
 also breaks complete lowering. Distinguish policy coverage from unsupported
 semantics when interpreting a speedup.
+
+## Prototype
+
+On GIL CPython 3.12 with a matching native build, use
+`epona.install(enable_partial_execution=True, enable_zig_jit=False)`.
+The flag defaults off. Requires the IR VM and vectorcall mode. The native
+screen accepts at most 4096 bytes with 1–8 positional arguments. It skips
+inline caches and rejects control transfers and exception tables. Only
+exact finite float inputs, float constants and ordered +, -, *, / are
+admitted. Each assignment must produce a new arithmetic value in the next
+unused slot. Aliases, parameter replacement, closures and suspension decline.
+There is one exit immediately before LOAD_GLOBAL with the call NULL bit.
+Normal global and builtin lookup, including dynamic dispatch, stays in Python.
+
+`partial.py` uses the normalized frontend, existing CFG/SSA lifter,
+optimizer and VM compiler. A synthetic tuple return exports up to 16 slots
+without constructing a tuple. The core separately verifies the snapshot
+opcode subset, return shape and output indices. Only this distinct capsule
+has a raw-word output buffer. Ordinary VM tuples retain the eight-item
+limit. The PIC holds the capsule. On attachment the hook independently
+checks the PC, input count and sequential output map against the code object.
+No application or library names enter the matcher.
+
+Before execution the vectorcall path checks tracing, monitoring, headroom,
+the interpreter evaluator, instrumentation version, pending work, exact
+types and current stack space. No prefix load depends on a namespace.
+The GIL remains held. A VM division failure restarts unmodified Python.
+Boxing failure releases any owned floats and propagates the error. On
+success the hook consumes a new function reference in _PyFrame_PushUnchecked,
+retains arguments, transfers fresh floats, leaves remaining slots null and
+sets prev_instr one code unit before the exit. CPython owns cleanup from
+there. The return path never reads specialization state after the suffix.
+Code replacement selects different code extras. Removal and reinstall use
+the hook's existing generation scheme. No snapshots survive an invocation.
