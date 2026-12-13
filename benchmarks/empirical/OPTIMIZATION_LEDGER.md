@@ -721,3 +721,7 @@ Seven fresh-process blocks on 3.12.14 matched all eight result digests across st
 ### Semantic lifting 1b — Honor recorded execution and cost decisions during profile triage
 
 The saved workload status calls success native_execution. Prefer that status and explicit cost decisions to coarse opcode hypotheses. Regenerated 5,554 observations with three existing native controls, two unprofitable and eight below threshold. All 4,597 algebraic source matches and 301 review flags retained.
+
+### Semantic lifting 10a — Audit native execution and replay application controls
+
+All 5,880 eligible large-call hits across 3.11–3.15 with matching manual, Zig and stock results. 744 targeted passes and no failures. Includes seeded threshold and width tests and callback and KeyError ordering. Reused the 42-definition pyperformance panel with 1,176 fresh workers and 98 Ape lifecycle runs. Stock divided by precompiled process geomeans were 0.951× and 0.948× on 3.12 and 3.14 and 0.990× on Ape. Preserve the sandboxed Foundry timeout separately. The indexed fixture required its original Matplotlib 3.10.8 dataset. The first staged moment control lacked bitset_reference, so the successful replay used the original script in place. Raw measurements and a standalone integrity audit accompany the replay driver.

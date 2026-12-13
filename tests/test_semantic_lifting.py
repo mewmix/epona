@@ -251,3 +251,51 @@ def test_lifted_child_instrumentation_and_width():
         high = range(1<<120,(1<<120)+512)
         assert scalar(high) == (sum(x*x for x in high),)
         assert hits(scalar) == start
+
+
+def test_seeded_projection_parity():
+    import random
+
+    rng = random.Random(14159)
+    cases = []
+    for size in (0, 1, 511, 512, 513, 1024):
+        # Mix repeated, boundary and wide inputs. Compute all expectations
+        # outside the active runtime, including results of Python fallback.
+        for bits in (3, 31, 63, 91):
+            xs = [rng.randrange(-(1 << bits), 1 << bits) for _ in range(size)]
+            ys = tuple(reversed(xs))
+            rows = [{"value": x, "outer": ("label", x)} for x in xs]
+            for fn, args in (
+                (scalar, (xs,)), (positions, (ys,)), (nested, (rows,)),
+                (grouped, (rows, xs[:32])), (distance, (xs, ys)),
+                (truncate, (xs, ys[1:])), (dot, (xs, ys)),
+            ):
+                cases.append((fn, args, fn(*args)))
+    with epona.install(enable_zig_jit=False):
+        for fn, args, expected in cases:
+            result = fn(*args)
+            assert type(result) is type(expected)
+            assert result == expected, (fn, len(args[0]))
+
+
+def test_batched_projection_rechecks_each_row_before_running():
+    effects = []
+
+    class Record(dict):
+        def __getitem__(self, key):
+            effects.append(key)
+            return super().__getitem__(key)
+
+    rows = [{"value": 1} for _ in range(1024)]
+    queries = [2]*64
+    with epona.install(enable_zig_jit=False):
+        gc.collect()
+        assert grouped(rows, queries) == [1024]*64 and hits(grouped) == 1
+        rows[0] = Record(value=5)
+        del rows[-1]["value"]
+        with pytest.raises(KeyError) as exc:
+            grouped(rows, queries)
+        assert exc.value.args == ("value",) and effects == ["value"]
+        rows[-1]["value"] = 4
+        assert grouped(rows, queries) == [1035]*64
+        assert effects == ["value"]*65 and hits(grouped) == 1
