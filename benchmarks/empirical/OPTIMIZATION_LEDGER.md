@@ -779,3 +779,10 @@ ASan caught stack-use-after-scope in the range-for over a temporary simdjson_res
 [Research notes](../../docs/research/PARTIAL_NATIVE_EXECUTION.md) record
 the tree comparison against 43acca0 and the 100-test baseline. Restored
 three missing moments archives from d17294f without changing runtime code.
+
+### Partial admission census on b84fe90
+
+[156 frame rows](../competitive/results/partial/census.json.gz) across eight
+CPU workloads isolate one large arithmetic prefix in a region-N density
+sweep. Zero Tier 3 hits. See the [boundary review](../../docs/research/PARTIAL_NATIVE_EXECUTION.md)
+for policy versus operation-level exclusions.

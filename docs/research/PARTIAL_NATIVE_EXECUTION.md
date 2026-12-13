@@ -23,3 +23,124 @@ Local baseline on GIL CPython 3.12.14, Zig 0.14.1 ReleaseFast and GCC
 passed all 100 tests in test_aggregation, test_semantic_lifting,
 test_semantics_guards and test_fused_json. This Python's sysconfig names
 an absent clang, so the build used LDSHARED set in sysconfig to gcc -shared.
+
+## Invocation and exit design
+
+1. Ordinary calls bind arguments in CPython. In PEP 523 mode the interpreter
+   passes an initialized frame to `za_eval_frame`. In the default 3.12+
+   watcher mode `za_func_vectorcall` instead intercepts positional arguments
+   **before** CPython pushes a frame. New functions and an installation-time
+   GC scan feed the static screen. Most functions never acquire a trampoline.
+2. The C screen in py_frame_adapter.h walks deoptimized opcodes and inline
+   cache widths. Code extras hold generation, state and call counts. The
+   cold path can attach an immediate kernel or observe a hot signature.
+3. The Python callback in pipeline.py runs specialized recognizers, static
+   checks and type observation. The frontend normalizes dis instructions.
+   The lifter discovers leaders and reachable blocks, simulates the Python
+   operand stack with registers, references and virtual products, assigns
+   mutable locals to typed slots and joins through merge slots. A forward
+   initialization proof rejects reads without definitions. IR blocks end
+   in jumps, branches, returns or deopt. SSA register lifetimes, interval
+   facts and private product identities are compiler facts, not owned objects.
+4. Optimizations, complete-kernel selection, VM lowering or optional Zig
+   compilation produce attachments. The VM coalesces copies, encodes
+   8-byte instructions and validates operands in the limited-API core.
+   Code metadata owns the PIC, capsule, type references and dependencies.
+   Guards check current argument representations, namespace epochs, closure,
+   type and helper assumptions as required. Borrowed values cannot escape.
+5. The native ABI supplies a result reference or a guard failure. A pending
+   exception must propagate. Otherwise the fallback marker unwinds the
+   dispatcher to the original evaluator or function vectorcall. Success on
+   a PEP 523 path also requires correct frame disposal. No existing deopt
+   carries a Python stack, dirty locals or resume PC. Checked arithmetic,
+   cold raises and speculative virtual objects rely on replay being safe.
+
+### What can cross the boundary
+
+Use an entry prefix ending at an empty stack before a global call. Retain
+every initialized local, including values dead to the suffix, since a
+callback can inspect its caller. Keep arguments by identity. Only fresh
+scalar results need boxing. No cells, handlers, generators, active raised
+error, effectful operations or incoming edges. Handled exception context
+belongs to the thread. No binding in the suffix is a prefix dependency.
+
+| Outcome | Owner and permitted action |
+|---|---|
+| Complete | Existing result ABI and cleanup |
+| Reject | Discard private values, invoke original on untouched inputs |
+| Commit | Transfer owned locals to the original code's frame and enter the evaluator once at the verified PC. Forward its result or exception directly |
+
+The choice of path encodes reason and commit status. No replay bit or
+dynamic snapshot is required on complete paths. There is no safe fallback
+to the start once the evaluator receives the frame.
+
+### Source review
+
+* [PyPy resume data](https://github.com/pypy/pypy/blob/main/rpython/jit/metainterp/resume.py)
+  numbers live boxes and virtuals for reconstruction or blackhole execution.
+  Hot guard exits may acquire bridges. A prefix needs neither trace stitching
+  nor a virtual heap. See [Tracing the Meta-Level](https://doi.org/10.1145/1565824.1565827).
+* [CinderX](https://github.com/facebookincubator/cinderx/blob/main/cinderx/Jit/deopt.cpp)
+  reifies localsplus and stack separately, materializes primitives, handles
+  retained references and distinguishes the PC for periodic work. This
+  motivates the empty-stack cut and a strict pre-commit ownership rule.
+* [LuaJIT](https://github.com/LuaJIT/LuaJIT/blob/v2.1/src/lj_snap.c)
+  snapshots modified slots and frame links, allowing a side trace or stack
+  restore. [V8](https://github.com/v8/v8/blob/main/src/deoptimizer/deoptimizer.cc)
+  translates optimized frames into output frames and defers materialization.
+  Both depend on runtime-owned layouts and safepoints. Entry-only execution
+  avoids OSR, patching machine frames and reconstructing inlined callers.
+* CPython's [optimizer](https://github.com/python/cpython/blob/v3.14.0/Python/optimizer.c)
+  links executor exits and invalidates dependent traces. Its
+  [JIT](https://github.com/python/cpython/blob/v3.14.0/Python/jit.c)
+  emits machine code from stencils. The VM and existing code generations
+  suffice here. No executor registration or interpreter changes are needed.
+
+Reviewed matching Python/ceval.c, frame headers and available bytecodes,
+optimizer and JIT sources at these tags. None promises a portable continuation API.
+
+| CPython source | Frame/evaluator distinction and policy |
+|---|---|
+| [3.11.11](https://github.com/python/cpython/blob/v3.11.11/Include/internal/pycore_frame.h) | f_func, prev_instr, PyObject slots and PEP 523 ownership. Keep existing dispatch. |
+| [3.12.14](https://github.com/python/cpython/blob/v3.12.14/Python/ceval.c) | _PyEval_Vector pushes an owned frame, default evaluation loads prev_instr + 1. [Inline push](https://github.com/python/cpython/blob/v3.12.14/Include/internal/pycore_frame.h) is usable inside the current stack chunk. RESUME checks instrumentation and eval breaker. Restrict the experiment to this minor. |
+| [3.13.5](https://github.com/python/cpython/blob/v3.13.5/Include/internal/pycore_frame.h) | f_executable and instr_ptr designate the next instruction. Re-prove entry and executor interaction before enabling. |
+| [3.14.0](https://github.com/python/cpython/blob/v3.14.0/Include/internal/pycore_interpframe.h) | stackpointer and stack references require explicit ownership conversions. Disabled. |
+| [3.15.0](https://github.com/python/cpython/blob/v3.15.0/Include/internal/pycore_interpframe.h) | Re-audit stack references, tagged values, instruction and iterator layouts independently. Disabled. |
+
+## Admission census
+
+[Stock cProfile plus separate diagnostic replay](../../benchmarks/competitive/results/partial/census.json.gz)
+uses process CPU and the top 30 Python frames per case, excluding the driver.
+Three passes after warmup. The 156 rows include 61 argument-type exclusions,
+43 structural rejections, 16 unsupported operations, 12 call shapes, 8 backend
+misses, 6 global binding failures, 3 exclusions, 3 cost declines, 3 unobserved
+and one local/operand failure. None recorded Tier 3 hits. Tier 1 is separate.
+
+Overlapping potential blockers in those rows were calls 133, attributes 105,
+dynamic type evidence 65, allocation 58, control edges 109, exception tables
+39, mutation 38, iterators/generators 38 and opcodes outside the frontend
+set 99. These are bytecode features and observation flags, not independent
+causes. See each row for actual admission reason, exclusive CPU, calls and
+upper bound on completed scalar prefix work. Profiling overweights calls.
+
+| Leading frame in each transaction | Self ms | Calls | Entry opportunity |
+|---|---:|---:|---|
+| chemicals region selector | 29.06 | 6000 | branches |
+| SymPy dup_mul | 24.79 | 3312 | sequences |
+| Packaging Version constructor | 22.47 | 2400 | receiver |
+| eth-utils checksum generator | 19.65 | 24600 | suspension |
+| NetworkX triangle generator expression | 16.89 | 4560 | suspension |
+| Babel locale lookup | 14.77 | 9600 | receiver |
+| Django escape | 12.18 | 4800 | objects |
+| pyperformance nbody advance | 2.73 | 3 | loop |
+
+The highest payoff under the proposed contract is the selector's callee
+`chemicals.iapws.iapws97_region3_n` (11.36 ms, 6,000 calls). It has 155
+operations before byte offset 984 of 1022, two float inputs, 13 stores and
+one transition. No other row had more than four such operations. This is a
+targeted region-N water-density sweep, not a random sample of applications.
+The baseline with JIT disabled recorded zero hits. The lifter can recognize
+the original math.exp binding, but the default compiler-free policy excludes
+this straight-line whole function. Rebinding the call to arbitrary Python
+also breaks complete lowering. Distinguish policy coverage from unsupported
+semantics when interpreting a speedup.
