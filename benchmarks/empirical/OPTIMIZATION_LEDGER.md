@@ -741,3 +741,7 @@ The 126 parser selection workers succeeded. Median parser-only Twitter, CITM and
 ### Fused JSON 2 — Encapsulate SIMD parsing in the versioned hook
 
 Statically compile the C++17 parser object into the existing CPython hook. A GIL-held C ABI runs one complete batch within an exclusive thread-local tape lease. Reentry declines, reuse is limited to 2 MiB inputs, larger inputs through 8 MiB use a temporary parser. Nulls, invalid Unicode, trailing input, reuse after rejection and four caller threads exercised on Linux 3.12. The core retains its abi3 interface. Other wheel targets require verification.
+
+### Fused JSON 3 — Guard the default Tier 1 scanner and materialize exact Python values
+
+Opt-in EPONA_SIMD_JSON=decode leaves standard loads, hooks, bytes decoding and diagnostics with CPython. Restricted to default exact scanner settings, offset zero, at least 2048 characters and bounded containers. Memoized keys are local to one document. Restores only the owned scanner and yields to the decimal experiment. The 3.12 pilot recorded ten native calls each and 2.28× Twitter, 3.37× Canada and 2.42× CITM CPU gains. Four tests passed per version including 240 generated documents and corruptions, unsupported numbers, encoding, nesting, callbacks and ownership. Competitive costs measured separately.

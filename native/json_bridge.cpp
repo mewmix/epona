@@ -86,3 +86,104 @@ extern "C" PyObject *ep_json_stats(PyObject *, PyObject *) {
         "materialized", metrics.materialized, "projected", metrics.projected,
         "reused", metrics.reused);
 }
+
+namespace {
+// Keep repeated names identical within a document, never across documents.
+// The tiny front cache is borrowed from memo, including on hash collisions.
+struct Materializer {
+    struct Slot {
+        std::string_view bytes;
+        PyObject *key = nullptr;
+    };
+    Slot cache[128]{};
+    PyObject *memo = PyDict_New();
+    ~Materializer() { Py_XDECREF(memo); }
+
+    static PyObject *text(std::string_view s) {
+        return PyUnicode_DecodeUTF8(s.data(), Py_ssize_t(s.size()), nullptr);
+    }
+
+    PyObject *key(std::string_view s) {
+        size_t i = s.empty() ? 0 : s.size()*17 + uint8_t(s.front())*7 + uint8_t(s.back());
+        Slot &slot = cache[i % 128];
+        if (slot.key && slot.bytes == s) return slot.key;
+        PyObject *k = text(s);
+        if (!k) return nullptr;
+        PyObject *stored = PyDict_SetDefault(memo, k, k);
+        Py_DECREF(k);
+        slot = {s, stored};
+        return stored;
+    }
+
+    PyObject *build(dom::element node, unsigned depth = 0) {
+        switch (node.type()) {
+            case Kind::STRING: return text(node.get_string().value_unsafe());
+            case Kind::INT64: return PyLong_FromLongLong(node.get_int64().value_unsafe());
+            case Kind::UINT64: return PyLong_FromUnsignedLongLong(node.get_uint64().value_unsafe());
+            case Kind::DOUBLE: return PyFloat_FromDouble(node.get_double().value_unsafe());
+            case Kind::BOOL: return PyBool_FromLong(node.get_bool().value_unsafe());
+            case Kind::NULL_VALUE: return Py_NewRef(Py_None);
+            case Kind::ARRAY:
+            case Kind::OBJECT: break;
+            default: return nullptr;
+        }
+        if (depth >= 128 || Py_EnterRecursiveCall(" while decoding JSON")) return nullptr;
+        PyObject *out;
+        if (node.is_array()) {
+            auto rows = node.get_array().value_unsafe();
+            out = PyList_New(Py_ssize_t(rows.size()));
+            if (out) {
+                Py_ssize_t i = 0;
+                for (auto item : rows) {
+                    PyObject *value = build(item, depth+1);
+                    if (!value) { Py_CLEAR(out); break; }
+                    PyList_SET_ITEM(out, i++, value);
+                }
+            }
+        } else {
+            auto obj = node.get_object().value_unsafe();
+            out = obj.size() > 5 ? _PyDict_NewPresized(Py_ssize_t(obj.size())) : PyDict_New();
+            if (out) {
+                for (auto entry : obj) {
+                    PyObject *name = key(entry.key);
+                    PyObject *value = name ? build(entry.value, depth+1) : nullptr;
+                    int ok = value ? PyDict_SetItem(out, name, value) : -1;
+                    Py_XDECREF(value);
+                    if (ok < 0) { Py_CLEAR(out); break; }
+                }
+            }
+        }
+        Py_LeaveRecursiveCall();
+        return out;
+    }
+};
+
+PyObject *scan(PyObject *original, PyObject *const *args, Py_ssize_t n, PyObject *kwargs) {
+    int overflow = 0;
+    if (n == 2 && !kwargs && PyUnicode_CheckExact(args[0]) &&
+        PyUnicode_GET_LENGTH(args[0]) >= 2048 && PyLong_CheckExact(args[1]) &&
+        PyLong_AsLongAndOverflow(args[1], &overflow) == 0 && !overflow && !PyErr_Occurred()) {
+        PyObject *value = nullptr;
+        if (visit(args[0], [&](dom::element root) {
+            Materializer builder;
+            if (builder.memo) value = builder.build(root);
+            return value != nullptr;
+        })) {
+            // raw_decode must stop before trailing JSON whitespace.
+            Py_ssize_t end = PyUnicode_GET_LENGTH(args[0]);
+            while (end && PyUnicode_READ_CHAR(args[0], end-1) <= 32) --end;
+            ++metrics.materialized;
+            return Py_BuildValue("(Nn)", value, end);
+        }
+        if (PyErr_ExceptionMatches(PyExc_RecursionError)) PyErr_Clear();
+        if (PyErr_Occurred()) return nullptr;
+    }
+    return PyObject_Vectorcall(original, args, size_t(n), kwargs);
+}
+} // namespace
+
+extern "C" PyObject *ep_json_scanner(PyObject *, PyObject *original) {
+    static PyMethodDef def = {"scan_once", reinterpret_cast<PyCFunction>(scan),
+                              METH_FASTCALL | METH_KEYWORDS, nullptr};
+    return PyCFunction_New(&def, original);
+}
