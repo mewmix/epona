@@ -9,6 +9,12 @@
 
 extern void za_fold_column(EponaAggregate *, size_t);
 extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int, const int64_t *);
+extern int za_convolve_i64_fast(const int64_t *a, size_t na, const int64_t *b, size_t nb,
+                                int64_t *out, size_t out_len, uint8_t mode, uint8_t algo,
+                                uint8_t variant, uint8_t *out_num_primes);
+extern int za_convolve_i64_to_i256_limbs(const int64_t *a, size_t na, const int64_t *b, size_t nb,
+                                         uint64_t *out_limbs, size_t out_len, uint8_t mode,
+                                         uint8_t algo, uint8_t variant, uint8_t *out_num_primes);
 
 static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
     PyObject *capsule, *rows, *queries, *coeffs = NULL, *weights = NULL;
@@ -1919,6 +1925,274 @@ static PyObject *py_make_recurrence_kernel(PyObject *m, PyObject *args) {
     return cap;
 }
 
+/* =========================================================================
+ * Exact Integer Convolution & Correlation (Zig NTT / Direct / Karatsuba)
+ * ========================================================================= */
+
+#define CONV_FLAG_STRIP_TRAILING      1
+#define CONV_FLAG_EMPTY_RETURNS_EMPTY 2
+#define CONV_FLAG_HAS_LEN_ARG         4
+#define CONV_FLAG_STRIP_LEADING       8
+
+typedef struct {
+    uint8_t mode;
+    uint8_t flags;
+    uint8_t algo;
+    uint8_t variant;
+} ZaConvolvePlan;
+
+typedef struct {
+    ZaCtxKernel header;
+    ZaConvolvePlan plan;
+} ZaConvolveCapsule;
+
+static PyObject *za_box_i256_limbs(PyObject *module, const uint64_t limbs[4]) {
+    if (limbs[1] == 0 && limbs[2] == 0 && limbs[3] == 0 && limbs[0] <= (uint64_t)INT64_MAX) {
+        return PyLong_FromLongLong((long long)limbs[0]);
+    }
+    if (limbs[1] == UINT64_MAX && limbs[2] == UINT64_MAX && limbs[3] == UINT64_MAX &&
+        (int64_t)limbs[0] < 0) {
+        return PyLong_FromLongLong((long long)(int64_t)limbs[0]);
+    }
+    int is_neg = (limbs[3] >> 63) != 0;
+    uint64_t mag[4];
+    if (is_neg) {
+        uint64_t carry = 1;
+        for (int i = 0; i < 4; i++) {
+            uint64_t inv = ~limbs[i];
+            mag[i] = inv + carry;
+            carry = (mag[i] < inv) ? 1 : 0;
+        }
+    } else {
+        for (int i = 0; i < 4; i++) mag[i] = limbs[i];
+    }
+    uint64_t be[4];
+    size_t cnt = 0;
+    for (int i = 3; i >= 0; i--) {
+        if (cnt > 0 || mag[i] != 0) be[cnt++] = mag[i];
+    }
+    if (cnt == 0) return PyLong_FromLong(0);
+    PyObject *pos = za_long_from_limbs(module, be, cnt);
+    if (!pos || !is_neg) return pos;
+    PyObject *neg = PyNumber_Negative(pos);
+    Py_DECREF(pos);
+    return neg;
+}
+
+static int za_unbox_seq_i64(PyObject *seq, int64_t *buf, Py_ssize_t n, int is_list) {
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = is_list ? PyList_GetItem(seq, i) : PyTuple_GetItem(seq, i);
+        if (!item || !PyLong_CheckExact(item)) return 0;
+        int overflow = 0;
+        long long v = PyLong_AsLongLongAndOverflow(item, &overflow);
+        if (overflow != 0 || (v == -1 && PyErr_Occurred())) {
+            if (PyErr_Occurred()) PyErr_Clear();
+            return 0;
+        }
+        buf[i] = (int64_t)v;
+    }
+    return 1;
+}
+
+static PyObject *za_eval_convolve_core(
+    PyObject *module,
+    PyObject *a_obj,
+    PyObject *b_obj,
+    Py_ssize_t explicit_out_len,
+    const ZaConvolvePlan *plan
+) {
+    int a_list = PyList_CheckExact(a_obj);
+    int b_list = PyList_CheckExact(b_obj);
+    if ((!a_list && !PyTuple_CheckExact(a_obj)) || (!b_list && !PyTuple_CheckExact(b_obj))) {
+        return za_return_fallback(module);
+    }
+    Py_ssize_t na = a_list ? PyList_Size(a_obj) : PyTuple_Size(a_obj);
+    Py_ssize_t nb = b_list ? PyList_Size(b_obj) : PyTuple_Size(b_obj);
+    if (na < 0 || nb < 0) {
+        if (PyErr_Occurred()) PyErr_Clear();
+        return za_return_fallback(module);
+    }
+    if (na == 0 || nb == 0) {
+        if (plan->flags & CONV_FLAG_EMPTY_RETURNS_EMPTY) return PyList_New(0);
+        return za_return_fallback(module);
+    }
+    if (na > (1 << 21) || nb > (1 << 21)) {
+        return za_return_fallback(module);
+    }
+    Py_ssize_t out_len = (explicit_out_len >= 0) ? explicit_out_len : (na + nb - 1);
+    if (out_len <= 0 || out_len > (1 << 22)) {
+        return za_return_fallback(module);
+    }
+
+    int64_t stack_a[256], stack_b[256];
+    int64_t *a_buf = (na <= 256) ? stack_a : (int64_t *)PyMem_Malloc((size_t)na * sizeof(int64_t));
+    int64_t *b_buf = (nb <= 256) ? stack_b : (int64_t *)PyMem_Malloc((size_t)nb * sizeof(int64_t));
+    if (!a_buf || !b_buf) {
+        if (a_buf && a_buf != stack_a) PyMem_Free(a_buf);
+        if (b_buf && b_buf != stack_b) PyMem_Free(b_buf);
+        return za_return_fallback(module);
+    }
+
+    if (!za_unbox_seq_i64(a_obj, a_buf, na, a_list) ||
+        !za_unbox_seq_i64(b_obj, b_buf, nb, b_list)) {
+        if (a_buf != stack_a) PyMem_Free(a_buf);
+        if (b_buf != stack_b) PyMem_Free(b_buf);
+        return za_return_fallback(module);
+    }
+
+    int64_t stack_out[512];
+    int64_t *out_i64 = (out_len <= 512)
+        ? stack_out
+        : (int64_t *)PyMem_Malloc((size_t)out_len * sizeof(int64_t));
+    if (!out_i64) {
+        if (a_buf != stack_a) PyMem_Free(a_buf);
+        if (b_buf != stack_b) PyMem_Free(b_buf);
+        return za_return_fallback(module);
+    }
+
+    uint8_t nprimes = 0;
+    int rc = za_convolve_i64_fast(
+        a_buf, (size_t)na, b_buf, (size_t)nb,
+        out_i64, (size_t)out_len,
+        plan->mode, plan->algo, plan->variant, &nprimes
+    );
+
+    PyObject *result = NULL;
+    if (rc >= 1) {
+        Py_ssize_t start = 0, end = out_len;
+        if (plan->flags & CONV_FLAG_STRIP_TRAILING) {
+            while (end > 1 && out_i64[end - 1] == 0) end--;
+        } else if (plan->flags & CONV_FLAG_STRIP_LEADING) {
+            while (start < end && out_i64[start] == 0) start++;
+        }
+        Py_ssize_t actual = end - start;
+        result = PyList_New(actual);
+        if (result) {
+            for (Py_ssize_t i = 0; i < actual; i++) {
+                PyObject *v = PyLong_FromLongLong((long long)out_i64[start + i]);
+                if (!v) { Py_DECREF(result); result = NULL; break; }
+                PyList_SetItem(result, i, v);
+            }
+        }
+    } else if (rc == 0) {
+        /* Output exceeds signed i64: use exact i256 multi-prime limb path */
+        uint64_t *limbs = (uint64_t *)PyMem_Malloc((size_t)out_len * 4 * sizeof(uint64_t));
+        if (limbs) {
+            int rc2 = za_convolve_i64_to_i256_limbs(
+                a_buf, (size_t)na, b_buf, (size_t)nb,
+                limbs, (size_t)out_len,
+                plan->mode, plan->algo, plan->variant, &nprimes
+            );
+            if (rc2 >= 1) {
+                Py_ssize_t start = 0, end = out_len;
+                if (plan->flags & CONV_FLAG_STRIP_TRAILING) {
+                    while (end > 1) {
+                        const uint64_t *l = limbs + (size_t)(end - 1) * 4;
+                        if (l[0] | l[1] | l[2] | l[3]) break;
+                        end--;
+                    }
+                } else if (plan->flags & CONV_FLAG_STRIP_LEADING) {
+                    while (start < end) {
+                        const uint64_t *l = limbs + (size_t)start * 4;
+                        if (l[0] | l[1] | l[2] | l[3]) break;
+                        start++;
+                    }
+                }
+                Py_ssize_t actual = end - start;
+                result = PyList_New(actual);
+                if (result) {
+                    for (Py_ssize_t i = 0; i < actual; i++) {
+                        PyObject *v = za_box_i256_limbs(module, limbs + (size_t)(start + i) * 4);
+                        if (!v) { Py_DECREF(result); result = NULL; break; }
+                        PyList_SetItem(result, i, v);
+                    }
+                }
+            }
+            PyMem_Free(limbs);
+        }
+    }
+
+    if (out_i64 != stack_out) PyMem_Free(out_i64);
+    if (a_buf != stack_a) PyMem_Free(a_buf);
+    if (b_buf != stack_b) PyMem_Free(b_buf);
+    if (result) return result;
+    if (PyErr_Occurred()) {
+        if (!PyErr_ExceptionMatches(PyExc_MemoryError)) return NULL;
+        PyErr_Clear();
+    }
+    return za_return_fallback(module);
+}
+
+static PyObject *abi_eval_convolve_plan(
+    const void *ctx,
+    PyObject *const *args,
+    Py_ssize_t nargs,
+    PyObject *globals,
+    int *guard_failed
+) {
+    (void)globals;
+    if (!g_core_module_ref || ctx == NULL) { *guard_failed = 1; return NULL; }
+    const ZaConvolvePlan *plan = (const ZaConvolvePlan *)ctx;
+    Py_ssize_t explicit_out_len = -1;
+    if (plan->flags & CONV_FLAG_HAS_LEN_ARG) {
+        if (nargs != 3 || !PyLong_CheckExact(args[2])) { *guard_failed = 1; return NULL; }
+        int ov = 0;
+        long long v = PyLong_AsLongLongAndOverflow(args[2], &ov);
+        if (ov != 0 || v <= 0 || v > (1 << 22)) {
+            if (PyErr_Occurred()) PyErr_Clear();
+            *guard_failed = 1;
+            return NULL;
+        }
+        explicit_out_len = (Py_ssize_t)v;
+    } else if (nargs != 2) {
+        *guard_failed = 1;
+        return NULL;
+    }
+    return abi_finish(
+        za_eval_convolve_core(g_core_module_ref, args[0], args[1], explicit_out_len, plan),
+        guard_failed
+    );
+}
+
+static PyObject *py_make_convolve_kernel(PyObject *m, PyObject *args) {
+    int mode = 0, flags = 0, algo = 0, variant = 5;
+    if (!PyArg_ParseTuple(args, "ii|ii:make_convolve_kernel", &mode, &flags, &algo, &variant)) {
+        return NULL;
+    }
+    if (mode < 0 || mode > 2 || algo < 0 || algo > 5 || variant < 0 || variant > 5) {
+        PyErr_SetString(PyExc_ValueError, "invalid convolution kernel parameters");
+        return NULL;
+    }
+    ZaConvolveCapsule *obj = (ZaConvolveCapsule *)malloc(sizeof(ZaConvolveCapsule));
+    if (!obj) return PyErr_NoMemory();
+    obj->plan.mode = (uint8_t)mode;
+    obj->plan.flags = (uint8_t)flags;
+    obj->plan.algo = (uint8_t)algo;
+    obj->plan.variant = (uint8_t)variant;
+    obj->header.fn = abi_eval_convolve_plan;
+    obj->header.ctx = &obj->plan;
+    PyObject *cap = PyCapsule_New(obj, "epona.ctx_native_fn", release_ctx_kernel_capsule);
+    if (!cap) { free(obj); return NULL; }
+    Py_INCREF(m);
+    if (PyCapsule_SetContext(cap, m) < 0) { Py_DECREF(m); Py_DECREF(cap); return NULL; }
+    return cap;
+}
+
+static PyObject *py_convolve_exact(PyObject *m, PyObject *args) {
+    PyObject *a_obj, *b_obj;
+    int mode = 0, algo = 0, variant = 5, flags = 0;
+    Py_ssize_t out_len = -1;
+    if (!PyArg_ParseTuple(args, "OO|iniii:_convolve_exact", &a_obj, &b_obj, &mode, &out_len,
+                          &algo, &variant, &flags)) {
+        return NULL;
+    }
+    if (mode < 0 || mode > 2 || algo < 0 || algo > 5 || variant < 0 || variant > 5) {
+        return za_return_fallback(m);
+    }
+    ZaConvolvePlan plan = { (uint8_t)mode, (uint8_t)flags, (uint8_t)algo, (uint8_t)variant };
+    return za_eval_convolve_core(m, a_obj, b_obj, out_len, &plan);
+}
+
 #include "partial.h"
 extern int za_vm_prefix(const void *, const uint64_t *, uint64_t *);
 
@@ -3307,6 +3581,8 @@ static PyMethodDef module_methods[] = {
     {"make_literal_byte_count_kernel", py_make_literal_byte_count_kernel, METH_O, NULL},
     {"make_poly_kernel", py_make_poly_kernel, METH_O, "Create direct C-ABI context-bound Faulhaber degree-2/3 polynomial range-sum kernel capsule."},
     {"make_recurrence_kernel", py_make_recurrence_kernel, METH_VARARGS, "Create direct C-ABI context-bound O(log n) 2-state linear recurrence kernel capsule."},
+    {"make_convolve_kernel", py_make_convolve_kernel, METH_VARARGS, "Create direct C-ABI context-bound exact integer convolution/correlation kernel capsule."},
+    {"_convolve_exact", py_convolve_exact, METH_VARARGS, "Exact integer polynomial convolution and cross-correlation (adaptive Direct/NTT/CRT)."},
     {"try_parse_decimal", py_try_parse_decimal, METH_O, NULL},
     {"try_format_decimal", py_try_format_decimal, METH_O, NULL},
     {"json_parse_decimal", py_json_parse_decimal, METH_O, NULL},

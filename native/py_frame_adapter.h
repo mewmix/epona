@@ -526,7 +526,7 @@ static EPONA_NOINLINE void epona_clear_and_pop_frame(
 /* A cold admission hint only. The Python matcher verifies the entire
  * deoptimized code stream and exception table before attaching. */
 static inline int epona_two_iterators(PyCodeObject *code) {
-    if (Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > (code->co_argcount == 1 ? 3 : 1)) return 0;
+    if (Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 4) return 0;
     const _Py_CODEUNIT *units = _PyCode_CODE(code);
     int loops = 0;
     for (Py_ssize_t i = 0; i < Py_SIZE(code);) {
