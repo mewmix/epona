@@ -208,13 +208,18 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
 
     include = "-I" + include_dir
     target: list[str] = []
+    deployment_flags: list[str] = []
     if sys.platform == "darwin":
         if not env.get("SDKROOT"):
             env["SDKROOT"] = subprocess.check_output(
                 ["xcrun", "--show-sdk-path"], text=True
             ).strip()
         if minimum := env.get("MACOSX_DEPLOYMENT_TARGET") or sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET"):
+            # Resolve one minimum for Zig, C, C++ and the final link. In
+            # particular, standalone clang++ must not default to the host SDK.
+            env["MACOSX_DEPLOYMENT_TARGET"] = minimum
             target = ["-target", f"native-macos.{minimum}"]
+            deployment_flags = [f"-mmacosx-version-min={minimum}"]
 
     linker = shlex.split(sysconfig.get_config_var("LDSHARED") or "gcc -shared")
     built: list[Path] = []
@@ -244,6 +249,7 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
     subprocess.run(
         [
             *linker,
+            *deployment_flags,
             "-O3",
             "-pthread",
             "-fPIC",
@@ -272,7 +278,7 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
             cxx = ["c++"]
         for name in ("vendor/simdjson/simdjson.cpp", "json_bridge.cpp"):
             obj = build_dir / (Path(name).stem + ".o")
-            subprocess.run([*cxx, "-std=c++17", "-DSIMDJSON_EXCEPTIONS=0", "-O3",
+            subprocess.run([*cxx, *deployment_flags, "-std=c++17", "-DSIMDJSON_EXCEPTIONS=0", "-O3",
                             "-fvisibility=hidden", "-fPIC", include, "-c", str(NATIVE_DIR / name),
                             "-o", str(obj)], env=env, check=True)
             cpp_objects.append(str(obj))
@@ -280,6 +286,7 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
         subprocess.run(
             [
                 *linker,
+                *deployment_flags,
                 "-O3",
                 "-fPIC",
                 include,

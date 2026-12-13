@@ -56,7 +56,7 @@ def match(code, args, namespace, builtins):
     witness = (f"    records = json.loads(data)\n    return [{total} for q in queries]"
                if batch else f"    return {total}")
     parameters = "data, queries" if batch else "data"
-    if not (verify(code,parameters,witness,json_import=True) or verify(code,parameters,witness)):
+    if not verify(code,parameters,witness,json_import=None):
         return None
     arena = _json_projection(field[1:],predicate,grouped=grouped)
     provider = hook._json_provider()

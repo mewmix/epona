@@ -87,17 +87,21 @@ def bindings_valid(code, namespace, builtins):
 
 
 def verify(code, parameters, body, *, json_import=False):
-    # Verify a single candidate reconstructed from the normalized reduction.
     # Only compiler-owned tokens, bounded integers and generated slot names
     # enter the witness. Never execute it or interpolate application names.
     source = f"def region({parameters}):\n{body}"
-    # CPython can place NULL on the module load instead of LOAD_ATTR
-    # when the same compilation unit includes the import.
-    if json_import:
-        source = "import json\n" + source
-    constants = compile(source, "<epona reduction>", "exec", dont_inherit=True).co_consts
-    witness = next(c for c in constants if type(c) is types.CodeType) if json_import else constants[0]
-    return _signature(witness) == _signature(code)
+    # None requests both import layouts while sharing the original signature.
+    # CPython can place NULL on the module load instead of LOAD_ATTR when
+    # the same compilation unit includes the import.
+    layouts = (True, False) if json_import is None else (json_import,)
+    expected = _signature(code)
+    for imported in layouts:
+        unit = "import json\n" + source if imported else source
+        constants = compile(unit, "<epona reduction>", "exec", dont_inherit=True).co_consts
+        witness = next(c for c in constants if type(c) is types.CodeType) if imported else constants[0]
+        if _signature(witness) == expected:
+            return True
+    return False
 
 
 def sum_expression(expr, domain, child):

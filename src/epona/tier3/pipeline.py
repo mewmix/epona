@@ -108,8 +108,11 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
-        if (len(sample_args) in (1, 2) and "loads" in code.co_names and "json" in code.co_names
-                and "epona.tier1.json_backend" in sys.modules
+        # Do not import fusion-only recognizers in decode-only mode or
+        # for names that the JSON region matcher would immediately decline.
+        if (len(sample_args) in (1, 2)
+                and code.co_names in (("json", "loads", "sum"), ("sum", "json", "loads"))
+                and getattr(sys.modules.get("epona.tier1.json_backend"), "_active", None) is not None
                 and self._attach_json(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
