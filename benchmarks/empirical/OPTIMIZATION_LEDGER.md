@@ -749,3 +749,7 @@ Opt-in EPONA_SIMD_JSON=decode leaves standard loads, hooks, bytes decoding and d
 ### Fused JSON 4 — Feed required Tier 2 fields to existing Zig aggregations
 
 A private provider consumes NODE_LIST, STRUCT and leaf paths in the schema arena. One validated DOM feeds bounded native i64 columns, Boolean selection and grouped query IDs with duplicate and order preservation. The existing operation 8/14 Zig bridge owns reduction and boxing. Five tests pass on 3.12 including escaped duplicate names, ignored malformed subtrees and missing or out-of-range fields. Seven nested-column batches each verified ten native hits per path. Floating-point and arbitrary validator execution remain outside the proof.
+
+### Fused JSON 5 — Prove complete loads regions and share the polynomial lowering
+
+Executed upstream discovery first. Most callers return or retain the parsed graph. Bound the research rewrite to the unchanged diagnostic functions. Reuse reduction extraction, the constant field projector, compiled witness, MomentIR and the existing Zig projection provider. Account for CPython module import NULL placement and 3.15 constant ordering. All five requested shapes recorded first-call hits on 3.12–3.15. Seven focused tests per version cover escaping graphs, callback counts, predicate short circuit, late key errors, decoder mutation, builtin shadowing and parser-first error ordering. Activation is opt-in through EPONA_SIMD_JSON=1.

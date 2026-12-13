@@ -108,6 +108,10 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
+        if (len(sample_args) in (1,2) and "loads" in code.co_names and "json" in code.co_names
+                and self._attach_json(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         if (self.config.enable_set_algebra and hasattr(hook, "_set_provider")
                 and sys.version_info >= (3, 12) and len(sample_args) == 2
                 and (type(sample_args[0]) is list or type(sample_args[0]) is tuple) and sample_args[0]
@@ -593,6 +597,24 @@ class Tier3Pipeline:
             tier="tier3-kernel", arg_types=("i64",) * len(args), compile_ms=elapsed,
             optimizations=(f"kernel:{kernel}",), reason=_kernel_reason(kernel),
         ))
+        return True
+
+    def _attach_json(self, code, args, namespace, builtins, full_name):
+        started = time.perf_counter()
+        from epona.tier3.json_region import match
+        selected = match(code, args, namespace, builtins)
+        if not selected:
+            return False
+        runner, strategy = selected
+        hook.attach_callable(code, runner, namespace, builtins, batch_guard=-6 if len(args)==1 else -7,
+                             watched_global_keys=("json","sum"), watch_builtins=True)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter()-started)*1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
+            optimizations=[f"json:{strategy}"], reason="Complete JSON reduction"))
         return True
 
     def _attach_aggregate(self, code, args, namespace, builtin_namespace, full_name):

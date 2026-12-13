@@ -86,12 +86,17 @@ def bindings_valid(code, namespace, builtins):
     return True
 
 
-def verify(code, parameters, body):
+def verify(code, parameters, body, *, json_import=False):
     # Verify a single candidate reconstructed from the normalized reduction.
     # Only compiler-owned tokens, bounded integers and generated slot names
     # enter the witness. Never execute it or interpolate application names.
     source = f"def region({parameters}):\n{body}"
-    witness = compile(source, "<epona reduction>", "exec", dont_inherit=True).co_consts[0]
+    # CPython can place NULL on the module load instead of LOAD_ATTR
+    # when the same compilation unit includes the import.
+    if json_import:
+        source = "import json\n" + source
+    constants = compile(source, "<epona reduction>", "exec", dont_inherit=True).co_consts
+    witness = next(c for c in constants if type(c) is types.CodeType) if json_import else constants[0]
     return _signature(witness) == _signature(code)
 
 

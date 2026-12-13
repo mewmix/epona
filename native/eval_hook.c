@@ -221,6 +221,26 @@ static uint8_t g_supported_opcode[256];
 
 static PyObject *g_compile_callback = NULL;
 static PyObject *g_math_callback = NULL;
+static int json_regions = 0;
+
+static int json_profitable(PyObject *const *args, int count) {
+    PyObject *data = args[0];
+    if (!data) return 0;
+    Py_ssize_t n = PyUnicode_CheckExact(data) ? PyUnicode_GET_LENGTH(data)
+                 : PyBytes_CheckExact(data) ? PyBytes_GET_SIZE(data) : 0;
+    if (n < 2048 || n > (8 << 20)) return 0;
+    if (count == 1) return 1;
+    Py_ssize_t m = args[1] ? exact_sequence_size(args[1]) : 0;
+    return m > 0 && m <= 4096;
+}
+
+static int json_candidate(PyCodeObject *code) {
+    if (!json_regions || (code->co_argcount != 1 && code->co_argcount != 2) ||
+        PyTuple_GET_SIZE(code->co_names) != 3) return 0;
+    PyObject *key = PyTuple_GET_ITEM(code->co_names, code->co_argcount == 1 ? 1 : 0);
+    return PyUnicode_CheckExact(key) && PyUnicode_CompareWithASCIIString(key,"json") == 0 &&
+           epona_sum_generator(code);
+}
 static PyObject *g_profile_callback = NULL;
 static PyObject *g_fallback_sentinel = NULL;
 static PyObject *g_excluded_prefixes = NULL;
@@ -659,6 +679,7 @@ static int screen_code(PyCodeObject *code, int *has_loop) {
 }
 
 static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int nargs) {
+    if (json_candidate(code) && nargs == code->co_argcount) return json_profitable(args,nargs);
     if (nargs == 1 && args[0] && exact_sequence_size(args[0]) >= 0 && epona_two_iterators(code))
         return 1;
     if (nargs == 3 && args[0] && args[1] && args[2] &&
@@ -985,6 +1006,11 @@ typedef enum { MATH_NORMAL, MATH_WAIT, MATH_NOW } MathAdmission;
 static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject *const *args) {
     if (!g_math_callback || Py_SIZE(code) > 256 ||
         (code->co_argcount && !args[0])) return MATH_NORMAL;
+    if (json_candidate(code)) {
+        if (json_profitable(args,code->co_argcount)) return MATH_NOW;
+        meta->flags |= META_FLAG_SMALL_BATCH;
+        return MATH_WAIT;
+    }
     if (!code->co_argcount || PyLong_CheckExact(args[0])) {
         /* A size hint only. Exact range bounds are verified in the plan. */
         Py_ssize_t names = PyTuple_GET_SIZE(code->co_names);
@@ -1054,6 +1080,7 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
 }
 
 static int batch_profitable(int guard, PyObject *const *args) {
+    if (guard == -6 || guard == -7) return json_profitable(args, guard == -6 ? 1 : 2);
     if (guard <= -3) {
         int col = guard == -4;
         Py_ssize_t n = args[col] ? (guard == -5 ? exact_sequence_size(args[col]) : single_size(args[col])) : -1;
@@ -2791,6 +2818,8 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     }
     ensure_watchers();
 
+    const char *fusion = Py_GETENV("EPONA_SIMD_JSON");
+    json_regions = fusion && strcmp(fusion,"1")==0;
     Py_XSETREF(g_math_callback, math_cb == Py_None ? NULL : Py_NewRef(math_cb));
     Py_XDECREF(g_compile_callback);
     g_compile_callback = (compile_cb == Py_None) ? NULL : Py_NewRef(compile_cb);
@@ -3116,8 +3145,8 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     }
 
     int zipped = batch_guard == 64 + AG_QUADRATIC || batch_guard == 64 + AG_PIECE;
-    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : (batch_guard == -2 || batch_guard == -3) ? 1 : 2) ||
-                        batch_guard < -5 || (!zipped && batch_guard > 2 * (AG_ANTI + 1)))) {
+    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : (batch_guard == -2 || batch_guard == -3 || batch_guard == -6) ? 1 : 2) ||
+                        batch_guard < -7 || (!zipped && batch_guard > 2 * (AG_ANTI + 1)))) {
         PyErr_SetString(PyExc_ValueError, "invalid prepared batch guard");
         return NULL;
     }

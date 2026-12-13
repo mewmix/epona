@@ -131,3 +131,104 @@ def test_projection_provider():
     assert run(rows.replace("true","null"),pred=("ok",)) is GUARD_FALLBACK
     assert run(rows.replace("true","false"),pred=("ok",)) == 0
     assert run(rows,["A",3],("k",),True) is GUARD_FALLBACK
+
+
+def total(data):
+    return sum(row["amount"] for row in json.loads(data))
+
+
+def squared(data):
+    return sum(row["amount"]**2 for row in json.loads(data))
+
+
+def filtered(data):
+    return sum(row["amount"] for row in json.loads(data) if row["active"])
+
+
+def grouped(data, qs):
+    records = json.loads(data)
+    return [sum(row["amount"] for row in records if row["category"] == q) for q in qs]
+
+
+def distances(data, qs):
+    records = json.loads(data)
+    return [sum((row["amount"]-q)**2 for row in records) for q in qs]
+
+
+def nested(data):
+    return sum(2*r["info"]["value"]+3 for r in json.loads(data))
+
+
+def escaping(data):
+    result = json.loads(data)
+    return result, sum(row["amount"] for row in result)
+
+
+@pytest.fixture
+def fusion(enabled):
+    import gc
+    import sys
+    if sys.version_info < (3,12):
+        pytest.skip("PEP 709 admission")
+    callbacks = gc.callbacks[:]
+    gc.callbacks.clear()
+    try:
+        yield
+    finally:
+        gc.callbacks[:] = callbacks
+
+
+def test_automatic_projection(fusion):
+    import gc
+    rows = [dict(amount=(-1)**i*(2**63-1-i), active=bool(i%2), category=str(i%3),
+                 info={"value":i}) for i in range(256)]
+    data = json.dumps(rows)
+    tasks = [(f,(data,)) for f in (total, squared, filtered, nested)]
+    tasks.extend([(grouped,(data.encode(),["1","2","4","1"])),
+                  (distances,(data,[0,1,-2**63,2**63-1]))])
+    expected = [f(*args) for f,args in tasks]
+    with epona.install(enable_zig_jit=False):
+        for (f,args),answer in zip(tasks,expected):
+            gc.collect()
+            before = hook._json_stats()
+            assert f(*args)==answer
+            after = hook._json_stats()
+            assert after["materialized"] == before["materialized"]
+            assert after["projected"] == before["projected"]+1
+            assert hook.code_stats(f.__code__)["hits"] == 1
+        assert escaping(data) == (rows,expected[0])
+        assert total("[]")==0
+        assert distances(data,[])==[]
+        assert filtered(json.dumps([{"active":False}]*256))==0
+
+
+def test_fusion_does_not_change_observable_failures(fusion,monkeypatch):
+    effects = []
+    data = json.dumps([dict(amount=7)]*512)
+    with epona.install(enable_zig_jit=False):
+        assert total(data)==3584
+        assert total(data.replace('7',str(1<<90)))==512*(1<<90)
+        assert total(data.replace('7','0.25'))==128.
+        missing = data.replace('{"amount": 7}', '{}',1)
+        with pytest.raises(KeyError):
+            total(missing)
+        with pytest.raises(json.JSONDecodeError):
+            total(missing+"?")
+        with pytest.raises(TypeError):
+            total(data.replace("7","null"))
+        before = hook._json_stats()["projected"]
+        with monkeypatch.context() as patch:
+            patch.setattr(json,"loads",lambda obj: effects.append(obj) or [{"amount":-1}])
+            assert total(data)==-1 and effects == [data]
+        with monkeypatch.context() as patch:
+            patch.setattr(json._default_decoder,"decode",lambda obj: [{"amount":19}])
+            assert total(data)==19
+        with monkeypatch.context() as patch:
+            patch.setitem(globals(),"sum",lambda it: next(it))
+            assert total(data)==7
+        class Text(str):
+            def startswith(self,*a):
+                effects.append("check")
+                return super().startswith(*a)
+        assert total(Text(data)) == 3584 and effects[-1]=="check"
+        assert hook._json_stats()["projected"]==before
