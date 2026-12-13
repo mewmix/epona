@@ -9,7 +9,6 @@ import sys
 import types
 
 from epona.native_loader import BUILTIN_RANGE, GUARD_FALLBACK, core
-from epona.tier3.types import TypeKind
 
 # CPython 3.12's PEP 709 lowering. Every operation and edge, including the
 # exception cleanup, is checked before bypassing the outer Python frame.
@@ -18,11 +17,6 @@ _BODY = ("STORE_FAST", "PUSH_NULL", "LOAD_FAST", "LOAD_FAST", "LOAD_FAST", "BUIL
          "CALL", "LIST_APPEND", "JUMP_BACKWARD", "END_FOR")
 _TAIL = ("SWAP", "STORE_FAST", "RETURN_VALUE", "SWAP", "POP_TOP", "SWAP", "STORE_FAST", "RERAISE")
 
-_KINDS = {
-    (list, int): TypeKind.TUPLE2_I64_LIST_I64,
-    (list, float): TypeKind.TUPLE2_I64_LIST_F64,
-    (tuple, float): TypeKind.TUPLE2_I64_TUPLE_F64,
-}
 _MISSING = object()
 _TOOLS = (0, 1, 2, 3, 4, 5)
 _HEAP_TYPE = 1 << 9
@@ -135,7 +129,15 @@ def try_prepare(code, sample_args, namespace, builtin_namespace, *, scalar_evolu
     seq_type = type(sequence)
     if (seq_type is not list and seq_type is not tuple) or not sequence:
         return None
-    kind = _KINDS.get((seq_type, type(sequence[0])))
+    # Only the prepared typed-VM path needs the type lattice. Shared
+    # reduction guards remain usable without importing it.
+    from epona.tier3.types import TypeKind
+
+    kind = {
+        (list, int): TypeKind.TUPLE2_I64_LIST_I64,
+        (list, float): TypeKind.TUPLE2_I64_LIST_F64,
+        (tuple, float): TypeKind.TUPLE2_I64_TUPLE_F64,
+    }.get((seq_type, type(sequence[0])))
     if kind is None:
         return None
     names = _region_builtins(code)
@@ -180,6 +182,7 @@ def try_prepare(code, sample_args, namespace, builtin_namespace, *, scalar_evolu
 def _prepare_row(fn, kind, scalar_evolution):
     if fn.__closure__ is not None:
         return None
+    from epona.tier3.types import TypeKind
     from epona.tier3.lifter import LiftError, lift_code_to_ir
     from epona.tier3.optimizer import optimize_ir
     from epona.tier3.vm_compiler import compile_ir_to_vm_capsule

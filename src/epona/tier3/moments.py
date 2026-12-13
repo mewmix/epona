@@ -1,6 +1,6 @@
 """Bounded polynomial arithmetic on inclusive integer partitions of v - q."""
 
-from epona.tier3.ir import MomentIR
+from epona.tier3.moment_ir import MomentIR
 
 # Order shared with Projection.project in native/aggregation.zig.
 _BASIS = ((0, 0), (1, 0), (0, 1), (2, 0), (1, 1), (0, 2))

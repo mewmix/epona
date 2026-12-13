@@ -393,3 +393,24 @@ def test_json_admission_phase_profile(fusion, monkeypatch):
                                "bindings", "field_and_polynomial", "compile_and_verify_witness",
                                "arena_and_provider", "match_tail", "attach"}
         assert all(type(v) is int and v >= 0 for v in phases.values())
+
+
+def test_json_recognizer_does_not_import_general_typed_ir():
+    """Cold JSON recognition shares the moment IR but not the typed VM."""
+    import subprocess
+    import sys
+
+    code = """
+import sys
+from epona.tier3 import json_region
+assert 'epona.tier3.aggregation' not in sys.modules
+assert 'epona.tier3.ir' not in sys.modules
+assert 'epona.tier3.types' not in sys.modules
+from epona.tier3.moment_ir import MomentIR
+from epona.tier3.ir import MomentIR as legacy
+assert MomentIR is legacy
+ir = MomentIR(((0, 0, 0, 1, -2, 1),), (), False, False)
+assert ir.lower() == (0, 0, 0, 1, -2, 1)
+assert ir.required_orders == (0, 1, 2)
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
