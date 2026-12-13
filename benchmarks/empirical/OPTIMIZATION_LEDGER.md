@@ -811,3 +811,15 @@ include a loss to stock with default interception. The
 data misses. The [extended controls](../competitive/results/partial/controls.jsonl.gz)
 show 0.994× unsupported and 0.970× complete warm relative to b84fe90.
 Fourteen targeted tests pass. Keep the flag off by default.
+
+### Partial execution checkpoint on 354c10f
+
+[Research report](../../docs/research/PARTIAL_NATIVE_EXECUTION.md) and
+[raw captures](../competitive/results/partial/) include 306 passing tests,
+64 focused C ASan/UBSan passes and the other four minor-version smokes.
+Seven application blocks after miss backoff gave 1.210× stock warm and
+1.126× process. With mpmath frames excluded in every Epona arm, 15
+longer blocks gave 1.078× stock warm on the upstream dynamic call.
+Process improvement remains uncertain. The default mpmath configuration
+lost to stock. The complete-region control still needs qualification.
+Keep partial execution opt-in on the 3.12 compiler-free path.

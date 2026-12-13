@@ -4,6 +4,7 @@ import dis
 import json
 import pathlib
 import runpy
+import sys
 import time
 import types
 
@@ -67,6 +68,30 @@ def inspect_code(code, decision):
                 stores=slots, boundary=i.opname, instructions=len(ops))
 
 
+def profile_mpmath():
+    from chemicals import iapws
+    iapws.use_mpmath_backend()
+    fn = iapws.iapws97_region3_n
+    args = (649., 22.6e6)
+
+    def run():
+        for _ in range(2000):
+            fn(*args)
+
+    run()
+    prof = cProfile.Profile(time.process_time)
+    prof.runcall(run)
+    import epona
+    runtime = epona.install(enable_zig_jit=False, admission_diagnostics=True)
+    run()
+    rows = [dict(name=s.code.co_qualname, calls=s.callcount, self_ms=s.inlinetime * 1000,
+                 path=s.code.co_filename, admission=runtime.tier3.admission(s.code))
+            for s in sorted(prof.getstats(), key=lambda x: -x.inlinetime)
+            if isinstance(s.code, types.CodeType)]
+    print(json.dumps(dict(rows=rows, whole=runtime.analyze(fn, *args)), indent=2))
+    epona.uninstall()
+
+
 def main():
     cases = workloads()
     profiles = {}
@@ -97,4 +122,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    profile_mpmath() if "--mp" in sys.argv else main()

@@ -310,3 +310,44 @@ def test_upstream_dynamic_backend_when_available():
         assert fn(*args) == native_float
     finally:
         water.reset_backend()
+
+
+def test_random_programs_materialize_every_slot():
+    rng = random.Random(43841)
+    programs = []
+    for size in (1, 3, 8, 9, 13, 16):
+        names = ["x", "y"]
+        lines = ["def compute(x, y):"]
+        for index in range(size):
+            expression = rng.choice(names)
+            for _ in range(1 + 160 // size):
+                op = rng.choice("+-*/")
+                operand = "y" if op in "*/" else rng.choice(names)
+                expression = f"({expression} {op} {operand})"
+            slot = f"slot{index}"
+            lines.append(f"    {slot} = {expression}")
+            names.append(slot)
+        lines.append(f"    return finish({', '.join(names)})")
+        ns = {"finish": lambda *values: tuple(struct.pack("d", v) for v in values)}
+        exec("\n".join(lines), ns)
+        fn = ns["compute"]
+        samples = [(rng.uniform(-1., 1.), rng.uniform(.75, 1.25)) for _ in range(100)]
+        programs.append((fn, samples, [fn(*p) for p in samples]))
+    install()
+    for fn, samples, expected in programs:
+        warm(fn)
+        before = hits()
+        assert [fn(*p) for p in samples] == expected
+        assert hits() > before
+
+
+def test_capsule_cannot_supply_an_arbitrary_resume_offset():
+    from epona.tier3.partial import prepare_prefix
+
+    fn = make()
+    other = make(count=120)
+    install()
+    capsule, _, _ = prepare_prefix(fn.__code__, (1., 2.), 1024)
+    with pytest.raises(ValueError, match="boundary"):
+        hook.attach_native_capsule(other.__code__, capsule, other.__globals__, other.__builtins__,
+                                   arg_types=(float, float))
