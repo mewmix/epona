@@ -1,6 +1,5 @@
 """Lift complete single sums and constant record paths into existing moments."""
 
-from epona.tier3.aggregation import Plan, _PAIRS, _DELTA, _FIELD, _SCALAR, _SINGLE, _ZIP
 from epona.tier3.moments import polynomial
 from epona.tier3.reductions import bindings_valid, reduction, verify
 
@@ -53,6 +52,9 @@ def _field(body):
 
 
 def lift_sum(code, args, namespace, builtins):
+    # JSON field recognition only needs _field, not the general aggregation planner.
+    from epona.tier3.aggregation import Plan, _PAIRS, _DELTA, _FIELD, _SCALAR, _SINGLE, _ZIP
+
     parts = reduction(code, namespace, builtins, lifted=True)
     if not parts or not parts[2] or not parts[1]:
         return None

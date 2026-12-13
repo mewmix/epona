@@ -96,11 +96,17 @@ if [[ "${EPONA_DIAGNOSTICS:-0}" == 1 ]]; then
             --diagnostic --output "$OUT/diagnostics/$rows-$queries" 2>&1 | tee -a "$OUT/diagnostics.log"
     done
 fi
+# Separate import trace, never included in the benchmark timings.
+if [[ "${EPONA_DIAGNOSTICS:-0}" == 1 ]]; then
+    EPONA_SIMD_JSON=1 "$CAND" -X importtime benchmarks/competitive/fused_json/validate_local.py \
+        --worker distances fused --rows 4096 --queries 128 --calls 4 \
+        > "$OUT/import-trace-worker.json" 2> "$OUT/import-trace.log"
+fi
 # Keep benchmark environments compiler-free until measurements are finished.
 if [[ "${EPONA_FULL_TESTS:-0}" == 1 ]]; then
     uv pip install --python "$CAND" ziglang==0.14.1 'hypothesis>=6.100' 'pydantic>=2.0' \
         'networkx>=3.0' 'toml>=0.10' 'jsonschema>=4.0' 'msgpack>=1.0' haversine utm numpy \
-        jinja2 markupsafe 'django>=5.2,<6' eth-utils rlp eth-abi 2>&1 | tee "$OUT/regression-setup.log"
+        jinja2 markupsafe 'django>=5.2,<6' eth-utils rlp eth-abi 'eth-hash[pycryptodome]' 2>&1 | tee "$OUT/regression-setup.log"
     uv pip freeze --python "$CAND" > "$OUT/regression-packages.txt"
     "$CAND" -m pytest -o addopts='' -q --tb=short -rs tests 2>&1 | tee "$OUT/regression.log"
 fi
