@@ -94,7 +94,14 @@ def worker(case, mode, rows, queries, calls):
         native = {k: v-before.get(k, 0) for k, v in after.items()}
         code = getattr(fn, '__code__', None)
         hits = (epona.hook.code_stats(code) or {}).get('hits', 0) if rt and code else 0
+        admission_ms = None
+        if rt and code:
+            name = f"{fn.__module__}.{fn.__qualname__}"
+            records = [r.compile_ms for r in rt.telemetry.tier3_compilations if r.qualname == name]
+            if records:
+                admission_ms = sum(records)
         return dict(case=case, mode=mode, first_ns=first, warm_ns=warm, cpu_ns=cpu,
+                    admission_ms=admission_ms,
                     install_ns=install, calls=calls+1, input_bytes=len(args[0].encode()),
                     digest=hashlib.sha256(repr(result).encode()).hexdigest(), native=native,
                     hits=hits, python=sys.version.split()[0], machine=platform.machine(),
@@ -123,6 +130,9 @@ def main():
     p.add_argument('--queries', type=int, default=128)
     p.add_argument('--calls', type=int, default=4)
     p.add_argument('--output', type=Path, default=Path('validation-results'))
+    p.add_argument('--cases', nargs='+', choices=CASES, default=list(CASES))
+    p.add_argument('--modes', nargs='+', choices=MODES,
+                   help='Select modes; stock required, unavailable optional parsers omitted')
     args = p.parse_args()
     if min(args.blocks, args.rows, args.queries, args.calls) < 1:
         p.error('all numeric options must be positive')
@@ -137,12 +147,16 @@ def main():
         if importlib.util.find_spec(module):
             modes.extend((mode, 'manual-'+mode))
     modes.append('manual-stock')
-    metadata = dict(python=sys.version, platform=platform.platform(), machine=platform.machine(),
+    if args.modes:
+        if 'stock' not in args.modes:
+            p.error('--modes must include stock for paired comparisons')
+        modes = [mode for mode in modes if mode in args.modes]
+    metadata = dict(cases=args.cases, requested_modes=args.modes, python=sys.version, platform=platform.platform(), machine=platform.machine(),
                     blocks=args.blocks, rows=args.rows, queries=args.queries, calls=args.calls,
                     modes=modes, packages={name: importlib.metadata.version(name) for name in ('orjson', 'fastsimdjson')
                                            if importlib.util.find_spec(name)})
     (args.output/'environment.json').write_text(json.dumps(metadata, indent=2)+'\n')
-    jobs = [(case, mode) for case in CASES for mode in modes
+    jobs = [(case, mode) for case in args.cases for mode in modes
             if not mode.startswith('manual-') or case == 'distances']
     rng = random.Random(904)
     samples = defaultdict(dict)
@@ -171,7 +185,7 @@ def main():
             print(f'block {block+1}/{args.blocks}: {len(failures)} worker errors', flush=True)
     summary = {}
     for (case, mode), by_block in sorted(samples.items()):
-        base = samples[(case, 'stock')]
+        base = samples.get((case, 'stock'), {})
         paired = [(base[b], r) for b, r in by_block.items() if b in base]
         if len(paired) != args.blocks or any(a['digest'] != r['digest'] for a,r in paired):
             failures.append(dict(case=case, mode=mode, error='Missing pairs or digest mismatch'))
@@ -184,7 +198,9 @@ def main():
                     failures.append(dict(case=case, mode=mode, block=r['block'], error=f'Expected {expected} hits', native=r['native']))
                 if mode == 'fused' and case in MATH and (r['native'].get('materialized', 0) or r['hits'] != r['calls']):
                     failures.append(dict(case=case, mode=mode, block=r['block'], error='Expected complete native region without materialization'))
+        admission = [r['admission_ms'] for _,r in paired if r['admission_ms'] is not None]
         summary.setdefault(case, {})[mode] = dict(
+            admission_ms=statistics.median(admission) if admission else None,
             pairs=len(paired), warm_ns=statistics.median(r['warm_ns'] for _,r in paired),
             first_ns=statistics.median(r['first_ns'] for _,r in paired),
             process_ns=statistics.median(r['process_ns'] for _,r in paired),

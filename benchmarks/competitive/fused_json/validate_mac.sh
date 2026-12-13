@@ -67,5 +67,28 @@ uv pip freeze --python "$CAND" > "$OUT/candidate-packages.txt"
 uv pip freeze --python "$REL" > "$OUT/release-packages.txt"
 "$CAND" -c 'import epona; assert epona.CORE_AVAILABLE and epona.HOOK_AVAILABLE and hasattr(epona.hook,"_json_stats"); print(epona.__file__)' | tee "$OUT/native-smoke.log"
 "$REL" -c 'import epona; assert epona.CORE_AVAILABLE and epona.HOOK_AVAILABLE; print(epona.__file__)' | tee -a "$OUT/native-smoke.log"
-"$CAND" -m pytest -o addopts='' -q tests/test_fused_json.py 2>&1 | tee "$OUT/fused-tests.log"
+CORE="$("$CAND" -c 'import epona; print(epona.core.__file__)')"
+HOOK="$("$CAND" -c 'import epona; print(epona.hook.__file__)')"
+"$CAND" benchmarks/competitive/fused_json/check_macos_target.py "${wheels[0]}" \
+    "$ROOT/build/native/simdjson.o" "$ROOT/build/native/json_bridge.o" "$CORE" "$HOOK" 2>&1 | tee "$OUT/macho-target.log"
+"$CAND" -m pytest -o addopts='' -q tests/test_fused_json.py tests/test_macos_build_target.py 2>&1 | tee "$OUT/fused-tests.log"
 "$CAND" benchmarks/competitive/fused_json/validate_local.py --release-python "$REL" --output "$OUT" --blocks "${EPONA_BLOCKS:-7}" --calls "${EPONA_CALLS:-4}" 2>&1 | tee "$OUT/benchmark.log"
+
+# Optional scaling uses the exact installed wheels; capture each size separately.
+if [[ "${EPONA_SCALE:-0}" == 1 ]]; then
+    mkdir "$OUT/scaling"
+    for pair in 16:1 32:8 128:8 512:32 4096:1 4096:8 4096:128 16384:128; do
+        rows="${pair%:*}"; queries="${pair#*:}"
+        "$CAND" benchmarks/competitive/fused_json/validate_local.py --release-python "$REL" \
+            --cases decode total distances --modes stock candidate-off decode fused fast orjson manual-stock manual-fast manual-orjson \
+            --rows "$rows" --queries "$queries" --blocks "${EPONA_SCALE_BLOCKS:-3}" --calls "${EPONA_CALLS:-4}" \
+            --output "$OUT/scaling/$rows-$queries" 2>&1 | tee -a "$OUT/scaling.log"
+    done
+fi
+# Keep benchmark environments compiler-free until measurements are finished.
+if [[ "${EPONA_FULL_TESTS:-0}" == 1 ]]; then
+    uv pip install --python "$CAND" ziglang==0.14.1 'hypothesis>=6.100' 'pydantic>=2.0' \
+        'networkx>=3.0' 'toml>=0.10' 'jsonschema>=4.0' 'msgpack>=1.0' haversine utm numpy 2>&1 | tee "$OUT/regression-setup.log"
+    uv pip freeze --python "$CAND" > "$OUT/regression-packages.txt"
+    "$CAND" -m pytest -o addopts='' -q --tb=short -rs tests 2>&1 | tee "$OUT/regression.log"
+fi

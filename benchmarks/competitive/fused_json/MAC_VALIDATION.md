@@ -27,3 +27,16 @@ The script records the commit, architecture, compiler, wheel hashes, installed d
 This is a diagnostic workload and focused correctness run, not the full 40-wheel portability gate, upstream application qualification, or full LLM inference. No release CI, automatic commits, or source changes are performed by the bootstrap. The portable harness was smoke-tested on Linux with stock/orjson (16 workers, no failures) and a dev29 distance worker; the Mac bootstrap and fused research wheel have not yet been executed on macOS.
 
 For custom environments, run validate_local.py using the installed candidate interpreter and pass --release-python /path/to/release/bin/python. The --stock-only option exercises the harness without Epona. All numeric options must be positive. Defaults are seven blocks, 4096 records, 128 queries, four timed calls after the first invocation.
+
+## Follow-up after the M1 run
+
+The [first independent M1 report](../results/fused-json/mac-m1-20261212.md) established 135.56x warm distance acceleration and exposed a deployment-target mismatch. The build now propagates the same target to Zig, C and C++ and verifies the actual object and extension load commands against the candidate wheel tag. The next Mac run must confirm the fix. A narrow cold-admission change avoids importing fusion-only matchers for decode-only or nonmatching regions and avoids recomputing the original witness signature for both import layouts. The speed effect is not yet measured.
+
+For the next qualification, run:
+
+```bash
+git pull --ff-only
+EPONA_SCALE=1 EPONA_FULL_TESTS=1 bash benchmarks/competitive/fused_json/validate_mac.sh
+```
+
+The default main panel is unchanged. Optional scaling adds eight size/query combinations with three randomized blocks per combination (override EPONA_SCALE_BLOCKS). The full regression suite installs test-only dependencies after all timing measurements. Admission telemetry is collected outside the timed interval. Each scale retains separate raw rows and summaries; small or unsupported inputs may intentionally fall back. Check the archive's exit status, not just a benchmark table. If the Mach-O check fails or a regression is found, send the failure archive rather than bypassing the gate.
