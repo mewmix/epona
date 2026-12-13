@@ -1,0 +1,11 @@
+Using Python 3.14.10 environment at: /tmp/scores/ape-c14
+error: No solution found when resolving dependencies
+  cause: Because coincurve<=4.3.0 has no wheels with a matching platform tag (e.g., `manylinux_2_41_x86_64`) and only the following versions of coincurve are available:
+             coincurve<=4.3.0
+             coincurve>=4.4.0
+         we can conclude that coincurve<4.4.0 cannot be used.
+         And because coincurve>=4.4.0 has no usable wheels and you require coincurve, we can conclude that your requirements are unsatisfiable.
+
+hint: Wheels are required for `coincurve` because building from source is disabled for all packages (i.e., with `--no-build`)
+
+hint: Wheels are available for `coincurve` (v4.3.0) on the following platforms: `win32`, `win_amd64`

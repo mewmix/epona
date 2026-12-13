@@ -1,0 +1,6 @@
+Using Python 3.11.17 environment at: /tmp/scores/ape-pp
+error: No solution found when resolving dependencies
+  cause: Because ijson>=3.1.4 has no usable wheels and eth-ape==0.8.55 depends on ijson>=3.1.4, we can conclude that eth-ape==0.8.55 cannot be used.
+         And because you require eth-ape==0.8.55, we can conclude that your requirements are unsatisfiable.
+
+hint: Wheels are required for `ijson` because building from source is disabled for all packages (i.e., with `--no-build`)

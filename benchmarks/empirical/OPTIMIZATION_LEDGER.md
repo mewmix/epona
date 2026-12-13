@@ -823,3 +823,11 @@ longer blocks gave 1.078× stock warm on the upstream dynamic call.
 Process improvement remains uncertain. The default mpmath configuration
 lost to stock. The complete-region control still needs qualification.
 Keep partial execution opt-in on the 3.12 compiler-free path.
+
+### Merged main — competitive runtime and Ape score
+
+Tested 288b7bc on five randomized fresh-process blocks. Hypothesis — compiler-free acceleration of hot helpers can pay for interception in complete jobs. The eight-worker Python score was 119.2 warm and 108.0 process on stock 100, versus 104.6 and 47.7 for CinderX and 469.3 and 109.1 for PyPy. Only spectral norm and Django recorded native hits (31,198 Tier 3 and 120,000 Tier 1). Output digests matched. The other six scored 98.3 warm.
+
+Ape calldata gained 17.78× with 260 Tier 1 calls. The portfolio workflows scored 94.6 overall despite matching all 30 states, receipts and trace checks. CinderX scored 49.9. PyPy failed to build msgspec. The 3.14 library panel excluded both Coincurve cases with errors preserved. WETH fork reads matched on all three available engines. Prioritize trace and startup costs. See the [report](../../docs/research/MERGED_RUNTIME_SCORE.md) and [raw measurements](../competitive/results/merged-score/).
+
+A separate exact integer convolution experiment tested whether a native NTT repays setup against a direct C loop. Five inputs per size matched at every coefficient. It lost at 2,048, reached 1.21× at 4,096 and 6.51× at 32,768. The tester CPU profile exposed no corresponding transform workload. Retain the benchmark only. The sanitizer harness passed after rerunning outside the ptrace sandbox.

@@ -1,0 +1,131 @@
+Using Python 3.11.17 environment at: /tmp/scores/ape-pp
+Resolved 104 packages in 863ms
+   Building ijson==3.6.0
+Downloading sqlalchemy (2.0MiB)
+   Building cchecksum==0.4.6
+Downloading pydantic-core (2.2MiB)
+   Building ckzg==2.1.8
+   Building lru-dict==1.4.1
+ Downloaded sqlalchemy
+   Building regex==2026.12.10
+   Building msgspec==0.23.0
+ Downloaded pydantic-core
+   Building pyyaml==6.0.4
+   Building pycryptodome==3.24.1
+   Building pandas==2.3.3
+      Built ijson==3.6.0
+      Built ckzg==2.1.8
+      Built regex==2026.12.10
+      Built lru-dict==1.4.1
+      Built pycryptodome==3.24.1
+      Built pyyaml==6.0.4
+error: Failed to build `msgspec==0.23.0`
+  cause: The build backend returned an error
+  cause: Call to `setuptools.build_meta.build_wheel` failed (exit status: 1)
+
+         [stdout]
+         running bdist_wheel
+         running build
+         running build_py
+         creating build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/json.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/yaml.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/_typing_utils.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/__init__.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/_utils.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/inspect.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/structs.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/_version.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/msgpack.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/toml.py -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/_json_schema.py -> build/lib.linux-x86_64-pypy311/msgspec
+         running egg_info
+         writing src/msgspec.egg-info/PKG-INFO
+         writing dependency_links to src/msgspec.egg-info/dependency_links.txt
+         writing requirements to src/msgspec.egg-info/requires.txt
+         writing top-level names to src/msgspec.egg-info/top_level.txt
+         reading manifest file 'src/msgspec.egg-info/SOURCES.txt'
+         reading manifest template 'MANIFEST.in'
+         adding license file 'LICENSE'
+         writing manifest file 'src/msgspec.egg-info/SOURCES.txt'
+         copying src/msgspec/__init__.pyi -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/_typing_utils.pyi -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/json.pyi -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/msgpack.pyi -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/py.typed -> build/lib.linux-x86_64-pypy311/msgspec
+         copying src/msgspec/structs.pyi -> build/lib.linux-x86_64-pypy311/msgspec
+         running build_ext
+         building 'msgspec._core' extension
+         gcc -DNDEBUG -O2 -fPIC -I/tmp/uv-cache/builds-v0/.tmpMELtNU/include -I/tmp/altpy/pypy-3.11.17-linux-x86_64-gnu/include/pypy3.11 -c src/msgspec/_core.c -o build/temp.linux-x86_64-pypy311/src/msgspec/_core.o -g0
+
+         [stderr]
+         no previously-included directories found matching '.devcontainer'
+         no previously-included directories found matching '.github'
+         no previously-included directories found matching 'benchmarks'
+         no previously-included directories found matching 'docs'
+         no previously-included directories found matching 'examples'
+         no previously-included directories found matching 'scripts'
+         warning: no previously-included files found matching 'lychee.toml'
+         src/msgspec/_core.c: In function ‘fast_long_extract_parts’:
+         src/msgspec/_core.c:299:14: error: ‘PyLongObject’ has no member named ‘ob_digit’
+           299 |         x = v->ob_digit[0];
+               |              ^~
+         src/msgspec/_core.c:306:23: error: ‘PyLong_SHIFT’ undeclared (first use in this function)
+           306 |             x = (x << PyLong_SHIFT) + v->ob_digit[i];
+               |                       ^~~~~~~~~~~~
+         src/msgspec/_core.c:306:23: note: each undeclared identifier is reported only once for each function it appears in
+         src/msgspec/_core.c:306:40: error: ‘PyLongObject’ has no member named ‘ob_digit’
+           306 |             x = (x << PyLong_SHIFT) + v->ob_digit[i];
+               |                                        ^~
+         src/msgspec/_core.c: In function ‘simple_qualname’:
+         src/msgspec/_core.c:6638:15: error: implicit declaration of function ‘PyUnicode_RSplit’; did you mean ‘PyUnicode_Split’? [-Wimplicit-function-declaration]
+          6638 |     rsplits = PyUnicode_RSplit(qualname, dotlocalsdot, 1);
+               |               ^~~~~~~~~~~~~~~~
+               |               PyUnicode_Split
+         src/msgspec/_core.c:6638:13: error: assignment to ‘PyObject *’ {aka ‘struct _object *’} from ‘int’ makes pointer from integer without a cast [-Wint-conversion]
+          6638 |     rsplits = PyUnicode_RSplit(qualname, dotlocalsdot, 1);
+               |             ^
+         src/msgspec/_core.c: In function ‘dataclass_iter_next’:
+         src/msgspec/_core.c:9685:19: error: implicit declaration of function ‘_PyDict_GetItem_KnownHash’ [-Wimplicit-function-declaration]
+          9685 |             val = _PyDict_GetItem_KnownHash(iter->dict, name, hash);
+               |                   ^~~~~~~~~~~~~~~~~~~~~~~~~
+         src/msgspec/_core.c:9685:17: error: assignment to ‘PyObject *’ {aka ‘struct _object *’} from ‘int’ makes pointer from integer without a cast [-Wint-conversion]
+          9685 |             val = _PyDict_GetItem_KnownHash(iter->dict, name, hash);
+               |                 ^
+         src/msgspec/_core.c: In function ‘json_encode_list’:
+         src/msgspec/_core.c:14615:58: error: ‘PyListObject’ has no member named ‘ob_item’
+         14615 |         self, PyList_GET_SIZE(obj), ((PyListObject *)obj)->ob_item
+               |                                                          ^~
+         In file included from src/msgspec/_core.c:13:
+         src/msgspec/_core.c: In function ‘mpack_decode_list’:
+         src/msgspec/_core.c:175:46: error: ‘PyListObject’ has no member named ‘allocated’
+           175 | #define LIST_CAPACITY(x) (((PyListObject *)x)->allocated)
+               |                                              ^~
+         src/msgspec/common.h:5:45: note: in definition of macro ‘MS_LIKELY’
+             5 | #define MS_LIKELY(pred) __builtin_expect(!!(pred), 1)
+               |                                             ^~~~
+         src/msgspec/_core.c:16112:24: note: in expansion of macro ‘LIST_CAPACITY’
+         16112 |         if (MS_LIKELY((LIST_CAPACITY(res) > Py_SIZE(res)))) {
+               |                        ^~~~~~~~~~~~~
+         src/msgspec/_core.c: In function ‘json_decode_list’:
+         src/msgspec/_core.c:175:46: error: ‘PyListObject’ has no member named ‘allocated’
+           175 | #define LIST_CAPACITY(x) (((PyListObject *)x)->allocated)
+               |                                              ^~
+         src/msgspec/common.h:5:45: note: in definition of macro ‘MS_LIKELY’
+             5 | #define MS_LIKELY(pred) __builtin_expect(!!(pred), 1)
+               |                                             ^~~~
+         src/msgspec/_core.c:18395:24: note: in expansion of macro ‘LIST_CAPACITY’
+         18395 |         if (MS_LIKELY((LIST_CAPACITY(out) > Py_SIZE(out)))) {
+               |                        ^~~~~~~~~~~~~
+         src/msgspec/_core.c: In function ‘convert’:
+         src/msgspec/_core.c:178:45: error: ‘PyListObject’ has no member named ‘ob_item’
+           178 | #define LIST_ITEMS(x) (((PyListObject *)(x))->ob_item)
+               |                                             ^~
+         src/msgspec/_core.c:22891:34: note: in expansion of macro ‘LIST_ITEMS’
+         22891 |         return convert_seq(self, LIST_ITEMS(obj), PyList_GET_SIZE(obj), type, path);
+               |                                  ^~~~~~~~~~
+         error: Command '['gcc', '-DNDEBUG', '-O2', '-fPIC', '-I/tmp/uv-cache/builds-v0/.tmpMELtNU/include', '-I/tmp/altpy/pypy-3.11.17-linux-x86_64-gnu/include/pypy3.11', '-c', 'src/msgspec/_core.c', '-o', 'build/temp.linux-x86_64-pypy311/src/msgspec/_core.o', '-g0']' returned non-zero exit status 1.
+
+hint: `msgspec` (v0.23.0) was included because `eth-ape` (v0.8.55) depends on `evm-trace` (v0.3.1) which depends on `msgspec`
+
+hint: Build failures usually indicate a problem with the package or the build environment
