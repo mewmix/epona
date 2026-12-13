@@ -1,0 +1,16 @@
+asttokens==3.0.2
+decorator==5.3.2
+executing==2.3.0
+ipython==9.8.0
+ipython-pygments-lexers==1.2.0
+jedi==0.20.2
+matplotlib-inline==0.2.2
+parso==0.8.8
+pexpect==4.9.0
+prompt-toolkit==3.0.53
+ptyprocess==0.7.0
+pure-eval==0.2.4
+pygments==2.21.0
+stack-data==0.6.3
+traitlets==5.16.1
+wcwidth==0.9.6

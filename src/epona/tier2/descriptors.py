@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import types
 import typing
 from typing import Any, Union, get_args, get_origin, get_type_hints
@@ -10,61 +9,42 @@ from typing import Any, Union, get_args, get_origin, get_type_hints
 from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, core
 from epona.telemetry import Telemetry
 
-# Must match NodeKind enum in native/schema_engine.zig
-NODE_ANY = 0
-NODE_INT = 1
-NODE_FLOAT = 2
-NODE_BOOL = 3
-NODE_STR = 4
-NODE_BYTES = 5
-NODE_NONE = 6
-NODE_LIST = 7
-NODE_TUPLE = 8
-NODE_DICT = 9
-NODE_STRUCT = 10
-NODE_OPTIONAL = 11
-NODE_UNION = 12
-
-STR_FLAG_ASCII = 1 << 0
-STR_FLAG_HEX = 1 << 1
-STR_FLAG_EMIT_VERIFIED = 1 << 2
-
-INT_FLAG_HAS_MIN = 1 << 0
-INT_FLAG_HAS_MAX = 1 << 1
-
-FLOAT_FLAG_HAS_MIN = 1 << 0
-FLOAT_FLAG_HAS_MAX = 1 << 1
-FLOAT_FLAG_FINITE = 1 << 2
-
-EXTRA_IGNORE = 0
-EXTRA_FORBID = 1
-EXTRA_ALLOW = 2
+from epona.tier2.schema_arena import (
+    ArenaBuilder, _json_projection,
+    NODE_ANY,
+    NODE_INT,
+    NODE_FLOAT,
+    NODE_BOOL,
+    NODE_STR,
+    NODE_BYTES,
+    NODE_NONE,
+    NODE_LIST,
+    NODE_TUPLE,
+    NODE_DICT,
+    NODE_STRUCT,
+    NODE_OPTIONAL,
+    NODE_UNION,
+    STR_FLAG_ASCII,
+    STR_FLAG_HEX,
+    STR_FLAG_EMIT_VERIFIED,
+    INT_FLAG_HAS_MIN,
+    INT_FLAG_HAS_MAX,
+    FLOAT_FLAG_HAS_MIN,
+    FLOAT_FLAG_HAS_MAX,
+    FLOAT_FLAG_FINITE,
+    EXTRA_IGNORE,
+    EXTRA_FORBID,
+    EXTRA_ALLOW,
+)
 
 _obj_new = object.__new__
 _obj_setattr = object.__setattr__
 
 
-class _ArenaBuilder:
+class _ArenaBuilder(ArenaBuilder):
     def __init__(self) -> None:
-        self.nodes: list[tuple[int, int, int, int, float, float, int, int]] = []
-        self.children: list[int] = []
-        self.fields: list[tuple[str, int, bool, Any, bool]] = []
+        super().__init__()
         self._in_progress: set[Any] = set()
-
-    def add_node(
-        self,
-        kind: int,
-        flags: int = 0,
-        min_i: int = 0,
-        max_i: int = -1,
-        min_f: float = 0.0,
-        max_f: float = 0.0,
-        child_start: int = 0,
-        child_count: int = 0,
-    ) -> int:
-        idx = len(self.nodes)
-        self.nodes.append((kind, flags, min_i, max_i, min_f, max_f, child_start, child_count))
-        return idx
 
     def compile_type(self, tp: Any, *, constraints: dict[str, Any] | None = None) -> int | None:
         constraints = constraints or {}
@@ -206,6 +186,7 @@ class _ArenaBuilder:
                 self._in_progress.discard(tp)
 
         # Dataclass
+        import dataclasses
         if isinstance(tp, type) and dataclasses.is_dataclass(tp):
             if tp in self._in_progress:
                 return None
@@ -315,6 +296,7 @@ def is_pydantic_fast_construct_safe(model_cls: type) -> bool:
 
 def _build_nested_constructors(tp: Any) -> Any:
     """For dataclass / Pydantic v2 models, returns a fast slot-level constructor closure."""
+    import dataclasses
     if isinstance(tp, type) and dataclasses.is_dataclass(tp):
         if hasattr(tp, "__post_init__"):
             return None
@@ -493,3 +475,4 @@ def compile_schema(
         fallback=fallback,
         telemetry=telemetry,
     )
+

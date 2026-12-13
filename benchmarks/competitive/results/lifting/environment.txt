@@ -1,0 +1,22 @@
+Run date UTC 2026-12-12
+Linux 6.18.64 x86_64, AMD EPYC 9V74, two CPU quota, 8 GiB cgroup memory
+GCC 14.2.0, uv 0.13.9, Zig 0.14.1
+CPython GIL 3.11.18 3.12.14 3.13.18 3.14.10 3.15.2
+pytest 9.2.0, hypothesis 6.173.2, PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+Source baseline ed85fb761e82f2373e3b9c000525d31c8ed1a50f
+Runtime checkpoint 3054506 (precommit control metadata refers to HEAD before staging)
+Earlier diagnostics use commits recorded in benchmarks/empirical/OPTIMIZATION_LEDGER.md
+Fixture and lock checkout 6386f77ea2ea866cb7ad051c1c438807d9503ecb
+TheAlgorithms/Python 9059f70e80e3be3c987b9e7c20d63f5053b0d440
+joelgrus/data-science-from-scratch d5d0f117f41b3ccab3b07f1ee1fa21cfcf69afa1
+Pyperformance 1.14.0, pyperf 2.11.0, worker task zero
+Ape 0.8.55, ape-foundry 0.8.14, ape-solidity 0.8.7, solc 0.8.28
+CPython 3.12 and 3.14 and Ape dependency locks under benchmarks/competitive/frontier/locks at fixture commit
+Discovery wheels in benchmarks/competitive/lifting/inspected.txt
+Isolated supplemental benchmark packages
+rdflib==7.4.0
+pyparsing==3.3.3
+matplotlib==3.10.8
+moocore==0.2.0
+cffi==2.1.1
+pycparser==3.12

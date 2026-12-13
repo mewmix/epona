@@ -1,0 +1,1 @@
+{"first_ns": 14458610, "warm_ns": 341022.75, "install_ns": 5886081, "calls": 5, "cpu_ns": 15815216, "size": 272954, "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc", "hits": 5, "guards": 0, "rss": 17400, "native": {"parsed": 5, "declined": 0, "materialized": 0, "projected": 5, "reused": 4}, "python": "3.12.14"}

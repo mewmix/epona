@@ -526,7 +526,7 @@ static EPONA_NOINLINE void epona_clear_and_pop_frame(
 /* A cold admission hint only. The Python matcher verifies the entire
  * deoptimized code stream and exception table before attaching. */
 static inline int epona_two_iterators(PyCodeObject *code) {
-    if (Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 1) return 0;
+    if (Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > (code->co_argcount == 1 ? 3 : 1)) return 0;
     const _Py_CODEUNIT *units = _PyCode_CODE(code);
     int loops = 0;
     for (Py_ssize_t i = 0; i < Py_SIZE(code);) {
@@ -1003,7 +1003,7 @@ static inline int epona_code_has_sum_name(PyCodeObject *code) {
 static inline int epona_sum_generator(PyCodeObject *code) {
 #if EPONA_HAS_FUNC_WATCHERS
     if (code->co_argcount > 8 || code->co_kwonlyargcount ||
-        code->co_nfreevars || Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 2 ||
+        code->co_nfreevars || Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 4 ||
         code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE |
                           CO_VARARGS | CO_VARKEYWORDS) ||
         PyTuple_GET_SIZE(code->co_consts) < 1 || PyTuple_GET_SIZE(code->co_consts) > 8) return 0;
@@ -1011,6 +1011,8 @@ static inline int epona_sum_generator(PyCodeObject *code) {
     PyObject *child = PyTuple_GET_ITEM(code->co_consts, 0);
     if (!PyCode_Check(child) && PyTuple_GET_SIZE(code->co_consts) > 1)
         child = PyTuple_GET_ITEM(code->co_consts, 1);
+    if (!PyCode_Check(child) && PyTuple_GET_SIZE(code->co_consts) > 2)
+        child = PyTuple_GET_ITEM(code->co_consts, 2);
     return PyCode_Check(child) && (((PyCodeObject *)child)->co_flags & CO_GENERATOR) &&
            Py_SIZE((PyCodeObject *)child) <= 128 && epona_code_has_sum_name(code);
 #else

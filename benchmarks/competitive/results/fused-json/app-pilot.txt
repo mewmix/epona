@@ -1,0 +1,10 @@
+requests-load
+django-load
+pyperf-load
+web3
+ape
+Traceback (most recent call last):
+  File "/workspace/epona/benchmarks/competitive/fused_json/profile_apps.py", line 38, in <module>
+    row = json.loads(p.stdout.splitlines()[-1])
+                     ~~~~~~~~~~~~~~~~~~~~~^^^^
+IndexError: list index out of range

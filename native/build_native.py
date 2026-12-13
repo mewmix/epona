@@ -157,6 +157,11 @@ def _build_windows(
             include_dirs=[include_dir],
             extra_preargs=["/O2", "/std:c11"],
         )
+        hook_c_objs += compiler.compile(
+            [str(NATIVE_DIR / name) for name in ("vendor/simdjson/simdjson.cpp", "json_bridge.cpp")],
+            output_dir=str(build_dir / "obj_cpp"), include_dirs=[include_dir],
+            extra_preargs=["/O2", "/std:c++17", "/EHsc", "/DSIMDJSON_EXCEPTIONS=0", "/bigobj"],
+        )
         hook_pyd_tmp = build_dir / f"_epona_hook{ext_suffix}"
         compiler.link_shared_object(
             hook_c_objs,
@@ -203,13 +208,18 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
 
     include = "-I" + include_dir
     target: list[str] = []
+    deployment_flags: list[str] = []
     if sys.platform == "darwin":
         if not env.get("SDKROOT"):
             env["SDKROOT"] = subprocess.check_output(
                 ["xcrun", "--show-sdk-path"], text=True
             ).strip()
         if minimum := env.get("MACOSX_DEPLOYMENT_TARGET") or sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET"):
+            # Resolve one minimum for Zig, C, C++ and the final link. In
+            # particular, standalone clang++ must not default to the host SDK.
+            env["MACOSX_DEPLOYMENT_TARGET"] = minimum
             target = ["-target", f"native-macos.{minimum}"]
+            deployment_flags = [f"-mmacosx-version-min={minimum}"]
 
     linker = shlex.split(sysconfig.get_config_var("LDSHARED") or "gcc -shared")
     built: list[Path] = []
@@ -239,6 +249,7 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
     subprocess.run(
         [
             *linker,
+            *deployment_flags,
             "-O3",
             "-pthread",
             "-fPIC",
@@ -261,14 +272,26 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
     is_free_threaded = bool(sysconfig.get_config_var("Py_GIL_DISABLED"))
     if build_hook and (3, 11) <= sys.version_info[:2] < (3, 16) and not is_free_threaded:
         ext_suffix = sysconfig.get_config_var("EXT_SUFFIX") or ".so"
+        cpp_objects = []
+        cxx = shlex.split(env.get("CXX") or sysconfig.get_config_var("CXX") or "c++")
+        if not shutil.which(cxx[0]):
+            cxx = ["c++"]
+        for name in ("vendor/simdjson/simdjson.cpp", "json_bridge.cpp"):
+            obj = build_dir / (Path(name).stem + ".o")
+            subprocess.run([*cxx, *deployment_flags, "-std=c++17", "-DSIMDJSON_EXCEPTIONS=0", "-O3",
+                            "-fvisibility=hidden", "-fPIC", include, "-c", str(NATIVE_DIR / name),
+                            "-o", str(obj)], env=env, check=True)
+            cpp_objects.append(str(obj))
         hook_so_tmp = build_dir / f"_epona_hook{ext_suffix}"
         subprocess.run(
             [
                 *linker,
+                *deployment_flags,
                 "-O3",
                 "-fPIC",
                 include,
                 str(NATIVE_DIR / "eval_hook.c"),
+                *cpp_objects, "-lc++" if sys.platform == "darwin" else "-lstdc++",
                 *(["-ldl"] if sys.platform == "linux" else []),
                 "-o",
                 str(hook_so_tmp),

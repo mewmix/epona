@@ -51,6 +51,9 @@ class Tier3Pipeline:
         self._specialized_codes: dict[int, types.CodeType] = {}
         self._cold_compiles: int = 0
         self._admission_records = {} if config.admission_diagnostics else None
+        # Separate opt-in cold JSON instrumentation, without native watcher
+        # tracing or any timing in the attached execution path.
+        self._json_admission_profiles = [] if os.getenv("EPONA_JSON_PROFILE") == "1" else None
 
     @cached_property
     def compiler(self):
@@ -108,6 +111,14 @@ class Tier3Pipeline:
         mod_name = f_globals.get("__name__", "") if isinstance(f_globals, dict) else ""
         full_name = f"{mod_name}.{qual}" if mod_name else qual
 
+        # Do not import fusion-only recognizers in decode-only mode or
+        # for names that the JSON region matcher would immediately decline.
+        if (len(sample_args) in (1, 2)
+                and code.co_names in (("json", "loads", "sum"), ("sum", "json", "loads"))
+                and getattr(sys.modules.get("epona.tier1.json_backend"), "_active", None) is not None
+                and self._attach_json(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         if (self.config.enable_set_algebra and hasattr(hook, "_set_provider")
                 and sys.version_info >= (3, 12) and len(sample_args) == 2
                 and (type(sample_args[0]) is list or type(sample_args[0]) is tuple) and sample_args[0]
@@ -115,8 +126,9 @@ class Tier3Pipeline:
                 and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
-        if (len(sample_args) == 2 and len(code.co_code) <= 512
-                and all(type(a) is list or type(a) is tuple for a in sample_args)
+        if (len(sample_args) in (1, 2, 3) and len(code.co_code) <= 512
+                and (all(type(a) is list or type(a) is tuple for a in sample_args)
+                     or (code.co_names == ("sum",)))
                 and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
@@ -594,6 +606,45 @@ class Tier3Pipeline:
         ))
         return True
 
+    def _attach_json(self, code, args, namespace, builtins, full_name):
+        started = time.perf_counter()
+        profile = mark = None
+        profiles = self._json_admission_profiles
+        if profiles is not None and len(profiles) < 128:
+            phases = {}
+            last = time.perf_counter_ns()
+
+            def mark(phase):
+                nonlocal last
+                now = time.perf_counter_ns()
+                phases[phase] = phases.get(phase, 0) + now - last
+                last = now
+
+            profile = {"qualname": full_name, "phases_ns": phases, "selected": False}
+            profiles.append(profile)
+        from epona.tier3.json_region import match
+        if mark:
+            mark("imports")
+        selected = match(code, args, namespace, builtins, mark=mark)
+        if mark:
+            mark("match_tail")
+        if not selected:
+            return False
+        runner, strategy = selected
+        hook.attach_callable(code, runner, namespace, builtins, batch_guard=-6 if len(args)==1 else -7,
+                             watched_global_keys=("json","sum"), watch_builtins=True)
+        self._specialized_codes[id(code)] = code
+        if mark:
+            mark("attach")
+            profile["selected"] = True
+        elapsed = (time.perf_counter()-started)*1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
+            optimizations=[f"json:{strategy}"], reason="Complete JSON reduction"))
+        return True
+
     def _attach_aggregate(self, code, args, namespace, builtin_namespace, full_name):
         import dis
 
@@ -605,10 +656,12 @@ class Tier3Pipeline:
         plan = match_aggregate(code, args, namespace, builtin_namespace)
         if plan is None:
             return False
-        watches_sum = "sum" in code.co_names
+        from epona.tier3.reductions import dependencies
+
+        watched = dependencies(code)
         hook.attach_callable(code, aggregate_runner(plan), namespace, builtin_namespace,
-                             batch_guard=1 + 2 * plan.op + plan.inner,
-                             watched_global_keys=("sum",) if watches_sum else (), watch_builtins=watches_sum)
+                             batch_guard=plan.batch_guard,
+                             watched_global_keys=watched, watch_builtins=bool(watched))
         self._specialized_codes[id(code)] = code
         elapsed = (time.perf_counter() - started) * 1000
         self.telemetry.tier3_total_compile_ms += elapsed
@@ -771,7 +824,7 @@ class Tier3Pipeline:
             plan = match_set_region(code, sample_args, fn.__globals__, fn.__builtins__) if type(fn) is types.FunctionType else None
             if plan is not None:
                 return {"eligible": True, "qualname": code.co_qualname, **describe_set_region(plan, sample_args)}
-        if type(fn) is types.FunctionType and len(sample_args) == 2:
+        if type(fn) is types.FunctionType and len(sample_args) in (1, 2, 3):
             from epona.tier3.aggregation import describe_aggregate, match_aggregate
 
             plan = match_aggregate(code, sample_args, fn.__globals__, fn.__builtins__)

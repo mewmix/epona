@@ -102,6 +102,12 @@ class AcceleratorRuntime:
         from epona.tier1.builtin_kernels import register_builtin_kernels
         registry = KernelRegistry(telemetry=self.telemetry)
         register_builtin_kernels(registry)
+        import os
+        if os.environ.get("EPONA_SIMD_JSON") in ("decode", "1") and not self.config.enable_decimal_json:
+            from epona.native_loader import hook
+            if hasattr(hook, "_json_scanner"):
+                from epona.tier1.json_backend import JsonBackend
+                self._json_backend = JsonBackend(registry, self.telemetry)
         return registry
 
     @cached_property
@@ -174,6 +180,8 @@ class AcceleratorRuntime:
         from epona.native_loader import HOOK_AVAILABLE, hook
         if "tier2_pydantic" in self.__dict__:
             self.tier2_pydantic.sync_telemetry()
+        if "_json_backend" in self.__dict__:
+            self._json_backend.sync()
         hs = dict(hook.get_stats()) if HOOK_AVAILABLE else {}
         if self.config.enable_tier3:
             base = getattr(self, "_fast_kernel_base", 0)
@@ -186,6 +194,8 @@ class AcceleratorRuntime:
     def reset_stats(self) -> None:
         from epona.native_loader import HOOK_AVAILABLE, hook
         self.telemetry.reset()
+        if "_json_backend" in self.__dict__:
+            self._json_backend.reset_stats()
         decimal_json = self.__dict__.get("_decimal_json")
         if decimal_json is not None:
             decimal_json.reset_stats()

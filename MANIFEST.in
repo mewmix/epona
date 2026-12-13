@@ -1,2 +1,3 @@
 recursive-include native *.c *.h *.zig *.py
 include README.md
+recursive-include native *.cpp LICENSE*

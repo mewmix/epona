@@ -624,3 +624,152 @@ restored those hits. The existing test_aggregation and test_admission suites
 passed 24/24 on both 3.12.14 and 3.14.10, including monitoring, shadowing
 and differential controls. No performance claim from this admission check.
 See [research scope](../../docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md).
+
+### Algebraic frontier — moment projection pilot
+
+Hypothesis: recovering a bivariate quadratic and summing its inner powers
+once removes repeated scans without another execution subsystem. Added a
+--moments panel to the existing indexed runner. One 3.12 block at the
+implementation checkpoint measured 1465 ms stock, 968 ms main and 80 ms
+candidate. All eligible candidate calls hit, all 4 × 3 batches declined.
+The tiny squared-error control slowed (1.82 µs vs 1.29 µs stock).
+[Raw pilot](../competitive/results/moments-pilot.json.gz) predates the
+implementation commit, so its candidate HEAD denotes the parent. Qualification
+follows separately. The initial broad 3.12 run had 11 JIT hit failures with
+the default cache path. Setting EPONA_CACHE_DIR to a writable temporary
+path restored 226 passes with one optional skip. The 3.14.10 admission,
+aggregation, set, VM/math and affine suites passed 79/79.
+
+### Algebraic frontier — qualified quadratic reduction
+
+[Proof, measurements, source fixture, raw results and reproduction](../../docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md#qualification).
+Seven interleaved blocks per interpreter, candidate 1d7744a against e61cf9a.
+Complete-process median paired speedups were 11.20× vs main and 17.99× vs
+stock on 3.12.14, and 11.90× vs main and 19.67× vs stock on 3.14.10.
+Each cohort recorded 756/756 eligible warm moment hits plus 378/378 on
+the existing product plan. Tiny controls stayed in Python, with a 0.23 µs
+median penalty vs stock for the 3.12 squared-error generator. All result
+digests agreed. Local 3.12 suite passed 227 with one optional eth_utils
+skip, then all five Ethereum tests passed in the locked Ape environment.
+The focused 3.14 suite passed 80 tests. Both include the 64 generated
+polynomial differentials. No extrapolation to application portfolios.
+
+### Algebraic frontier 4 — Partition quadratic moments at integer crossings
+
+Test whether three inclusive pieces can share one sorted prefix table. On 3.12.14 the five focused suites passed 90 tests including nine partition forms, i64 endpoints and child builtin invalidation. Differential failures exposed a reversed minimum selection, fixed before committing. Only affine differences in v-q can split a piece. Single-sided filtered squares exercise range restriction. Independent two-bound windows still use the existing sums and counts. Speed and exposure gates remain open.
+
+### Algebraic frontier 5 — Project weighted and two-coordinate reductions
+
+Test whether weighted mass, first and second moments and two independent projections can replace the inner loop. All 94 focused tests pass on CPython 3.12.14, including first-call hits for truncated zip, weighted absolute errors, two-coordinate squared norms and dot products. The private capsule moved to v2 to carry an optional weight column. Coefficients above 2^22 in weighted terms decline. Arbitrary dimension, weight placement and cross-coordinate products remain open.
+
+### Algebraic frontier 6 — Count ordered ranks and project closed intervals
+
+The sorted index supports strict inversions via prefix multiplicity, unordered absolute differences via rank coefficients and closed interval probes via two endpoint sums. CPython 3.12.14 passed 98 focused tests including ties, signed overlap weights, touching endpoints and reversed intervals falling back. Ordered all-pairs sums use the existing two-domain scalar shape. General multidimensional dominance and alternate index-loop spellings remain deferred.
+
+### Algebraic frontier 7 — Aggregate duplicate joins and count existence predicates
+
+Group exact keys once and project the requested polynomial at each probe. Semi and anti counts preserve probe multiplicity. Homogeneous integer, byte and Unicode keys passed. Initial matrix failed 29 tests each on CPython 3.13 and 3.15 because GET_ITER multiplicity varied. Propose domain order from argument loads and keep full witness equality. After repair, focused passes on 3.11 through 3.15 were 65, 107, 106, 107, 106 respectively. Skips were 42, 0, 1, 0, 1. Short-circuit skew remains a profitability risk for membership.
+
+### Algebraic frontier 8 — Lower bounded moment IR through the existing batch bridge
+
+The bytecode interpreter produces one IR descriptor carrying partitions, weight and grouping roles, and independent coordinate projections. Derive required moment orders from nonzero columns and select the cheaper product/add plans after cancellation. Offline SymPy expansion verified weighted partition additivity and rank coefficients. Focused suite passes across 3.11–3.15 were 65, 108, 107, 108 and 107. No additional runtime dependency.
+
+### Algebraic frontier 9 — Check executed upstream workloads for algebraic exposure
+
+Executed ten upstream workloads in 63 timed fresh processes and separate stock profiles. Canonical outputs agreed. Recovered an omitted target-directory RDFLib profile by correcting the file filter. Zero candidate aggregation attachments, so all new plans remain branch-only research. Ape process median was 2.278 seconds versus 2.224 stock and 2.167 base. Full results and limitations in the frontier report.
+
+### Algebraic frontier 10 — Qualify bounded algebraic plans and compact plain snapshots
+
+Seven randomized process blocks verified unchanged functions against stock, 5a7cc1e and independent manual Python and Zig. Full synthetic panels reached 19.3–24.0× on 3.12–3.15. The two-loop 3.11 panel reached 7.9×. No qualifying native-hit misses. The separate final recheck also matched all outputs. Initial warm squared error lost 5–7%, recovered to within 1% by omitting unused columns. Cold overhead, small declines, short-circuit membership regressions and zero application exposure preclude production recommendation. Twelve-suite passes totaled 703 across five versions with pinned Zig. A no-Zig float signed-zero failure also occurs on the baseline. See docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md for hypotheses, exactness, limits, raw evidence and reproduction.
+
+### Semantic lifting 8 — Restore signed zero and quotient rounding in the compiler-free VM
+
+Base ed85fb7 returned +0.0 for -0.0 // 3.0 in tier3-vm. Adding opposite signed zeros erased the sign. Return copysign directly on zero and use CPython's near-integral quotient correction, matching the generated backend. On 3.11–3.15 both focused tests passed, including 100 VM quotient hits per interpreter with Zig discovery disabled, subnormals, infinities, NaNs, signed-zero exceptions, comparison, conversion and boxing. No new kernel.
+
+### Semantic lifting 1 — Attribute executed workload and algebraic frames
+
+Joined the 957 ranked observations at 6386f77 to their recorded rejection categories and mapped all 4,597 algebraic profile observations back to CPython 3.12 bytecode by location and qualified name. The broad reduction screen flagged 301 for review. Classification is a single triage hypothesis per observation, not dynamic proof or additive CPU attribution. No numeric width is inferred from an opcode. Dynamic dispatch, mutation and binding objects dominate the observed boundaries. See benchmarks/competitive/lifting/attribute.py and results/lifting/attribution.jsonl.gz.
+
+### Semantic lifting 2 — Execute targeted public workloads before lifting
+
+Used TheAlgorithms/Python at 9059f70e80e3be3c987b9e7c20d63f5053b0d440 and joelgrus/data-science-from-scratch at d5d0f117f41b3ccab3b07f1ee1fa21cfcf69afa1 plus pinned public wheels. Ran 16 diagnostic cases covering 12 requested areas including local Ethereum signing and ABI event-data processing. The hottest Python frames for spatial clustering, dot products, a DEAP objective and SymPy multiplicity counting were generator bodies. These motivate lifting scalar moments with terminal projection. Initial wheel-only resolution failed for ta, pyinter and simpleai, ranky lacked tqdm and pyfinance lacked statsmodels. Used actual pandas, IntervalTree, SciPy and Empyrical APIs as separate cases. No source edits upstream.
+
+### Semantic lifting 3–4a — Lift single integer moments, constant fields and local zip reductions
+
+Reuse the existing projected sum with a single zero query. Verified bytecode preserves unpack slots, terminal one-tuples, Python power, builtin watches, length assertions and zip truncation. Snapshot checks only exact storage and checked i64 differences. Three new tests passed on each of 3.12–3.15 plus the existing math suites on all five versions. The first test run exposed 3.13 discarded unpack stores and pytest assertion rewriting, now tested with original assertion bytecode. Preliminary actual native hits include the unchanged DEAP sphere, SymPy multiplicity counter and dot and distance functions. No application claim yet.
+
+### Semantic lifting 4b — Normalize restartable domains before existing moment execution
+
+Reuse range substitution on exact range inputs, enumerated index weights, native contiguous q/B memoryviews backed by immutable bytes, and CPython 3.12 exact keys and values views with verified dictionaries. Never inspect caller-owned iterator state. CPython 3.12 at 16,384 elements including preparation measured squared sums in 171/646 µs for values, 175/653 for keys and 19/773 for contiguous signed words (candidate/stock). The synthetic 2,048 by 128 dictionary batch measured 45 µs versus 18.1 ms. Four domain tests passed per 3.12–3.15. Other view ABIs, arbitrary descriptors and mutable buffer exporters remain declined.
+
+### Semantic lifting 5 — Bound wide transfer reductions and measure preparation
+
+Reconstructed square sums with existing Zig signed 64-bit moment and weighted bridges on signed base-2^62 columns. Python bigint parity on nine 1,024-row cases including ABI-decoded local transfer amounts, signed/unsigned 128 and 256, unsigned 512 and signed 769. The direct path hit only on the 60-bit amounts. The conservative signed bound for u256 totals is 523 bits. Python column preparation alone exceeded stock in every median, so defer wide input admission. No cryptographic change.
+
+### Semantic lifting 6 — Replay graph intersections and grouped bindings with admission diagnostics
+
+Reused pinned NetworkX graph and RDFLib SPARQL factories. Output parity, no aggregation or set plans. NetworkX executed 7,680 Set.__and__ calls over custom AtlasView keys, with structural rejection. RDFLib executed 1,600 Aggregator.update calls on unsupported bindings. Neither can be replaced by a prepared builtin set or direct field snapshot without losing mapping iteration, callbacks or observable group updates. Defer both. Profiling and admission ran separately.
+
+### Semantic lifting 7 — Defer symbolic imports and bound membership work
+
+The compiler witness now checks common binary and squared-difference expressions without importing the expanded moment stack. Skip generator creation probes outside diagnostics and decline attached tiny batches directly. Sample at most 64 probes against four leading rows via exact integers or pointer identity. Four probes alone missed a skewed negative control. Seven-block first squared-error medians fell 2.38→1.37 ms on 3.12 and 2.24→1.52 ms on 3.14. Declined 4×3 generators fell 1242→1148 and 1242→1121 ns respectively. Empty calls and early anti-membership still have overhead. 17/17 applicable native cases per 3.12–3.15, 2/2 on 3.11. No extra user comparison callbacks. Controls label the ed85fb7 checkout main by harness convention and record the precommit HEAD. The candidate includes this checkpoint’s working tree.
+
+### Semantic lifting 9 — Measure upstream exposure and application boundaries
+
+Seven fresh-process blocks on 3.12.14 matched all eight result digests across stock, ed85fb7 and candidate. TheAlgorithms integer DBSCAN at 60 by 768 took 703→212 ms including startup and three clusterings, with 14,400 attributable distance hits per process. Warm dot and DEAP sphere accelerated 2.38× and 3.13× on exact integer lists. Replicated SymPy rows were only a stress test. Ordinary root lists, DEAP evolution with list subclasses, small DBSCAN and float DBSCAN had zero hits. First-call costs and process regressions preclude general rollout. DEAP evolution initially lacked moocore, resolved with isolated benchmark-only packages. Added named tuple, property, tracing, wide range and local monitoring checks. A one-line generator emits no stock LINE event on 3.13–3.15, so require every PY_RESUME event on all supported versions.
+
+### Semantic lifting 1b — Honor recorded execution and cost decisions during profile triage
+
+The saved workload status calls success native_execution. Prefer that status and explicit cost decisions to coarse opcode hypotheses. Regenerated 5,554 observations with three existing native controls, two unprofitable and eight below threshold. All 4,597 algebraic source matches and 301 review flags retained.
+
+### Semantic lifting 10a — Audit native execution and replay application controls
+
+All 5,880 eligible large-call hits across 3.11–3.15 with matching manual, Zig and stock results. 744 targeted passes and no failures. Includes seeded threshold and width tests and callback and KeyError ordering. Reused the 42-definition pyperformance panel with 1,176 fresh workers and 98 Ape lifecycle runs. Stock divided by precompiled process geomeans were 0.951× and 0.948× on 3.12 and 3.14 and 0.990× on Ape. Preserve the sandboxed Foundry timeout separately. The indexed fixture required its original Matplotlib 3.10.8 dataset. The first staged moment control lacked bitset_reference, so the successful replay used the original script in place. Raw measurements and a standalone integrity audit accompany the replay driver.
+
+### Semantic lifting 10b — Document semantic lifting decisions and reproducibility
+
+Published the upstream, negative, mathematical and independent results separately. Verified links, shell syntax and the saved results with the standard-library audit. Three upstream functions show attributable warm gains, while integer DBSCAN alone establishes a clear enclosing workload win. Keep expanded recognition experimental. Recommend the independent VM fix, separate review of low-cost admission changes, and further work on dispatch and dynamic operations. See docs/research/SEMANTIC_LIFTING_FRONTIER.md.
+
+### Fused JSON 0 — Establish the published and mathematical baselines on main
+
+Start from 0140cfb. The VM repair is byte-identical and the generator constant-pool fix is shared at e3020d5. Restored the research math tree and evidence from d17294f, verified no src, native or tests difference to that checkpoint. PyPI had no epona package. Used the SHA-verified dev29 GitHub prerelease independently from the built semantic checkout. Seven blocks each on 11 existing JSON fixtures passed digest parity. Recorded stock phase samples and 98 passing JSON, schema, math and VM tests on CPython 3.12.14. The local lock has Django 5.2.10. No historical timing was substituted.
+
+### Fused JSON 1 — Pin simdjson 5.4.1 and compare parser candidates
+
+The 126 parser selection workers succeeded. Median parser-only Twitter, CITM and Canada costs were 171/433/2052 µs in upstream simdjson, 229/625/2829 in zimdjson and 2766/5380/17887 in Zig std. The C++ runtime chose icelake. simdjson-zig requires Zig 0.17.1 and failed on 0.14.1. Fully materialized fastsimdjson was fastest among the Python alternatives here. Adopt the unmodified upstream amalgamation under MIT with notices and keep Python construction and projection inside batched operations.
+
+### Fused JSON 2 — Encapsulate SIMD parsing in the versioned hook
+
+Statically compile the C++17 parser object into the existing CPython hook. A GIL-held C ABI runs one complete batch within an exclusive thread-local tape lease. Reentry declines, reuse is limited to 2 MiB inputs, larger inputs through 8 MiB use a temporary parser. Nulls, invalid Unicode, trailing input, reuse after rejection and four caller threads exercised on Linux 3.12. The core retains its abi3 interface. Other wheel targets require verification.
+
+### Fused JSON 3 — Guard the default Tier 1 scanner and materialize exact Python values
+
+Opt-in EPONA_SIMD_JSON=decode leaves standard loads, hooks, bytes decoding and diagnostics with CPython. Restricted to default exact scanner settings, offset zero, at least 2048 characters and bounded containers. Memoized keys are local to one document. Restores only the owned scanner and yields to the decimal experiment. The 3.12 pilot recorded ten native calls each and 2.28× Twitter, 3.37× Canada and 2.42× CITM CPU gains. Four tests passed per version including 240 generated documents and corruptions, unsupported numbers, encoding, nesting, callbacks and ownership. Competitive costs measured separately.
+
+### Fused JSON 4 — Feed required Tier 2 fields to existing Zig aggregations
+
+A private provider consumes NODE_LIST, STRUCT and leaf paths in the schema arena. One validated DOM feeds bounded native i64 columns, Boolean selection and grouped query IDs with duplicate and order preservation. The existing operation 8/14 Zig bridge owns reduction and boxing. Five tests pass on 3.12 including escaped duplicate names, ignored malformed subtrees and missing or out-of-range fields. Seven nested-column batches each verified ten native hits per path. Floating-point and arbitrary validator execution remain outside the proof.
+
+### Fused JSON 5 — Prove complete loads regions and share the polynomial lowering
+
+Executed upstream discovery first. Most callers return or retain the parsed graph. Bound the research rewrite to the unchanged diagnostic functions. Reuse reduction extraction, the constant field projector, compiled witness, MomentIR and the existing Zig projection provider. Account for CPython module import NULL placement and 3.15 constant ordering. All five requested shapes recorded first-call hits on 3.12–3.15. Seven focused tests per version cover escaping graphs, callback counts, predicate short circuit, late key errors, decoder mutation, builtin shadowing and parser-first error ordering. Activation is opt-in through EPONA_SIMD_JSON=1.
+
+### Fused JSON 6 — Accumulate exact moments during bounded JSON traversal
+
+Use the v4 private snapshot bridge to feed 512-value tiles to Zig, reusing sumI64Wide and Projection.from. For 65,536 full-width integers and 128 probes, median time fell from 2.55 to 2.42 ms and the value column shrank from 512 KiB to 4 KiB. Inputs 511, 512, 513, 4096 and 65536 verified 700 native hits, including signed extremes. 69 projection and aggregation tests passed. The DOM and outputs still occupy space. Grouped keys retain contiguous columns. No evidence justified additional expression families.
+
+### Fused JSON 7 — Share document limits and avoid cold schema imports
+
+Apply the same 2,048 character or byte threshold and 8 MiB upper bound to cold admission and attached execution. Eligible complete sums use the existing Tier 3 guard order, with the default scanner available on replay. Bound the query count at 4096. Lazy Tier 2 imports reduced a fresh-process distance probe from 14.46 to 7.70 ms, with five hits each. Small and unsupported cases still pay dispatch overhead. Rechecked 73 JSON and math tests on each 3.12–3.15 and 30 applicable on 3.11. Missing jsonschema in three lean cohorts was resolved through separate test-only directories, then all seven schema tests passed per cohort.
+
+### Fused JSON 8 — Separate upstream decoding gains from pre-existing acceleration
+
+Preserved stock profiles and paired process runs for 15 cases including real upstream functions and three constructed combinations. After fixing a profile module shadowing issue, replaced both entire DSPy and SGLang series with seven new blocks and kept the originals. Eight on/off pairs isolate the scanner. Web3 1.59×, SGLang 1.63× and Ape config 1.80× warm against off. DSPy 0.995× and DBSCAN 1.07× do not substantiate large JSON benefits. No upstream native projection hits. vLLM import failed without torch. No inference or whole-application claim.
+
+### Fused JSON 9 — Pair competitive samples and verify allocation attribution
+
+294 decoding and 455 mathematical fresh processes, seven blocks per pair, identical result digests. Candidate 1.95–2.93× stock large-document throughput and 0.50–0.64× fastsimdjson, tiny 0.925× stock. Fused 3.59–188× fastsimdjson plus Python warm with all 350 projected calls across 3.12 and 3.14. Only grouped and distance cases improved reliably end to end. Memray disabled projection, so measured object-domain allocator requests independently without tracing. 28–155 requests with one verified projection versus 42,663–1,053,991 on stock. Standalone reference processes verified all 128 distance outputs, with build contention affecting those timings.
+
+### Fused JSON 10a — Repair projection handle lifetime and requalify fused execution
+
+ASan caught stack-use-after-scope in the range-for over a temporary simdjson_result. Copy the DOM object handle for the loop lifetime. Guard changes to whitespace, encoding and scanner bindings. The instrumented C++ parser, bridge and C hook passed 11 tests after repair, including additional mutation fuzzing, threads, reinstall, tracing and monitoring. The 455 fresh processes and projection controls were repeated. Use unprefixed results instead of pilot-* for projection. All 350 eligible hits verified, 3.38–155.73× fastsimdjson plus Python warm, 4.87× stock distance process. Allocation probe now records 43–170 requests. Tiling saves column storage with essentially neutral time at 65,536 rows. Opt-in panel 77 passes per 3.12–3.15, 32 applicable on 3.11.

@@ -1,0 +1,20 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0 -- /tmp/wf/c12/bin/python
+cachedir: .pytest_cache
+rootdir: /workspace/epona/tests
+configfile: ../../../dev/null
+collecting ... collected 11 items
+
+../../workspace/epona/tests/test_fused_json.py::test_json_document_lease PASSED
+../../workspace/epona/tests/test_fused_json.py::test_materialization_and_errors PASSED
+../../workspace/epona/tests/test_fused_json.py::test_hook_and_binding_ownership PASSED
+../../workspace/epona/tests/test_fused_json.py::test_random_documents_and_mutations PASSED
+../../workspace/epona/tests/test_fused_json.py::test_projection_provider PASSED
+../../workspace/epona/tests/test_fused_json.py::test_automatic_projection PASSED
+../../workspace/epona/tests/test_fused_json.py::test_fusion_does_not_change_observable_failures PASSED
+../../workspace/epona/tests/test_fused_json.py::test_reinstall_concurrent_and_nested_decoding PASSED
+../../workspace/epona/tests/test_fused_json.py::test_mutated_utf8_and_decimal_inputs PASSED
+../../workspace/epona/tests/test_fused_json.py::test_callback_guards_and_monitoring PASSED
+../../workspace/epona/tests/test_fused_json.py::test_custom_whitespace_before_install PASSED
+
+============================== 11 passed in 3.68s ==============================

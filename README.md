@@ -12,6 +12,8 @@ Epona automatically recognizes eligible hot computations, selects precompiled na
 
 Built on [ape-zig-research](https://github.com/mewmix/ape-zig-research).
 
+**Fused JSON research:** [results and limitations](docs/research/FUSED_JSON_FRONTIER.md) · [local Mac validation](benchmarks/competitive/fused_json/MAC_VALIDATION.md). This branch is experimental; the main release wheels do not contain the fused backend.
+
 ## Quickstart
 
 ### Install a prebuilt wheel (recommended; no Zig toolchain)
@@ -114,7 +116,11 @@ def totals(rows, queries):
 
 Profitable complete reductions can specialize on the first call. On CPython 3.12+, the matcher also handles forms such as `[sum(v for k, v in rows if k == q) for q in queries]` and `sum(i * i for i in range(n))`. [First-call and complete-process measurements](docs/research/IMMEDIATE_MATH.md) cover indexed aggregation, prepared sets, affine and polynomial sums.
 
+[Quadratic reductions](docs/research/ALGEBRAIC_COMPLEXITY_FRONTIER.md) such as `[sum((v - q) ** 2 for v in values) for q in centers]` can reduce O(nm) pair visits to O(n + m) work. Tier 3 recovers the polynomial from bytecode and computes the inner sum and sum of squares once.
+
 The precompiled path checks both domains on every call. It supports exact lists and tuples, homogeneous integer, text or bytes equality keys, integer range queries and bounded separable integer expressions. Small batches and unsupported inputs use Python. [Supported forms, costs, controls and qualification](docs/research/INDEXED_AGGREGATION.md).
+
+[Experimental record and iterator lifting](docs/research/SEMANTIC_LIFTING_FRONTIER.md) lets selected integer sums reuse these kernels over constant field paths, paired sequences and other guarded inputs. The study reports both the gain from repeated high-dimensional integer distances and the costs on short, floating-point and subclass inputs.
 
 ### Prepared set algebra
 

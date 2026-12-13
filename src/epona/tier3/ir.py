@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from epona.tier3.types import TypeKind
+from epona.tier3.moment_ir import MomentIR  # compatibility re-export
 
 
 class IRInst:
@@ -168,3 +169,4 @@ class IRFunction:
                 elif t.op == "branch":
                     lines.append(f"    branch %{t.cond_reg} ? bb{t.targets[0]} : bb{t.targets[1]}")
         return "\n".join(lines)
+

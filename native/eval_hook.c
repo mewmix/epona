@@ -1,7 +1,8 @@
 #define EPONA_DEFINE_OPCODE_TABLES
 #include "py_frame_adapter.h"
 #include "set_snapshot.h"
-#include "aggregate_snapshot.h"
+#include "json_bridge.h"
+
 
 /* =========================================================================
  * Native compiled function ABI (shared with Zig Tier 3 codegen)
@@ -34,6 +35,7 @@ typedef struct {
 
 #include "guarded_lookup.h"
 #include "guarded_region.h"
+#include "aggregate_snapshot.h"
 
 #define MAX_PIC_ENTRIES 4
 #define MAX_CLOSURE_GUARDS 8
@@ -219,6 +221,42 @@ static uint8_t g_supported_opcode[256];
 
 static PyObject *g_compile_callback = NULL;
 static PyObject *g_math_callback = NULL;
+static int json_regions = 0;
+
+static int json_profitable(PyObject *const *args, int count) {
+    PyObject *data = args[0];
+    if (!data) return 0;
+    Py_ssize_t n = PyUnicode_CheckExact(data) ? PyUnicode_GET_LENGTH(data)
+                 : PyBytes_CheckExact(data) ? PyBytes_GET_SIZE(data) : 0;
+    if (n < EP_JSON_MIN || n > EP_JSON_MAX) return 0;
+    if (count == 1) return 1;
+    Py_ssize_t m = args[1] ? exact_sequence_size(args[1]) : 0;
+    return m > 0 && m <= 4096;
+}
+
+/* Mode-independent, bounded shape check. This is only an admission hint;
+ * the Python matcher still proves the complete region and bindings. */
+static int json_region_shape(PyCodeObject *code) {
+    if ((code->co_argcount != 1 && code->co_argcount != 2) ||
+        PyTuple_GET_SIZE(code->co_names) != 3) return 0;
+    PyObject *a = PyTuple_GET_ITEM(code->co_names, 0);
+    PyObject *b = PyTuple_GET_ITEM(code->co_names, 1);
+    PyObject *c = PyTuple_GET_ITEM(code->co_names, 2);
+    if (!PyUnicode_CheckExact(a) || !PyUnicode_CheckExact(b) || !PyUnicode_CheckExact(c))
+        return 0;
+    int matches =
+        (PyUnicode_CompareWithASCIIString(a, "sum") == 0 &&
+         PyUnicode_CompareWithASCIIString(b, "json") == 0 &&
+         PyUnicode_CompareWithASCIIString(c, "loads") == 0) ||
+        (PyUnicode_CompareWithASCIIString(a, "json") == 0 &&
+         PyUnicode_CompareWithASCIIString(b, "loads") == 0 &&
+         PyUnicode_CompareWithASCIIString(c, "sum") == 0);
+    return matches && epona_sum_generator(code);
+}
+
+static int json_candidate(PyCodeObject *code) {
+    return json_regions && json_region_shape(code);
+}
 static PyObject *g_profile_callback = NULL;
 static PyObject *g_fallback_sentinel = NULL;
 static PyObject *g_excluded_prefixes = NULL;
@@ -657,6 +695,14 @@ static int screen_code(PyCodeObject *code, int *has_loop) {
 }
 
 static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int nargs) {
+    if (json_candidate(code) && nargs == code->co_argcount) return json_profitable(args,nargs);
+    if (nargs == 1 && args[0] && exact_sequence_size(args[0]) >= 0 && epona_two_iterators(code))
+        return 1;
+    if (nargs == 3 && args[0] && args[1] && args[2] &&
+        exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
+        exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) return 1;
+    if ((nargs == 1 || (nargs == 2 && args[0] && PyType_Check(args[0]))) && args[nargs-1] &&
+        single_size(args[nargs-1]) >= 0 && epona_sum_generator(code)) return 1;
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
@@ -976,6 +1022,11 @@ typedef enum { MATH_NORMAL, MATH_WAIT, MATH_NOW } MathAdmission;
 static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject *const *args) {
     if (!g_math_callback || Py_SIZE(code) > 256 ||
         (code->co_argcount && !args[0])) return MATH_NORMAL;
+    if (json_candidate(code)) {
+        if (json_profitable(args,code->co_argcount)) return MATH_NOW;
+        meta->flags |= META_FLAG_SMALL_BATCH;
+        return MATH_WAIT;
+    }
     if (!code->co_argcount || PyLong_CheckExact(args[0])) {
         /* A size hint only. Exact range bounds are verified in the plan. */
         Py_ssize_t names = PyTuple_GET_SIZE(code->co_names);
@@ -1002,6 +1053,26 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
         }
         return large ? MATH_NOW : MATH_NORMAL;
     }
+    if ((code->co_argcount == 1 || (code->co_argcount == 2 && args[1] &&
+         exact_sequence_size(args[0]) < 0)) && (meta->flags & META_FLAG_HAS_LOOP) &&
+         epona_sum_generator(code)) {
+        Py_ssize_t n = single_size(args[code->co_argcount-1]);
+        if (n < 0) return MATH_NORMAL;
+        if (n >= 512 && n <= 262144) return MATH_NOW;
+        meta->flags |= META_FLAG_SMALL_BATCH;
+        return MATH_WAIT;
+    }
+    if (code->co_argcount == 1 && (meta->flags & META_FLAG_HAS_LOOP) &&
+        exact_sequence_size(args[0]) >= 128 && epona_two_iterators(code)) return MATH_NOW;
+    if (code->co_argcount == 3 && args[1] && args[2] && epona_sum_generator(code)) {
+        Py_ssize_t n = exact_sequence_size(args[0]), w = exact_sequence_size(args[1]);
+        Py_ssize_t m = exact_sequence_size(args[2]);
+        if (n > w) n = w;
+        if (n < 0 || m < 0 || n > 262144 || m > 262144 - n) return MATH_NORMAL;
+        if (n * m >= 8192) return MATH_NOW;
+        meta->flags |= META_FLAG_SMALL_BATCH;
+        return MATH_WAIT;
+    }
     if (!(meta->flags & META_FLAG_HAS_LOOP) || code->co_argcount != 2 || !args[1])
         return MATH_NORMAL;
     int waiting = meta->flags & META_FLAG_SMALL_BATCH;
@@ -1025,7 +1096,28 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
 }
 
 static int batch_profitable(int guard, PyObject *const *args) {
+    if (guard == -6 || guard == -7) return json_profitable(args, guard == -6 ? 1 : 2);
+    if (guard <= -3) {
+        int col = guard == -4;
+        Py_ssize_t n = args[col] ? (guard == -5 ? exact_sequence_size(args[col]) : single_size(args[col])) : -1;
+        if (guard == -5) {
+            Py_ssize_t m = args[1] ? exact_sequence_size(args[1]) : -1;
+            if (m < n) n = m;
+        }
+        return n >= 512 && n <= 262144;
+    }
+    if (guard == -2) {
+        Py_ssize_t n = args[0] ? exact_sequence_size(args[0]) : -1;
+        return n >= 128 && n <= 131072;
+    }
     if (!args[0] || !args[1]) return 0;
+    if (guard >= 64) {
+        if (!args[2]) return 0;
+        Py_ssize_t n = exact_sequence_size(args[0]), w = exact_sequence_size(args[1]);
+        double cost, stock;
+        return aggregate_cost(args[n > w], args[2], guard - 64, &cost, &stock) &&
+               cost < 0.65 * stock;
+    }
     if (guard < 0) {
         Py_ssize_t n = exact_sequence_size(args[0]), m = exact_sequence_size(args[1]);
         return n > 0 && n <= SET_MEMBER_LIMIT && m >= 16 && m <= SET_MEMBER_LIMIT;
@@ -1227,6 +1319,15 @@ static EPONA_COLD PyObject *za_eval_cold(
         reset_code_meta(meta);
     }
 
+    /* A disabled experimental region cannot be handled by the generic
+     * aggregate matcher (which accepts only non-JSON reductions).
+     * Keep this rejection generation-local: a later install may enable
+     * fusion for the very same code. Never write the static sentinel here.
+     * Do not affect profile-only operation or explicit attached entries. */
+    if (!g_profile_only && !json_regions && meta->state == STATE_COLD &&
+        meta->call_count == 0 && json_region_shape(code)) {
+        meta->state = STATE_BLACKLISTED;
+    }
     if (meta->state == STATE_BLACKLISTED) {
         return _PyEval_EvalFrameDefault(tstate, frame, throwflag);
     }
@@ -1820,6 +1921,10 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
     if (event == PyFunction_EVENT_CREATE) {
         PyObject *code_obj = PyFunction_GET_CODE((PyObject *)func);
         if (code_obj != NULL && PyCode_Check(code_obj)) {
+            /* Generator bodies are never hook candidates. Their enclosing
+             * sum owns the proof. Avoid probing code metadata per creation. */
+            if (!g_admission_diagnostics && (((PyCodeObject *)code_obj)->co_flags &
+                (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR))) return 0;
             screen_and_maybe_hook_function(func, (PyCodeObject *)code_obj);
         }
         return 0;
@@ -1996,6 +2101,12 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
         meta->flags |= META_FLAG_VC_HOOKED;
     }
 
+    /* Match the frame cold path; unhook without a Python compile callback.
+     * The next install can reconsider the code with fusion enabled. */
+    if (!g_profile_only && !json_regions && meta->state == STATE_COLD &&
+        meta->call_count == 0 && json_region_shape(code)) {
+        meta->state = STATE_BLACKLISTED;
+    }
     if (meta->state == STATE_BLACKLISTED) {
         unhook_function(func);
         return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
@@ -2337,6 +2448,18 @@ static PyObject *za_func_vectorcall(
     if (EPONA_LIKELY(meta != NULL && meta != &g_ineligible_sentinel &&
                      meta->generation == g_runtime_generation &&
                      meta->state == STATE_SPECIALIZED)) {
+        /* 8*8 pairs cannot pay even the fixed preparation cost. No native
+         * entry can run, so leave the entire invocation to CPython. */
+        if (nargs == 2 && meta->spec && meta->spec->pic_count == 1 &&
+            meta->spec->mono.batch_guard > 0 &&
+            (size_t)exact_sequence_size(args[0]) <= 8 &&
+            (size_t)exact_sequence_size(args[1]) <= 8) {
+            if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_eval_calls++;
+            meta->spec->guard_fails++;
+            g_total_guard_fails++;
+            g_total_value_deopts++;
+            return g_default_func_vectorcall(func_obj, args, nargsf, kwnames);
+        }
         PyObject *res = za_dispatch_mono_vc(tstate, func, code, meta, args, nargsf, kwnames, (int)nargs);
         if (EPONA_LIKELY(res != &g_fallback_marker)) {
             return res;
@@ -2726,6 +2849,8 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     }
     ensure_watchers();
 
+    const char *fusion = Py_GETENV("EPONA_SIMD_JSON");
+    json_regions = fusion && strcmp(fusion,"1")==0;
     Py_XSETREF(g_math_callback, math_cb == Py_None ? NULL : Py_NewRef(math_cb));
     Py_XDECREF(g_compile_callback);
     g_compile_callback = (compile_cb == Py_None) ? NULL : Py_NewRef(compile_cb);
@@ -3050,8 +3175,9 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
         return NULL;
     }
 
-    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != 2 ||
-                        batch_guard < -1 || batch_guard > 16)) {
+    int zipped = batch_guard == 64 + AG_QUADRATIC || batch_guard == 64 + AG_PIECE;
+    if (batch_guard && (((PyCodeObject *)code_obj)->co_argcount != (zipped ? 3 : (batch_guard == -2 || batch_guard == -3 || batch_guard == -6) ? 1 : 2) ||
+                        batch_guard < -7 || (!zipped && batch_guard > 2 * (AG_ANTI + 1)))) {
         PyErr_SetString(PyExc_ValueError, "invalid prepared batch guard");
         return NULL;
     }
@@ -3448,6 +3574,13 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
 }
 
 static PyMethodDef hook_methods[] = {
+    {"_json_validate", ep_json_validate, METH_O, NULL},
+    {"_json_provider", ep_json_provider, METH_NOARGS, NULL},
+    {"_json_scanner", ep_json_scanner, METH_O, NULL},
+#if PY_VERSION_HEX >= 0x030C0000 && PY_VERSION_HEX < 0x030D0000
+    {"_json_scanner_known_hash", ep_json_scanner_known_hash, METH_O, NULL},
+#endif
+    {"_json_stats", ep_json_stats, METH_NOARGS, NULL},
 #if EPONA_PY_312
     {"_guarded_lookup_candidate", py_guarded_lookup_candidate, METH_O, NULL},
     {"_guarded_lookup_kernel", py_guarded_lookup_kernel, METH_VARARGS, NULL},
