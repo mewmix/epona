@@ -16,8 +16,10 @@ OUT = C/"results/lifting"
 
 
 def label(name, category, stage, op, names, loops):
-    if "native_hit" in stage:
+    if stage == "native_execution" or "native_hit" in stage:
         return "already native", stage
+    if stage in ("unprofitable", "below_hotness_threshold"):
+        return "insufficient computational work", stage
     if name in ("_ss", "covariance", "quantiles"):
         return "existing efficient algorithm", "single statistics pass or sorted quantiles"
     if name.startswith("_triangles_and_degree_iter"):

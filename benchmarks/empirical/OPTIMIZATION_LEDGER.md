@@ -717,3 +717,7 @@ The compiler witness now checks common binary and squared-difference expressions
 ### Semantic lifting 9 — Measure upstream exposure and application boundaries
 
 Seven fresh-process blocks on 3.12.14 matched all eight result digests across stock, ed85fb7 and candidate. TheAlgorithms integer DBSCAN at 60 by 768 took 703→212 ms including startup and three clusterings, with 14,400 attributable distance hits per process. Warm dot and DEAP sphere accelerated 2.38× and 3.13× on exact integer lists. Replicated SymPy rows were only a stress test. Ordinary root lists, DEAP evolution with list subclasses, small DBSCAN and float DBSCAN had zero hits. First-call costs and process regressions preclude general rollout. DEAP evolution initially lacked moocore, resolved with isolated benchmark-only packages. Added named tuple, property, tracing, wide range and local monitoring checks. A one-line generator emits no stock LINE event on 3.13–3.15, so require every PY_RESUME event on all supported versions.
+
+### Semantic lifting 1b — Honor recorded execution and cost decisions during profile triage
+
+The saved workload status calls success native_execution. Prefer that status and explicit cost decisions to coarse opcode hypotheses. Regenerated 5,554 observations with three existing native controls, two unprofitable and eight below threshold. All 4,597 algebraic source matches and 301 review flags retained.
