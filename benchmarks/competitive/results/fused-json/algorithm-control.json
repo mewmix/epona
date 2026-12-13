@@ -1,0 +1,289 @@
+{
+  "environment": {
+    "python": "3.13.5",
+    "orjson": "3.11.9",
+    "cpu": "Intel Xeon Platinum 8573C",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "affinity": "single CPU"
+  },
+  "rows": [
+    {
+      "block": 0,
+      "mode": "stock:original",
+      "first_ns": 32836953,
+      "warm_ns": 37176965.25,
+      "process_ns": 985312465,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 0,
+      "mode": "stock:factorized",
+      "first_ns": 2121589,
+      "warm_ns": 2386374.25,
+      "process_ns": 899283708,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 0,
+      "mode": "orjson:factorized",
+      "first_ns": 2237524,
+      "warm_ns": 1903832.25,
+      "process_ns": 926495850,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 0,
+      "mode": "orjson:original",
+      "first_ns": 41799379,
+      "warm_ns": 35628141.5,
+      "process_ns": 1267277382,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 1,
+      "mode": "orjson:original",
+      "first_ns": 35592558,
+      "warm_ns": 35642479.25,
+      "process_ns": 977161828,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 1,
+      "mode": "orjson:factorized",
+      "first_ns": 1611695,
+      "warm_ns": 1621260.75,
+      "process_ns": 806830742,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 1,
+      "mode": "stock:factorized",
+      "first_ns": 2381541,
+      "warm_ns": 2506398.75,
+      "process_ns": 903209712,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 1,
+      "mode": "stock:original",
+      "first_ns": 100910281,
+      "warm_ns": 71714285.25,
+      "process_ns": 1357889991,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 2,
+      "mode": "stock:factorized",
+      "first_ns": 2348598,
+      "warm_ns": 2556269.5,
+      "process_ns": 844853142,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 2,
+      "mode": "stock:original",
+      "first_ns": 38788116,
+      "warm_ns": 35642146,
+      "process_ns": 1006438934,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 2,
+      "mode": "orjson:factorized",
+      "first_ns": 4191337,
+      "warm_ns": 1525804,
+      "process_ns": 798268972,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 2,
+      "mode": "orjson:original",
+      "first_ns": 36112850,
+      "warm_ns": 34215562.5,
+      "process_ns": 1013164735,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 3,
+      "mode": "orjson:factorized",
+      "first_ns": 1838660,
+      "warm_ns": 1951381.5,
+      "process_ns": 1005585861,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 3,
+      "mode": "stock:original",
+      "first_ns": 40799880,
+      "warm_ns": 36314266,
+      "process_ns": 1139771706,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 3,
+      "mode": "stock:factorized",
+      "first_ns": 2362740,
+      "warm_ns": 2472373.5,
+      "process_ns": 961056979,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 3,
+      "mode": "orjson:original",
+      "first_ns": 38753681,
+      "warm_ns": 35641936.75,
+      "process_ns": 1115827470,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 4,
+      "mode": "orjson:factorized",
+      "first_ns": 1908509,
+      "warm_ns": 1611643.75,
+      "process_ns": 856464540,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 4,
+      "mode": "stock:factorized",
+      "first_ns": 2540840,
+      "warm_ns": 3159182.75,
+      "process_ns": 861496146,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 4,
+      "mode": "orjson:original",
+      "first_ns": 42448182,
+      "warm_ns": 34535675,
+      "process_ns": 1012045910,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 4,
+      "mode": "stock:original",
+      "first_ns": 39887876,
+      "warm_ns": 35797111.5,
+      "process_ns": 1011004917,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 5,
+      "mode": "orjson:factorized",
+      "first_ns": 2594972,
+      "warm_ns": 1592209,
+      "process_ns": 888037108,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 5,
+      "mode": "orjson:original",
+      "first_ns": 40776239,
+      "warm_ns": 35362670,
+      "process_ns": 1009858038,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 5,
+      "mode": "stock:factorized",
+      "first_ns": 2151419,
+      "warm_ns": 2492670,
+      "process_ns": 793816123,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 5,
+      "mode": "stock:original",
+      "first_ns": 36747095,
+      "warm_ns": 34281273.5,
+      "process_ns": 966689937,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 6,
+      "mode": "orjson:factorized",
+      "first_ns": 2172507,
+      "warm_ns": 1664580.75,
+      "process_ns": 808377718,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 6,
+      "mode": "stock:factorized",
+      "first_ns": 2079180,
+      "warm_ns": 2558052,
+      "process_ns": 831283358,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 6,
+      "mode": "stock:original",
+      "first_ns": 36660165,
+      "warm_ns": 37448660.5,
+      "process_ns": 1023278783,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    },
+    {
+      "block": 6,
+      "mode": "orjson:original",
+      "first_ns": 38414108,
+      "warm_ns": 34971384.25,
+      "process_ns": 988933406,
+      "digest": "fe9ebfe0056bd6e9f5a5b1a5fcea650db7839376918c3f2c59fa28059e6a85cc",
+      "python": "3.13.5"
+    }
+  ],
+  "summary": {
+    "stock:original": {
+      "warm_ns": 36314266,
+      "process_ns": 1011004917,
+      "warm_speedup": 1,
+      "process_speedup": 1
+    },
+    "stock:factorized": {
+      "warm_ns": 2506398.75,
+      "process_ns": 861496146,
+      "warm_speedup": 14.639522769670046,
+      "process_speedup": 1.1912590294894116
+    },
+    "orjson:factorized": {
+      "warm_ns": 1621260.75,
+      "process_ns": 856464540,
+      "warm_speedup": 22.211553576899362,
+      "process_speedup": 1.180439901224632
+    },
+    "orjson:original": {
+      "warm_ns": 35362670,
+      "process_ns": 1012045910,
+      "warm_speedup": 1.0416939952397393,
+      "process_speedup": 0.9989713974536986
+    }
+  }
+}
