@@ -40,3 +40,14 @@ EPONA_SCALE=1 EPONA_FULL_TESTS=1 bash benchmarks/competitive/fused_json/validate
 ```
 
 The default main panel is unchanged. Optional scaling adds eight size/query combinations with three randomized blocks per combination (override EPONA_SCALE_BLOCKS). The full regression suite installs test-only dependencies after all timing measurements. Admission telemetry is collected outside the timed interval. Each scale retains separate raw rows and summaries; small or unsupported inputs may intentionally fall back. Check the archive's exit status, not just a benchmark table. If the Mach-O check fails or a regression is found, send the failure archive rather than bypassing the gate.
+
+## Follow-up after the second M1 run
+
+Commit 3292d72 passed Mach-O metadata checks and the full regression run (282 passed, three optional-dependency skips). See [second M1 report](../results/fused-json/mac-m1-20261212-followup.md). The earlier four-call warm mean includes invocation two, which can trigger generic compilation. The small total penalty appeared with SIMD disabled as well as in decode-only mode. A generation-local cold guard now prevents that unnecessary callback for recognized JSON reduction shapes while fusion is disabled; the same code is reconsidered on reinstall. This native change still needs Mac qualification.
+
+```bash
+git pull --ff-only
+EPONA_DIAGNOSTICS=1 EPONA_FULL_TESTS=1 bash benchmarks/competitive/fused_json/validate_mac.sh
+```
+
+This keeps the seven-block primary panel and separately runs 16 calls after the first invocation for three blocks on 16-row and 4096-row fixtures. Diagnostics retain each call, median last-half time, rejection reasons, global hook counter deltas, per-code counters, and opt-in JSON cold phase timings (imports, guard, normalization, binding proof, field/polynomial recovery, compiler witness, descriptor, attach). The phase timings are diagnostic, not uninstrumented performance evidence. Additional Jinja2, MarkupSafe, Django, eth-utils, rlp and eth-abi dependencies are installed only for the full test suite. No changes to input limits, materializer, numeric contract, or profitability thresholds have been made yet.

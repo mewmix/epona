@@ -51,6 +51,9 @@ class Tier3Pipeline:
         self._specialized_codes: dict[int, types.CodeType] = {}
         self._cold_compiles: int = 0
         self._admission_records = {} if config.admission_diagnostics else None
+        # Separate opt-in cold JSON instrumentation, without native watcher
+        # tracing or any timing in the attached execution path.
+        self._json_admission_profiles = [] if os.getenv("EPONA_JSON_PROFILE") == "1" else None
 
     @cached_property
     def compiler(self):
@@ -605,14 +608,35 @@ class Tier3Pipeline:
 
     def _attach_json(self, code, args, namespace, builtins, full_name):
         started = time.perf_counter()
+        profile = mark = None
+        profiles = self._json_admission_profiles
+        if profiles is not None and len(profiles) < 128:
+            phases = {}
+            last = time.perf_counter_ns()
+
+            def mark(phase):
+                nonlocal last
+                now = time.perf_counter_ns()
+                phases[phase] = phases.get(phase, 0) + now - last
+                last = now
+
+            profile = {"qualname": full_name, "phases_ns": phases, "selected": False}
+            profiles.append(profile)
         from epona.tier3.json_region import match
-        selected = match(code, args, namespace, builtins)
+        if mark:
+            mark("imports")
+        selected = match(code, args, namespace, builtins, mark=mark)
+        if mark:
+            mark("match_tail")
         if not selected:
             return False
         runner, strategy = selected
         hook.attach_callable(code, runner, namespace, builtins, batch_guard=-6 if len(args)==1 else -7,
                              watched_global_keys=("json","sum"), watch_builtins=True)
         self._specialized_codes[id(code)] = code
+        if mark:
+            mark("attach")
+            profile["selected"] = True
         elapsed = (time.perf_counter()-started)*1000
         self.telemetry.tier3_total_compile_ms += elapsed
         self.telemetry.tier3_compilations.append(CompilationRecord(

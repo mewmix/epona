@@ -371,3 +371,25 @@ def test_disabled_region_reconsidered_on_reinstall(fusion, monkeypatch):
         before = hook._json_stats()["projected"]
         assert probe(large) == 1536
         assert hook._json_stats()["projected"] == before + 1
+
+
+def test_json_admission_phase_profile(fusion, monkeypatch):
+    """Cold instrumentation is opt-in and must not alter projection."""
+    import gc
+
+    monkeypatch.setenv("EPONA_JSON_PROFILE", "1")
+    text = json.dumps([{"amount": 3}] * 512)
+    with epona.install(enable_zig_jit=False, enable_disk_cache=False) as rt:
+        gc.collect()
+        before = hook._json_stats()["projected"]
+        assert total(text) == 1536
+        assert hook._json_stats()["projected"] == before + 1
+        name = f"{total.__module__}.{total.__qualname__}"
+        records = [r for r in rt.tier3._json_admission_profiles
+                   if r["qualname"] == name and r["selected"]]
+        assert records
+        phases = records[-1]["phases_ns"]
+        assert set(phases) == {"imports", "backend_guard", "normalize_bytecode",
+                               "bindings", "field_and_polynomial", "compile_and_verify_witness",
+                               "arena_and_provider", "match_tail", "attach"}
+        assert all(type(v) is int and v >= 0 for v in phases.values())
