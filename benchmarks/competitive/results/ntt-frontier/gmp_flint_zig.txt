@@ -1,0 +1,8 @@
+u7   n=  256 | Zig NTT=    20.4 us | Native GMP Kron=    24.8 us | FLINT=    16.8 us | GMP/Zig=1.21x | FLINT/Zig=0.82x
+u7   n= 1024 | Zig NTT=    70.7 us | Native GMP Kron=   105.8 us | FLINT=    90.5 us | GMP/Zig=1.50x | FLINT/Zig=1.28x
+u7   n= 4096 | Zig NTT=   309.7 us | Native GMP Kron=   748.0 us | FLINT=   526.3 us | GMP/Zig=2.42x | FLINT/Zig=1.70x
+u7   n=16384 | Zig NTT=  1384.8 us | Native GMP Kron=  4121.0 us | FLINT=  2573.2 us | GMP/Zig=2.98x | FLINT/Zig=1.86x
+u7   n=32768 | Zig NTT=  3459.4 us | Native GMP Kron=  7994.8 us | FLINT=  5896.4 us | GMP/Zig=2.31x | FLINT/Zig=1.70x
+i16  n= 1024 | Zig NTT=   170.4 us | Native GMP Kron=   261.3 us | FLINT=   221.4 us | GMP/Zig=1.53x | FLINT/Zig=1.30x
+i16  n= 4096 | Zig NTT=   659.1 us | Native GMP Kron=  1334.2 us | FLINT=  1074.0 us | GMP/Zig=2.02x | FLINT/Zig=1.63x
+i16  n=16384 | Zig NTT=  2833.6 us | Native GMP Kron=  6252.3 us | FLINT=  5203.3 us | GMP/Zig=2.21x | FLINT/Zig=1.84x

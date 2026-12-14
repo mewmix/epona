@@ -691,12 +691,22 @@ static int guarded_object_candidate(PyCodeObject *code) {
     return g_guarded_objects && epona_object_lookup_candidate(code);
 }
 
+static int convolve_packed_candidate(PyCodeObject *code) {
+    if (code->co_argcount != 2 || code->co_kwonlyargcount != 0 || Py_SIZE(code) > 384)
+        return 0;
+    PyObject *names = code->co_names;
+    if (!names || !PyTuple_Check(names) || PyTuple_GET_SIZE(names) != 6)
+        return 0;
+    PyObject *n3 = PyTuple_GET_ITEM(names, 3);
+    return PyUnicode_Check(n3) && PyUnicode_CompareWithASCIIString(n3, "MPZ") == 0;
+}
+
 static int screen_code(PyCodeObject *code, int *has_loop) {
     if (guarded_object_candidate(code) || prefix_candidate(code)) {
         *has_loop = 0;
         return 1;
     }
-    if (g_math_callback && epona_sum_generator(code)) {
+    if (g_math_callback && (epona_sum_generator(code) || convolve_packed_candidate(code))) {
         *has_loop = 1;
         return 1;
     }
@@ -709,13 +719,14 @@ static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int n
         return 1;
     if (nargs == 3 && args[0] && args[1] && args[2] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
-        exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) return 1;
+        ((exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) ||
+         (PyLong_CheckExact(args[2]) && epona_two_iterators(code)))) return 1;
     if ((nargs == 1 || (nargs == 2 && args[0] && PyType_Check(args[0]))) && args[nargs-1] &&
         single_size(args[nargs-1]) >= 0 && epona_sum_generator(code)) return 1;
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
-        (epona_two_iterators(code) || epona_sum_generator(code))) return 1;
+        (epona_two_iterators(code) || epona_sum_generator(code) || convolve_packed_candidate(code))) return 1;
     if (g_set_algebra && nargs == 2 && args[0] && args[1] &&
         exact_sequence_size(args[0]) > 0 && exact_sequence_size(args[1]) >= 16 &&
         PyAnySet_CheckExact(set_row_at(args[0], PyList_CheckExact(args[0]), 0))) return 1;
@@ -1029,7 +1040,7 @@ static EPONA_COLD void reject_sig_internal(CodeMeta *meta, PyObject *const *item
 typedef enum { MATH_NORMAL, MATH_WAIT, MATH_NOW } MathAdmission;
 
 static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject *const *args) {
-    if (!g_math_callback || Py_SIZE(code) > 256 ||
+    if (!g_math_callback || (Py_SIZE(code) > 256 && !convolve_packed_candidate(code)) ||
         (code->co_argcount && !args[0])) return MATH_NORMAL;
     if (json_candidate(code)) {
         if (json_profitable(args,code->co_argcount)) return MATH_NOW;
@@ -1073,6 +1084,15 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
     }
     if (code->co_argcount == 1 && (meta->flags & META_FLAG_HAS_LOOP) &&
         exact_sequence_size(args[0]) >= 128 && epona_two_iterators(code)) return MATH_NOW;
+    if (code->co_argcount == 3 && args[1] && args[2] && PyLong_CheckExact(args[2]) &&
+        epona_two_iterators(code)) {
+        Py_ssize_t n = exact_sequence_size(args[0]), m = exact_sequence_size(args[1]);
+        if (n >= 0 && m >= 0 && n <= 262144 && m <= 262144) {
+            if (n * m >= 4096) return MATH_NOW;
+            meta->flags |= META_FLAG_SMALL_BATCH;
+            return MATH_WAIT;
+        }
+    }
     if (code->co_argcount == 3 && args[1] && args[2] && epona_sum_generator(code)) {
         Py_ssize_t n = exact_sequence_size(args[0]), w = exact_sequence_size(args[1]);
         Py_ssize_t m = exact_sequence_size(args[2]);
@@ -1088,6 +1108,10 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
     meta->flags &= ~META_FLAG_SMALL_BATCH;
     Py_ssize_t n = exact_sequence_size(args[0]), m = exact_sequence_size(args[1]);
     if (n < 0 || m < 0) return MATH_NORMAL;
+    if (convolve_packed_candidate(code)) {
+        if (n >= 16 && m >= 16 && n <= 262144 && m <= 262144) return MATH_NOW;
+        return MATH_NORMAL;
+    }
     if (g_set_algebra && n && PyAnySet_CheckExact(set_row_at(args[0], PyList_CheckExact(args[0]), 0))) {
         if (m >= 16 && m <= SET_MEMBER_LIMIT && n <= SET_MEMBER_LIMIT)
             return m >= 128 ? MATH_NOW : MATH_NORMAL;

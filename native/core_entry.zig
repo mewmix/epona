@@ -12,5 +12,6 @@ comptime {
     _ = @import("set_algebra.zig");
     _ = @import("set_gram.zig");
     _ = @import("aggregation.zig");
+    _ = @import("ntt.zig");
 }
 
