@@ -20,6 +20,8 @@ extern int za_convolve_i64_fast(const int64_t *a, size_t na, const int64_t *b, s
 extern int za_convolve_i64_to_i256_limbs(const int64_t *a, size_t na, const int64_t *b, size_t nb,
                                          uint64_t *out_limbs, size_t out_len, uint8_t mode,
                                          uint8_t algo, uint8_t variant, uint8_t *out_num_primes);
+extern int za_exact_float_ss(const double *vals, size_t n, uint64_t *out_num_lo,
+                             uint64_t *out_sx_lo, uint8_t *out_sx_neg, int32_t *out_e0);
 
 static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
     PyObject *capsule, *rows, *queries, *coeffs = NULL, *weights = NULL;
@@ -3959,6 +3961,92 @@ static PyObject *py_try_nx_link_prediction(PyObject *m, PyObject *args) {
     return (PyObject *)it;
 }
 
+static PyObject *limbs_to_pylong_u64(const uint64_t *limbs, int nlimbs, ModuleState *st) {
+    int top = nlimbs - 1;
+    while (top > 0 && limbs[top] == 0) top--;
+    PyObject *acc = PyLong_FromUnsignedLongLong((unsigned long long)limbs[top]);
+    if (!acc) return NULL;
+    for (int i = top - 1; i >= 0; i--) {
+        PyObject *shifted = PyNumber_Lshift(acc, st->shift_64);
+        Py_DECREF(acc);
+        if (!shifted) return NULL;
+        if (limbs[i] != 0) {
+            PyObject *lo = PyLong_FromUnsignedLongLong((unsigned long long)limbs[i]);
+            if (!lo) { Py_DECREF(shifted); return NULL; }
+            acc = PyNumber_Or(shifted, lo);
+            Py_DECREF(shifted);
+            Py_DECREF(lo);
+            if (!acc) return NULL;
+        } else {
+            acc = shifted;
+        }
+    }
+    return acc;
+}
+
+static PyObject *py_try_exact_float_ss(PyObject *m, PyObject *data) {
+    ModuleState *st = PyModule_GetState(m);
+    int is_list = PyList_CheckExact(data);
+    int is_tuple = !is_list && PyTuple_CheckExact(data);
+    if (!is_list && !is_tuple) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+    Py_ssize_t n = is_list ? PyList_Size(data) : PyTuple_Size(data);
+    if (n <= 0 || n > 1048576) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    double stack_buf[4096];
+    double *buf = (n <= 4096) ? stack_buf : (double *)malloc((size_t)n * sizeof(double));
+    if (!buf) return PyErr_NoMemory();
+
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = is_list ? PyList_GetItem(data, i) : PyTuple_GetItem(data, i);
+        if (!item || !PyFloat_CheckExact(item)) {
+            if (buf != stack_buf) free(buf);
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+        buf[i] = PyFloat_AsDouble(item);
+    }
+
+    uint64_t num_limbs[4] = {0, 0, 0, 0};
+    uint64_t sx_limbs[2] = {0, 0};
+    uint8_t sx_neg = 0;
+    int32_t e0 = 0;
+    int ok = za_exact_float_ss(buf, (size_t)n, num_limbs, sx_limbs, &sx_neg, &e0);
+    if (buf != stack_buf) free(buf);
+    if (!ok) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *py_num = limbs_to_pylong_u64(num_limbs, 4, st);
+    PyObject *py_sx = limbs_to_pylong_u64(sx_limbs, 2, st);
+    if (py_sx && sx_neg) {
+        PyObject *neg = PyNumber_Negative(py_sx);
+        Py_DECREF(py_sx);
+        py_sx = neg;
+    }
+    PyObject *py_e0 = PyLong_FromLong((long)e0);
+    PyObject *py_n = PyLong_FromSsize_t(n);
+    if (!py_num || !py_sx || !py_e0 || !py_n) {
+        Py_XDECREF(py_num);
+        Py_XDECREF(py_sx);
+        Py_XDECREF(py_e0);
+        Py_XDECREF(py_n);
+        return NULL;
+    }
+    PyObject *out = PyTuple_Pack(4, py_num, py_sx, py_e0, py_n);
+    Py_DECREF(py_num);
+    Py_DECREF(py_sx);
+    Py_DECREF(py_e0);
+    Py_DECREF(py_n);
+    return out;
+}
+
 static PyMethodDef module_methods[] = {
     {"compile_schema", py_compile_schema, METH_VARARGS, "Compile recursive runtime schema descriptor."},
     {"compile_binary_schema", py_compile_binary_schema, METH_VARARGS, "Compile generalized binary layout descriptor."},
@@ -4018,6 +4106,7 @@ static PyMethodDef module_methods[] = {
     {"_dag_descendant_counts", py_dag_descendant_counts, METH_O, NULL},
     {"try_nx_dijkstra_length", py_try_nx_dijkstra_length, METH_VARARGS, "Guarded Zig binary-heap weighted Dijkstra shortest path lengths."},
     {"try_nx_link_prediction", py_try_nx_link_prediction, METH_VARARGS, "Guarded lazy C iterator for NetworkX jaccard_coefficient / preferential_attachment."},
+    {"try_exact_float_ss", py_try_exact_float_ss, METH_O, "Exact dyadic u256 float sum-of-squared-deviations kernel for statistics._ss."},
     {"try_poly_range_sum", py_try_poly_range_sum, METH_VARARGS, "Exact Faulhaber degree<=3 polynomial range sum in i256."},
     {"try_linear_recurrence2", py_try_linear_recurrence2, METH_VARARGS, "Exact O(log n) 2-state linear recurrence fast doubling."},
     {"make_mod_ring", py_make_mod_ring, METH_O, "Create native-resident u256 Montgomery modular arithmetic ring."},

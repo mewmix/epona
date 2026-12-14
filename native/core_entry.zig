@@ -15,5 +15,6 @@ comptime {
     _ = @import("aggregation.zig");
     _ = @import("ntt.zig");
     _ = @import("scan_relational.zig");
+    _ = @import("stats_exact.zig");
 }
 

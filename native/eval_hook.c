@@ -697,11 +697,12 @@ static int is_excluded_module(PyObject *mod_obj) {
 static void ensure_watchers(void);
 #include "object_vm.h"
 #include "dataclass_fast.h"
+#include "csv_fast.h"
 
 static inline int object_vm_candidate(PyCodeObject *code) {
 #if EPONA_PY_312
     if (!g_object_vm || code->co_argcount > 8 || code->co_kwonlyargcount ||
-        code->co_ncellvars || code->co_nfreevars || code->co_nlocals > 28 ||
+        code->co_ncellvars || code->co_nfreevars > 16 || code->co_nlocals > 28 ||
         Py_SIZE(code) < 4 || Py_SIZE(code) > 1024 ||
         PyBytes_GET_SIZE(code->co_exceptiontable) ||
         (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
@@ -725,6 +726,7 @@ static inline int object_vm_candidate(PyCodeObject *code) {
                 has_attr_or_loop = 1;
                 break;
             case RESUME: case NOP: case EXTENDED_ARG:
+            case COPY_FREE_VARS: case LOAD_DEREF:
             case POP_TOP: case COPY: case SWAP:
             case PUSH_NULL: case LOAD_CONST: case LOAD_FAST: case LOAD_FAST_CHECK:
             case STORE_FAST: case LOAD_GLOBAL: case STORE_GLOBAL:
@@ -756,19 +758,42 @@ static inline int record_candidate(PyCodeObject *code) {
 #if EPONA_PY_312
     if (!g_record_loops || code->co_argcount != 1 || code->co_kwonlyargcount ||
         code->co_ncellvars || code->co_nfreevars || Py_SIZE(code) < 10 || Py_SIZE(code) > 192 ||
-        PyBytes_GET_SIZE(code->co_exceptiontable) ||
         code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
                           CO_ITERABLE_COROUTINE | CO_VARARGS | CO_VARKEYWORDS)) return 0;
     const _Py_CODEUNIT *units = _PyCode_CODE(code);
-    if (_PyOpcode_Deopt[units[1].op.code] == LOAD_GLOBAL)
-        return epona_code_has_sum_name(code) && epona_code_likely_has_loop(code);
-    if (_PyOpcode_Deopt[units[1].op.code] != LOAD_CONST) return 0;
+    int op1 = _PyOpcode_Deopt[units[1].op.code];
+    Py_ssize_t exc_sz = PyBytes_GET_SIZE(code->co_exceptiontable);
+    if (exc_sz > 0) {
+        /* PEP 709 inlined dict/list comprehension: tiny cleanup handler + MAP_ADD/LIST_APPEND. */
+        if (exc_sz > 16 || op1 != LOAD_FAST) return 0;
+        for (Py_ssize_t i = 2; i < Py_SIZE(code);) {
+            int op = _PyOpcode_Deopt[units[i].op.code];
+            if (op == MAP_ADD || op == LIST_APPEND)
+                return epona_code_likely_has_loop(code);
+            i += 1 + _PyOpcode_Caches[op];
+        }
+        return 0;
+    }
+    if (op1 == LOAD_GLOBAL) {
+        if (!epona_code_has_sum_name(code)) return 0;
+        if (epona_code_likely_has_loop(code)) return 1;
+        for (Py_ssize_t i = 2; i < Py_SIZE(code);) {
+            int op = _PyOpcode_Deopt[units[i].op.code];
+            if (op == MAKE_FUNCTION) return 1;
+            i += 1 + _PyOpcode_Caches[op];
+        }
+        return 0;
+    }
+    if (op1 != LOAD_CONST) return 0;
+    int has_make_fn = 0;
     for (Py_ssize_t i = 2; i < Py_SIZE(code);) {
         int op = _PyOpcode_Deopt[units[i].op.code];
         if (op == LOAD_ATTR || op == BINARY_SUBSCR || op == UNPACK_SEQUENCE)
             return epona_code_likely_has_loop(code);
+        if (op == MAKE_FUNCTION) has_make_fn = 1;
         i += 1 + _PyOpcode_Caches[op];
     }
+    if (has_make_fn && epona_code_has_sum_name(code)) return 1;
 #endif
     return 0;
 }
@@ -1202,7 +1227,7 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
         }
         return large ? MATH_NOW : MATH_NORMAL;
     }
-    if ((code->co_argcount == 1 || (code->co_argcount == 2 && args[1] &&
+    if (!record_candidate(code) && (code->co_argcount == 1 || (code->co_argcount == 2 && args[1] &&
          exact_sequence_size(args[0]) < 0)) && (meta->flags & META_FLAG_HAS_LOOP) &&
          epona_sum_generator(code)) {
         Py_ssize_t n = single_size(args[code->co_argcount-1]);
@@ -2321,7 +2346,7 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
         }
         if (meta->call_count >= g_loop_threshold && !(meta->flags & META_FLAG_LOOP_CHECKED)) {
             meta->flags |= META_FLAG_LOOP_CHECKED;
-            if (epona_code_likely_has_loop(code)) {
+            if (epona_code_likely_has_loop(code) || record_candidate(code)) {
                 meta->flags |= META_FLAG_HAS_LOOP;
             }
         }
@@ -2640,7 +2665,7 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
         ObjPlan *oplan = (ObjPlan *)mono->ctx_ptr;
         if (EPONA_LIKELY(nargs == oplan->nargs && oplan->generation == g_runtime_generation)) {
             PyObject *lib = Py_NewRef(mono->library);
-            PyObject *res = ovm_exec_top(oplan, tstate, args, nargs, func->func_globals);
+            PyObject *res = ovm_exec_top(oplan, tstate, args, nargs, func->func_globals, func->func_closure);
             Py_DECREF(lib);
             if (EPONA_LIKELY(res != NULL)) {
                 if (EPONA_LIKELY(meta->spec == spec)) {
@@ -3310,6 +3335,7 @@ static PyObject *py_uninstall(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     g_ovm_plan_epoch++;
 #if EPONA_PY_312
     dc_uninstall_internal();
+    csv_uninstall_internal();
 #endif
 #if EPONA_HAS_FUNC_WATCHERS
     if (g_vc_mode) {
@@ -3993,6 +4019,8 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     g_ovm_cmp_slow = 0;
     g_dc_ctx.hits = 0;
     g_dc_ctx.fallbacks = 0;
+    g_csv_ctx.hits = 0;
+    g_csv_ctx.fallbacks = 0;
 #endif
     Py_RETURN_NONE;
 }
@@ -4008,11 +4036,15 @@ static PyMethodDef hook_methods[] = {
 #if EPONA_PY_312
     {"_record_method", py_record_method, METH_VARARGS, NULL},
     {"_record_loop", py_record_loop, METH_VARARGS, NULL},
+    {"_record_proj", py_record_proj, METH_VARARGS, NULL},
     {"_make_object_vm", py_make_object_vm, METH_VARARGS, NULL},
     {"_ovm_stats", py_ovm_stats, METH_NOARGS, NULL},
     {"_install_dc_asdict", py_install_dc_asdict, METH_VARARGS, NULL},
     {"_uninstall_dc_asdict", py_uninstall_dc_asdict, METH_NOARGS, NULL},
     {"_dc_asdict_stats", py_dc_asdict_stats, METH_NOARGS, NULL},
+    {"_install_csv_dictreader", py_install_csv_dictreader, METH_VARARGS, NULL},
+    {"_uninstall_csv_dictreader", py_uninstall_csv_dictreader, METH_NOARGS, NULL},
+    {"_csv_dictreader_stats", py_csv_dictreader_stats, METH_NOARGS, NULL},
     {"_guarded_lookup_candidate", py_guarded_lookup_candidate, METH_O, NULL},
     {"_guarded_lookup_kernel", py_guarded_lookup_kernel, METH_VARARGS, NULL},
     {"_guarded_region_kernel", py_guarded_region_kernel, METH_VARARGS, NULL},

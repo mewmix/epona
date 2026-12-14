@@ -95,6 +95,7 @@ enum {
     OVM_BUILD_CONST_KEY_MAP = 31,
     OVM_LOAD_GLOBAL_ATTR    = 32,
     OVM_GUARD_METHOD        = 33,
+    OVM_LOAD_DEREF          = 34,
 };
 
 /* Binary subops */
@@ -157,6 +158,8 @@ enum {
     OVM_METH_STATIC_PLAN = 4,
     OVM_METH_CLASS_PLAN  = 5,
     OVM_METH_PY_FALLBACK = 6,
+    OVM_METH_CMETH_DESCR = 7,
+    OVM_METH_DICT_GET    = 8,
 };
 
 struct ObjPlan;
@@ -220,6 +223,8 @@ enum {
     OVM_CALL_PY_FUNC    = 7,
     OVM_CALL_TYPE_INIT  = 8,
     OVM_CALL_LIST_SUB0  = 9,
+    OVM_CALL_BOOL       = 10,
+    OVM_CALL_INT        = 11,
 };
 
 typedef struct {
@@ -270,6 +275,7 @@ typedef struct ObjPlan {
     uint8_t ninline_guards;
     uint8_t cache_valid;
     uint8_t is_attr_getter;
+    uint8_t has_deref;
     uint64_t generation;
 } ObjPlan;
 
@@ -285,6 +291,7 @@ static EPONA_THREAD_LOCAL ObjVal tls_ovm_regs[OVM_REG_STACK_CAP];
 static EPONA_THREAD_LOCAL uint32_t tls_ovm_sp = 0;
 static EPONA_THREAD_LOCAL OvmIter tls_ovm_iters[256];
 static EPONA_THREAD_LOCAL uint32_t tls_ovm_isp = 0;
+static EPONA_THREAD_LOCAL PyObject *tls_ovm_top_closure = NULL;
 
 static PyObject *g_ovm_init_str = NULL;
 static PyObject *g_ovm_append_str = NULL;
@@ -557,7 +564,7 @@ static PyObject *run_obj_vm(const void *context, PyObject *const *args, Py_ssize
 static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, Py_ssize_t nargs,
                         PyObject *globals, PyObject *builtins, int depth, ObjVal *out_val);
 static PyObject *ovm_exec_top(ObjPlan *plan, PyThreadState *ts, PyObject *const *args,
-                              Py_ssize_t nargs, PyObject *globals);
+                              Py_ssize_t nargs, PyObject *globals, PyObject *closure);
 
 static EPONA_COLD ObjPlan *ovm_get_or_compile_plan(PyFunctionObject *fn, PyObject *const *args,
                                                    Py_ssize_t nargs, uint8_t *tried_flag,
@@ -1305,9 +1312,59 @@ static EPONA_COLD int ovm_call_method_miss(
                             PyErr_Clear();
                         }
                     }
+                } else if (fn && Py_TYPE(fn) == &PyMethodDescr_Type) {
+                    PyObject *twr = PyWeakref_NewRef((PyObject *)type, NULL);
+                    if (twr) {
+                        OvmMethodEntry *e = &ic->entries[ic->count++];
+                        memset(e, 0, sizeof(*e));
+                        e->type_wr = twr;
+                        e->func_ptr = fn; /* Borrowed; alive while tp_version_tag == e->version */
+                        e->version = type->tp_version_tag;
+                        if (type == &PyDict_Type && (argc == 1 || argc == 2) &&
+                            PyUnicode_CompareWithASCIIString(name, "get") == 0) {
+                            e->kind = OVM_METH_DICT_GET;
+                            e->dict_mode = 0;
+                            matched_entry = e;
+                        } else if (ovm_fill_dict_guard(type, name, &e->dict_mode, &e->method_keys,
+                                                       &e->dk_entries, &e->shadow_index, &e->dict_offset)) {
+                            e->kind = OVM_METH_CMETH_DESCR;
+                            matched_entry = e;
+                        } else {
+                            Py_DECREF(twr);
+                            ic->count--;
+                        }
+                    } else {
+                        PyErr_Clear();
+                    }
                 }
             }
         }
+    }
+
+    if (matched_entry && matched_entry->kind == OVM_METH_CMETH_DESCR) {
+        PyObject *box_args[9];
+        uint8_t owned_mask = 0;
+        box_args[0] = recv;
+        for (Py_ssize_t k = 0; k < argc; k++) {
+            if (OV_IS_OBJ(arg_regs[k])) {
+                box_args[1 + k] = (PyObject *)(uintptr_t)arg_regs[k].bits;
+            } else {
+                box_args[1 + k] = ov_to_new_ref(&arg_regs[k]);
+                if (!box_args[1 + k]) {
+                    for (Py_ssize_t j = 0; j < k; j++)
+                        if (owned_mask & (1u << j)) Py_DECREF(box_args[1 + j]);
+                    return 0;
+                }
+                owned_mask |= (uint8_t)(1u << k);
+            }
+        }
+        PyObject *res = PyObject_Vectorcall(matched_entry->func_ptr, box_args, (size_t)(argc + 1), NULL);
+        for (Py_ssize_t j = 0; j < argc; j++)
+            if (owned_mask & (1u << j)) Py_DECREF(box_args[1 + j]);
+        if (!res) return 0;
+        if (out_val) { *out_val = (ObjVal){0, OV_NONE}; ov_set_from_steal(out_val, res); }
+        else Py_DECREF(res);
+        return 1;
     }
 
     if (matched_entry &&
@@ -1515,6 +1572,57 @@ static inline int ovm_try_method_entry(
             }
             return -1;
         }
+        if (e->kind == OVM_METH_CMETH_DESCR) {
+            if (EPONA_UNLIKELY(e->dict_mode != 0 && !ovm_method_unshadowed(recv, e, name))) return -1;
+            PyObject *box_args[9];
+            uint8_t owned_mask = 0;
+            box_args[0] = recv;
+            for (Py_ssize_t k = 0; k < argc; k++) {
+                if (EPONA_LIKELY(OV_IS_OBJ(arg_regs[k]))) {
+                    box_args[1 + k] = (PyObject *)(uintptr_t)arg_regs[k].bits;
+                } else {
+                    box_args[1 + k] = ov_to_new_ref(&arg_regs[k]);
+                    if (EPONA_UNLIKELY(!box_args[1 + k])) {
+                        for (Py_ssize_t j = 0; j < k; j++)
+                            if (owned_mask & (1u << j)) Py_DECREF(box_args[1 + j]);
+                        return 0;
+                    }
+                    owned_mask |= (uint8_t)(1u << k);
+                }
+            }
+            PyObject *res = PyObject_Vectorcall(e->func_ptr, box_args, (size_t)(argc + 1), NULL);
+            if (EPONA_UNLIKELY(owned_mask)) {
+                for (Py_ssize_t j = 0; j < argc; j++)
+                    if (owned_mask & (1u << j)) Py_DECREF(box_args[1 + j]);
+            }
+            if (EPONA_UNLIKELY(!res)) return 0;
+            if (out_val) { *out_val = (ObjVal){0, OV_NONE}; ov_set_from_steal(out_val, res); }
+            else Py_DECREF(res);
+            return 1;
+        }
+        if (e->kind == OVM_METH_DICT_GET && (argc == 1 || argc == 2)) {
+            PyObject *key = OV_IS_OBJ(arg_regs[0])
+                ? (PyObject *)(uintptr_t)arg_regs[0].bits
+                : ov_to_new_ref(&arg_regs[0]);
+            int own_key = !OV_IS_OBJ(arg_regs[0]);
+            if (EPONA_UNLIKELY(!key)) return 0;
+            PyObject *found = PyDict_GetItemWithError(recv, key);
+            if (own_key) Py_DECREF(key);
+            if (found) {
+                if (out_val) { *out_val = (ObjVal){0, OV_NONE}; ov_set_from_borrowed(out_val, found); }
+                return 1;
+            }
+            if (EPONA_UNLIKELY(PyErr_Occurred())) return 0;
+            if (out_val) {
+                if (argc == 2) {
+                    *out_val = (ObjVal){0, OV_NONE};
+                    ov_copy(out_val, &arg_regs[1]);
+                } else {
+                    *out_val = (ObjVal){(uintptr_t)Py_None, OV_BORROWED};
+                }
+            }
+            return 1;
+        }
         if (e->kind == OVM_METH_PY_FALLBACK) {
             if (EPONA_LIKELY(PyWeakref_GET_OBJECT(e->func_wr) == e->func_ptr &&
                              PyFunction_GET_CODE(e->func_ptr) == (PyObject *)e->cached_code &&
@@ -1543,6 +1651,16 @@ static inline int ovm_try_method_entry(
 
 static EPONA_COLD int ovm_populate_call_ic(OvmCallIC *ic, PyObject *fn, Py_ssize_t argc) {
     if (ic->kind != OVM_CALL_EMPTY) return 0;
+    if (fn == (PyObject *)&PyBool_Type && argc == 1) {
+        ic->kind = OVM_CALL_BOOL;
+        ic->target_ptr = fn;
+        return 1;
+    }
+    if (fn == (PyObject *)&PyLong_Type && argc == 1) {
+        ic->kind = OVM_CALL_INT;
+        ic->target_ptr = fn;
+        return 1;
+    }
     if (Py_TYPE(fn) == &PyCFunction_Type) {
         const char *mname = ((PyCFunctionObject *)fn)->m_ml->ml_name;
         PyObject *self = PyCFunction_GET_SELF(fn);
@@ -2011,7 +2129,7 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
     ObjOp ins;
 
 #if defined(__GNUC__) || defined(__clang__)
-    static const void * const dispatch[34] = {
+    static const void * const dispatch[35] = {
         &&L_INVALID,
         &&L_LOAD_CONST,
         &&L_LOAD_GLOBAL,
@@ -2046,6 +2164,7 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
         &&L_BUILD_CONST_KEY_MAP,
         &&L_LOAD_GLOBAL_ATTR,
         &&L_GUARD_METHOD,
+        &&L_LOAD_DEREF,
     };
 #define OVM_NEXT() do { if (EPONA_UNLIKELY(ip >= end)) goto falloff; ins = *ip++; goto *dispatch[ins.op]; } while (0)
 #define OVM_CASE(lbl, name) lbl:
@@ -2066,6 +2185,20 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
             } else {
                 *d = plan->const_vals[ins.aux];
             }
+            OVM_NEXT();
+        }
+        OVM_CASE(L_LOAD_DEREF, OVM_LOAD_DEREF) {
+            PyObject *cl = tls_ovm_top_closure;
+            if (EPONA_UNLIKELY(depth != 0 || !cl || ins.a >= PyTuple_GET_SIZE(cl))) {
+                PyErr_SetString(PyExc_RuntimeError, "invalid closure cell");
+                goto error;
+            }
+            PyObject *v = PyCell_GET(PyTuple_GET_ITEM(cl, ins.a));
+            if (EPONA_UNLIKELY(!v)) {
+                PyErr_SetString(PyExc_NameError, "cannot access free variable where it is not associated with a value in enclosing scope");
+                goto error;
+            }
+            ov_set_from_borrowed(&regs[ins.dst], v);
             OVM_NEXT();
         }
         OVM_CASE(L_LOAD_GLOBAL, OVM_LOAD_GLOBAL) {
@@ -2323,6 +2456,16 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
                         ov_set_bool(&regs[ins.dst], r);
                         OVM_NEXT();
                     }
+                    if ((sub == OVM_EQ || sub == OVM_NE) && OV_IS_OBJ(*av) && OV_IS_OBJ(*bv)) {
+                        PyObject *oa = (PyObject *)(uintptr_t)av->bits;
+                        PyObject *ob = (PyObject *)(uintptr_t)bv->bits;
+                        if (PyUnicode_CheckExact(oa) && PyUnicode_CheckExact(ob)) {
+                            int eq = (oa == ob) || (PyUnicode_GET_LENGTH(oa) == PyUnicode_GET_LENGTH(ob) &&
+                                                    PyUnicode_Compare(oa, ob) == 0);
+                            ov_set_bool(&regs[ins.dst], (sub == OVM_EQ) ? eq : !eq);
+                            OVM_NEXT();
+                        }
+                    }
                 }
             } else if (sub == OVM_IS || sub == OVM_IS_NOT) {
                 int eq;
@@ -2446,6 +2589,30 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
                     if (sz >= 0) {
                         if (ins.dst != 255) ov_set_i64(&regs[ins.dst], (int64_t)sz);
                         OVM_NEXT();
+                    }
+                }
+                if (ic->kind == OVM_CALL_BOOL && fn == ic->target_ptr && argc == 1) {
+                    int t = ov_is_truthy(&regs[ins.b]);
+                    if (EPONA_UNLIKELY(t < 0)) goto error;
+                    if (ins.dst != 255) ov_set_bool(&regs[ins.dst], t);
+                    OVM_NEXT();
+                }
+                if (ic->kind == OVM_CALL_INT && fn == ic->target_ptr && argc == 1) {
+                    if (OV_IS_OBJ(regs[ins.b])) {
+                        PyObject *arg0 = (PyObject *)(uintptr_t)regs[ins.b].bits;
+                        if (PyUnicode_CheckExact(arg0)) {
+                            PyObject *iv = PyLong_FromUnicodeObject(arg0, 10);
+                            if (EPONA_UNLIKELY(!iv)) goto error;
+                            if (ins.dst != 255) ov_set_from_steal(&regs[ins.dst], iv);
+                            else Py_DECREF(iv);
+                            OVM_NEXT();
+                        }
+                    } else {
+                        int64_t iv;
+                        if (ov_as_i64(&regs[ins.b], &iv)) {
+                            if (ins.dst != 255) ov_set_i64(&regs[ins.dst], iv);
+                            OVM_NEXT();
+                        }
                     }
                 }
                 if (ic->kind == OVM_CALL_ISINSTANCE && fn == ic->target_ptr && argc == 2 &&
@@ -2711,7 +2878,7 @@ error:
 }
 
 static PyObject *ovm_exec_top(ObjPlan *plan, PyThreadState *ts, PyObject *const *args,
-                              Py_ssize_t nargs, PyObject *globals) {
+                              Py_ssize_t nargs, PyObject *globals, PyObject *closure) {
     ObjVal vargs[8];
     for (Py_ssize_t i = 0; i < nargs; i++) {
         PyObject *a = args[i];
@@ -2730,7 +2897,11 @@ static PyObject *ovm_exec_top(ObjPlan *plan, PyThreadState *ts, PyObject *const 
         }
     }
     ObjVal out_val = {0, OV_NONE};
-    if (EPONA_UNLIKELY(!ovm_exec_val(plan, ts, vargs, nargs, globals, plan->builtins, 0, &out_val))) {
+    PyObject *prev_closure = tls_ovm_top_closure;
+    tls_ovm_top_closure = closure;
+    int ok = ovm_exec_val(plan, ts, vargs, nargs, globals, plan->builtins, 0, &out_val);
+    tls_ovm_top_closure = prev_closure;
+    if (EPONA_UNLIKELY(!ok)) {
         return NULL;
     }
     return ov_into_new_ref(&out_val);
@@ -2739,11 +2910,12 @@ static PyObject *ovm_exec_top(ObjPlan *plan, PyThreadState *ts, PyObject *const 
 static PyObject *run_obj_vm(const void *context, PyObject *const *args, Py_ssize_t nargs,
                             PyObject *globals, int *guard_failed) {
     ObjPlan *plan = (ObjPlan *)context;
-    if (EPONA_UNLIKELY(nargs != plan->nargs || plan->generation != g_runtime_generation)) {
+    if (EPONA_UNLIKELY(nargs != plan->nargs || plan->has_deref ||
+                       plan->generation != g_runtime_generation)) {
         *guard_failed = 1;
         return NULL;
     }
-    PyObject *res = ovm_exec_top(plan, PyThreadState_Get(), args, nargs, globals);
+    PyObject *res = ovm_exec_top(plan, PyThreadState_Get(), args, nargs, globals, NULL);
     if (EPONA_UNLIKELY(!res)) {
         *guard_failed = 1;
         return NULL;
@@ -2946,6 +3118,9 @@ static PyObject *py_make_object_vm(PyObject *self, PyObject *args) {
                 break;
             case OVM_RAISE_ASSERT:
                 break;
+            case OVM_LOAD_DEREF:
+                if (ins.dst >= nregs || ins.a >= 16) Py_RETURN_NONE;
+                break;
             default:
                 Py_RETURN_NONE;
         }
@@ -3048,6 +3223,9 @@ static PyObject *py_make_object_vm(PyObject *self, PyObject *args) {
     p->ncall_ics = (uint8_t)ncall_ics;
     p->is_attr_getter = (nops == 2 && nargs == 1 && raw[0].op == OVM_LOAD_ATTR &&
                          raw[0].a == 0 && raw[1].op == OVM_RETURN && raw[1].a == raw[0].dst);
+    for (Py_ssize_t i = 0; i < nops; i++) {
+        if (raw[i].op == OVM_LOAD_DEREF) { p->has_deref = 1; break; }
+    }
     p->generation = g_runtime_generation;
 
     if (nglobals > 0) {

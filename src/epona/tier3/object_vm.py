@@ -63,6 +63,7 @@ OVM_LIST_APPEND         = 30
 OVM_BUILD_CONST_KEY_MAP = 31
 OVM_LOAD_GLOBAL_ATTR    = 32
 OVM_GUARD_METHOD        = 33
+OVM_LOAD_DEREF          = 34
 
 _BINOP_MAP = {
     "+": 0, "-": 1, "*": 2, "/": 3, "//": 4, "%": 5,
@@ -87,8 +88,8 @@ OVM_MAX_INLINE_GUARDS = 24
 OVM_MAX_INLINE_DEPTH  = 2
 
 _SUPPORTED_OPS = frozenset((
-    "RESUME", "NOP", "POP_TOP", "COPY", "SWAP",
-    "PUSH_NULL", "LOAD_CONST", "LOAD_FAST", "LOAD_FAST_CHECK",
+    "RESUME", "NOP", "COPY_FREE_VARS", "POP_TOP", "COPY", "SWAP",
+    "PUSH_NULL", "LOAD_CONST", "LOAD_FAST", "LOAD_FAST_CHECK", "LOAD_DEREF",
     "STORE_FAST", "LOAD_GLOBAL", "STORE_GLOBAL",
     "LOAD_ATTR", "STORE_ATTR",
     "BINARY_OP", "UNARY_NOT", "UNARY_NEGATIVE", "UNARY_POSITIVE", "UNARY_INVERT",
@@ -243,13 +244,13 @@ def _analyze_stack_depths(insns: list[dis.Instruction]) -> tuple[dict[int, int],
                     work.append(idx_by_off[off])
             continue
 
-        if op in ("RESUME", "NOP", "SWAP", "UNARY_NOT", "UNARY_NEGATIVE",
+        if op in ("RESUME", "NOP", "COPY_FREE_VARS", "SWAP", "UNARY_NOT", "UNARY_NEGATIVE",
                   "UNARY_POSITIVE", "UNARY_INVERT", "GET_ITER"):
             delta = 0
         elif op in ("POP_TOP", "STORE_FAST", "STORE_GLOBAL", "END_FOR"):
             delta = -1
         elif op in ("COPY", "PUSH_NULL", "LOAD_CONST", "LOAD_FAST", "LOAD_FAST_CHECK",
-                    "LOAD_ASSERTION_ERROR"):
+                    "LOAD_DEREF", "LOAD_ASSERTION_ERROR"):
             delta = 1
         elif op == "LOAD_GLOBAL":
             delta = 2 if (ins.arg & 1) else 1
@@ -410,7 +411,10 @@ def _lower_code(
     active_codes: set,
 ) -> None:
     insns = list(dis.get_instructions(code))
-    _req(len(insns) >= 2 and insns[0].opname == "RESUME")
+    _req(len(insns) >= 2 and (
+        insns[0].opname == "RESUME" or
+        (insns[0].opname == "COPY_FREE_VARS" and insns[1].opname == "RESUME")
+    ))
     if not allow_loops:
         for ins in insns:
             if ins.opname in _LOOP_OPS:
@@ -508,8 +512,17 @@ def _lower_code(
         return local_map[idx]
 
     vstack: list = []
+    join_nulls: dict[int, frozenset[int]] = {}
 
-    def canonicalize_stack():
+    def record_join_nulls(tgt_off: int):
+        npos = frozenset(idx for idx, it in enumerate(vstack) if it is _NULL_MARK)
+        prev = join_nulls.get(tgt_off)
+        if prev is None:
+            join_nulls[tgt_off] = npos
+        else:
+            _req(prev == npos)
+
+    def canonicalize_stack(tgt_off: int | None = None):
         for idx, item in enumerate(vstack):
             if type(item) is int:
                 sr = sreg(idx)
@@ -521,10 +534,12 @@ def _lower_code(
                             vstack[later] = tmp
                     b.emit(OVM_MOV, sr, item)
                     vstack[idx] = sr
-            elif isinstance(item, _IterMark):
+            elif isinstance(item, _IterMark) or item is _NULL_MARK:
                 pass
             else:
                 raise _Decline
+        if tgt_off is not None:
+            record_join_nulls(tgt_off)
 
     def protect_local(phys_reg: int):
         for idx, item in enumerate(vstack):
@@ -670,7 +685,7 @@ def _lower_code(
                 "JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT",
                 "RETURN_VALUE", "RETURN_CONST", "RAISE_VARARGS",
             ):
-                canonicalize_stack()
+                canonicalize_stack(off)
             d = depths[off]
             istack = iter_slot_at[off]
             old_iters = {it.slot: it.elem_sample for it in vstack if isinstance(it, _IterMark)}
@@ -678,12 +693,15 @@ def _lower_code(
             for id_depth, islot in istack:
                 _req(0 <= id_depth < d)
                 vstack[id_depth] = _IterMark(islot, old_iters.get(islot))
+            for nidx in join_nulls.get(off, ()):
+                _req(0 <= nidx < d)
+                vstack[nidx] = _NULL_MARK
 
         off_to_pc[off] = len(b.ops)
         op = ins.opname
         i += 1
 
-        if op in ("RESUME", "NOP"):
+        if op in ("RESUME", "NOP", "COPY_FREE_VARS"):
             continue
 
         elif op == "POP_TOP":
@@ -721,6 +739,15 @@ def _lower_code(
 
         elif op in ("LOAD_FAST", "LOAD_FAST_CHECK"):
             vstack.append(lreg(ins.arg))
+
+        elif op == "LOAD_DEREF":
+            _req(inline_depth == 0)
+            cell_idx = ins.arg - code.co_nlocals - len(code.co_cellvars)
+            _req(0 <= cell_idx < len(code.co_freevars) and cell_idx < 16)
+            sr = sreg(len(vstack))
+            b.emit(OVM_LOAD_DEREF, sr, cell_idx)
+            reg_samples.pop(sr, None)
+            vstack.append(sr)
 
         elif op == "STORE_FAST":
             _req(len(vstack) >= 1)
@@ -1085,7 +1112,7 @@ def _lower_code(
             vstack.pop()
 
         elif op in ("JUMP_FORWARD", "JUMP_BACKWARD", "JUMP_BACKWARD_NO_INTERRUPT"):
-            canonicalize_stack()
+            canonicalize_stack(ins.argval)
             pc = b.emit(OVM_JMP, 0, 0, 0, 0)
             patches.append((pc, ins.argval))
 
@@ -1099,7 +1126,9 @@ def _lower_code(
                 if stack_base <= c_reg < stack_base + len(vstack):
                     c_reg = sreg(len(vstack))
                     b.emit(OVM_MOV, c_reg, cond)
-                canonicalize_stack()
+                canonicalize_stack(ins.argval)
+            else:
+                record_join_nulls(ins.argval)
             j_op = {
                 "POP_JUMP_IF_FALSE": OVM_JMP_FALSE,
                 "POP_JUMP_IF_TRUE": OVM_JMP_TRUE,
@@ -1217,7 +1246,7 @@ def compile_object_vm(code, globals_dict, builtins_dict, sample_args=None):
     if sys.version_info[:2] != (3, 12) or not hasattr(hook, "_make_object_vm"):
         return None
     if (code.co_argcount > 8 or code.co_kwonlyargcount != 0 or
-            code.co_freevars or code.co_cellvars or
+            len(code.co_freevars) > 16 or code.co_cellvars or
             code.co_exceptiontable or
             (code.co_flags & _BAD_FLAGS) or
             len(code.co_code) > 2048 or
@@ -1297,7 +1326,7 @@ def _compile_inner(code, globals_dict, builtins_dict, sample_args):
                          OVM_RETURN, OVM_RAISE, OVM_STORE_GLOBAL):
             used_regs = max(used_regs, a + 1)
         elif op_code in (OVM_LOAD_CONST, OVM_LOAD_GLOBAL, OVM_LOAD_GLOBAL_ATTR,
-                         OVM_GUARD_METHOD, OVM_BUILD_MAP):
+                         OVM_LOAD_DEREF, OVM_GUARD_METHOD, OVM_BUILD_MAP):
             used_regs = max(used_regs, dst + 1)
         elif op_code in (OVM_MOV, OVM_LOAD_ATTR, OVM_UNARY, OVM_LIST_APPEND):
             used_regs = max(used_regs, dst + 1, a + 1)

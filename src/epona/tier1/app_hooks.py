@@ -400,10 +400,75 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             dc_state["installed"] = True
             providers.append(("dataclasses.asdict", _DcStatsProvider()))
 
+    # ------------------------------------------------------------------
+    # 5. Guarded csv.DictReader.__next__ (CPython 3.12 vectorcall fast path)
+    # ------------------------------------------------------------------
+    csv_state: dict[str, Any] = {}
+
+    class _CsvStatsProvider:
+        __slots__ = ()
+
+        def stats(self) -> tuple[int, int]:
+            return hook._csv_dictreader_stats()
+
+    def _hook_csv(mod: Any) -> None:
+        if csv_state.get("installed"):
+            return
+        if not (HOOK_AVAILABLE and hasattr(hook, "_install_csv_dictreader")):
+            return
+        dr_cls = getattr(mod, "DictReader", None)
+        next_fn = getattr(dr_cls, "__next__", None) if dr_cls is not None else None
+        if dr_cls is None or next_fn is None:
+            return
+        if hook._install_csv_dictreader(dr_cls, next_fn, builtins.__dict__):
+            csv_state["installed"] = True
+            providers.append(("csv.DictReader.__next__", _CsvStatsProvider()))
+
+    # ------------------------------------------------------------------
+    # 6. Exact dyadic u256 statistics._ss (accelerates stdev/variance/pstdev/pvariance)
+    # ------------------------------------------------------------------
+    try_exact_ss = getattr(core, "try_exact_float_ss", None)
+
+    def _hook_statistics(mod: Any) -> None:
+        if try_exact_ss is None:
+            return
+        orig_ss = getattr(mod, "_ss", None)
+        Fraction = getattr(mod, "Fraction", None)
+        if orig_ss is None or Fraction is None or getattr(orig_ss, "__epona_app_patched__", False):
+            return
+
+        @functools.wraps(orig_ss)
+        def _ss_fast(data: Any, c: Any = None) -> Any:
+            if c is None and (type(data) is list or type(data) is tuple):
+                res = try_exact_ss(data)
+                if res is not sentinel:
+                    num, sx, e0, n = res
+                    if e0 < 0:
+                        shift = -e0
+                        ssd = Fraction(num, n << (shift * 2))
+                        mean_f = Fraction(sx, n << shift)
+                    elif e0 > 0:
+                        ssd = Fraction(num << (e0 * 2), n)
+                        mean_f = Fraction(sx << e0, n)
+                    else:
+                        ssd = Fraction(num, n)
+                        mean_f = Fraction(sx, n)
+                    hits["statistics._ss"] += 1
+                    return (float, ssd, mean_f, n)
+            fallbacks["statistics._ss"] += 1
+            return orig_ss(data, c)
+
+        _patch(mod, "_ss", _ss_fast)
+
     def _uninstall_app_hooks() -> None:
         if dc_state.get("installed") and HOOK_AVAILABLE and hasattr(hook, "_uninstall_dc_asdict"):
             try:
                 hook._uninstall_dc_asdict()
+            except Exception:
+                pass
+        if csv_state.get("installed") and HOOK_AVAILABLE and hasattr(hook, "_uninstall_csv_dictreader"):
+            try:
+                hook._uninstall_csv_dictreader()
             except Exception:
                 pass
         for owner, attr, orig, replacement in reversed(saved):
@@ -417,6 +482,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         dj_state.clear()
         nx_wrappers.clear()
         dc_state.clear()
+        csv_state.clear()
 
     registry.register_module_hook("markupsafe", _hook_markupsafe)
     registry.register_module_hook("jinja2.runtime", _hook_jinja2_sub)
@@ -430,4 +496,6 @@ def register_app_hooks(registry: KernelRegistry) -> None:
     registry.register_module_hook("networkx.algorithms.link_prediction", _hook_nx_link_prediction)
     registry.register_module_hook("networkx", _propagate_nx_wrappers)
     registry.register_module_hook("dataclasses", _hook_dataclasses)
+    registry.register_module_hook("csv", _hook_csv)
+    registry.register_module_hook("statistics", _hook_statistics)
     registry.register_uninstall_hook(_uninstall_app_hooks)
