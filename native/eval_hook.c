@@ -216,6 +216,7 @@ static int g_hook_installed = 0;
 static int g_hook_enabled = 0;
 static PyInterpreterState *g_installed_interp = NULL;
 static uint64_t g_runtime_generation = 1;
+static uint64_t g_ovm_plan_epoch = 1;
 static uint32_t g_hot_threshold = 16;
 static uint32_t g_loop_threshold = 2;
 static int g_profile_only = 0;
@@ -224,6 +225,7 @@ static int g_prepared_sequences = 0;
 static int g_set_algebra = 0;
 static int g_guarded_objects = 0;
 static int g_record_loops = 0;
+static int g_object_vm = 0;
 static int g_partial_execution = 0;
 static int g_telemetry_level = TELEMETRY_COUNTERS;
 static uint8_t g_supported_opcode[256];
@@ -587,6 +589,7 @@ static void clear_entry(PicEntry *entry) {
     entry->ctx_fn = NULL;
     entry->ctx_ptr = NULL;
     entry->is_prefix = 0;
+    g_ovm_plan_epoch++;
     entry->entry_hits = 0;
     entry->nargs = 0;
     entry->check_arg_types = 0;
@@ -691,6 +694,63 @@ static int is_excluded_module(PyObject *mod_obj) {
 
 #include "partial_312.h"
 #include "record_loop.h"
+static void ensure_watchers(void);
+#include "object_vm.h"
+#include "dataclass_fast.h"
+
+static inline int object_vm_candidate(PyCodeObject *code) {
+#if EPONA_PY_312
+    if (!g_object_vm || code->co_argcount > 8 || code->co_kwonlyargcount ||
+        code->co_ncellvars || code->co_nfreevars || code->co_nlocals > 28 ||
+        Py_SIZE(code) < 4 || Py_SIZE(code) > 1024 ||
+        PyBytes_GET_SIZE(code->co_exceptiontable) ||
+        (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
+                           CO_ITERABLE_COROUTINE | CO_VARARGS | CO_VARKEYWORDS)))
+        return 0;
+    if (code->co_name && PyUnicode_Check(code->co_name) &&
+        PyUnicode_GET_LENGTH(code->co_name) > 0 &&
+        PyUnicode_READ_CHAR(code->co_name, 0) == '<')
+        return 0;
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    Py_ssize_t n = Py_SIZE(code);
+    int has_attr_or_loop = 0;
+    for (Py_ssize_t i = 0; i < n;) {
+        int op = _PyOpcode_Deopt[units[i].op.code];
+        switch (op) {
+            case LOAD_ATTR:
+            case STORE_ATTR:
+            case FOR_ITER:
+            case JUMP_BACKWARD:
+            case JUMP_BACKWARD_NO_INTERRUPT:
+                has_attr_or_loop = 1;
+                break;
+            case RESUME: case NOP: case EXTENDED_ARG:
+            case POP_TOP: case COPY: case SWAP:
+            case PUSH_NULL: case LOAD_CONST: case LOAD_FAST: case LOAD_FAST_CHECK:
+            case STORE_FAST: case LOAD_GLOBAL: case STORE_GLOBAL:
+            case BINARY_OP: case UNARY_NOT: case UNARY_NEGATIVE: case UNARY_INVERT:
+            case COMPARE_OP: case IS_OP: case CONTAINS_OP:
+            case BINARY_SUBSCR: case STORE_SUBSCR: case BINARY_SLICE:
+            case BUILD_LIST: case BUILD_TUPLE: case BUILD_MAP: case BUILD_CONST_KEY_MAP:
+            case MAP_ADD: case LIST_APPEND:
+            case UNPACK_SEQUENCE: case GET_ITER: case END_FOR:
+            case JUMP_FORWARD:
+            case POP_JUMP_IF_FALSE: case POP_JUMP_IF_TRUE:
+            case POP_JUMP_IF_NONE: case POP_JUMP_IF_NOT_NONE:
+            case CALL: case RETURN_VALUE: case RETURN_CONST:
+            case LOAD_ASSERTION_ERROR: case RAISE_VARARGS:
+                break;
+            default:
+                return 0;
+        }
+        i += 1 + _PyOpcode_Caches[op];
+    }
+    return has_attr_or_loop;
+#else
+    (void)code;
+    return 0;
+#endif
+}
 
 static inline int record_candidate(PyCodeObject *code) {
 #if EPONA_PY_312
@@ -743,6 +803,10 @@ static int screen_code(PyCodeObject *code, int *has_loop) {
         *has_loop = 1;
         return 1;
     }
+    if (object_vm_candidate(code)) {
+        *has_loop = epona_code_likely_has_loop(code);
+        return 1;
+    }
     return 0;
 }
 
@@ -772,6 +836,8 @@ static int is_i64_pair_seq(PyObject *seq) {
 
 static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int nargs) {
     if (nargs == 1 && record_candidate(code) && args[0] && exact_sequence_size(args[0]) >= 128)
+        return 1;
+    if (object_vm_candidate(code))
         return 1;
     if (json_candidate(code) && nargs == code->co_argcount) return json_profitable(args,nargs);
     if (nargs == 1 && args[0] && exact_sequence_size(args[0]) >= 0 && epona_two_iterators(code))
@@ -1975,7 +2041,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         }
     }
     if (meta == &g_ineligible_sentinel) {
-        if (!guarded_object_candidate(code) && !prefix_candidate(code) && !record_candidate(code)) {
+        if (!guarded_object_candidate(code) && !prefix_candidate(code) && !record_candidate(code) && !object_vm_candidate(code)) {
             mark_admission(code, ADMISSION_STATIC);
             return 0;
         }
@@ -2003,7 +2069,8 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         has_loop = epona_code_likely_has_loop(code);
     }
     if (g_compiler_free && !has_loop && !epona_code_has_sum_name(code) &&
-        !epona_code_may_self_recurse(code) && !guarded_object_candidate(code) && !prefix_candidate(code)) {
+        !epona_code_may_self_recurse(code) && !guarded_object_candidate(code) &&
+        !prefix_candidate(code) && !object_vm_candidate(code)) {
         mark_admission(code, ADMISSION_COMPILER_FREE);
         return 0;
     }
@@ -2048,7 +2115,8 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
             else if (!screen_code(new_code, &has_loop)) decision = ADMISSION_STATIC;
             else if (g_compiler_free && !has_loop && !epona_code_has_sum_name(new_code) &&
                      !epona_code_may_self_recurse(new_code) &&
-                     !guarded_object_candidate(new_code) && !prefix_candidate(new_code)) decision = ADMISSION_COMPILER_FREE;
+                     !guarded_object_candidate(new_code) && !prefix_candidate(new_code) &&
+                     !object_vm_candidate(new_code)) decision = ADMISSION_COMPILER_FREE;
             if (decision == ADMISSION_HOOKED) {
                 if (func->vectorcall == g_default_func_vectorcall) {
                     hook_function(func);
@@ -2228,8 +2296,11 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
     meta->call_count++;
 
     if (meta->state == STATE_COLD && g_compile_callback != NULL) {
-        if (record_candidate(code) && exact_sequence_size(args[0]) < 128)
-            return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
+        if (record_candidate(code)) {
+            Py_ssize_t seq_sz = exact_sequence_size(args[0]);
+            if (seq_sz >= 0 ? seq_sz < 128 : !object_vm_candidate(code))
+                return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
+        }
         if (meta->call_count == 1) {
             if (prefix_candidate(code)) meta->flags |= META_FLAG_PREFIX;
             else meta->flags &= ~META_FLAG_PREFIX;
@@ -2564,6 +2635,29 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
     PicEntry *mono = &spec->mono;
     if (EPONA_UNLIKELY(mono->is_prefix))
         return run_prefix(tstate, func, code, meta, args, nargs);
+    if (EPONA_LIKELY(g_object_vm && mono->ctx_fn == run_obj_vm &&
+                     g_telemetry_level < TELEMETRY_SAMPLED)) {
+        ObjPlan *oplan = (ObjPlan *)mono->ctx_ptr;
+        if (EPONA_LIKELY(nargs == oplan->nargs && oplan->generation == g_runtime_generation)) {
+            PyObject *lib = Py_NewRef(mono->library);
+            PyObject *res = ovm_exec_top(oplan, tstate, args, nargs, func->func_globals);
+            Py_DECREF(lib);
+            if (EPONA_LIKELY(res != NULL)) {
+                if (EPONA_LIKELY(meta->spec == spec)) {
+                    mono->entry_hits++;
+                    if (g_telemetry_level >= TELEMETRY_COUNTERS) {
+                        spec->hits++;
+                    }
+                }
+                if (g_telemetry_level >= TELEMETRY_COUNTERS) {
+                    g_total_native_hits++;
+                }
+                return res;
+            }
+            g_total_exceptions++;
+            return NULL;
+        }
+    }
     /* A boxed lookup owns no escaping temporaries and cannot call Python.
      * Its complete guards subsume the generic mono entry's argument checks. */
     if (EPONA_UNLIKELY(g_guarded_objects && mono->ctx_fn == run_guarded_lookup &&
@@ -3086,7 +3180,8 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
         "compile_callback", "profile_callback", "fallback_sentinel",
         "hot_threshold", "loop_threshold", "profile_only", "measure_time",
         "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", "set_algebra",
-        "admission_diagnostics", "guarded_objects", "math_callback", "partial_execution", "record_loops", NULL
+        "admission_diagnostics", "guarded_objects", "math_callback", "partial_execution", "record_loops",
+        "object_vm", NULL
     };
     PyObject *compile_cb = Py_None, *math_cb = Py_None;
     PyObject *profile_cb = Py_None;
@@ -3101,14 +3196,14 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     int prepared_sequences = 0;
     int set_algebra = 0;
     int admission_diagnostics = 0;
-    int guarded_objects = 0, partial_execution = 0, record_loops = 0;
+    int guarded_objects = 0, partial_execution = 0, record_loops = 0, object_vm = 0;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "|OOOIIppiOpppppOpp", kwlist,
+            args, kwargs, "|OOOIIppiOpppppOppp", kwlist,
             &compile_cb, &profile_cb, &fb_sentinel,
             &hot_thresh, &loop_thresh, &profile_only, &measure_time,
             &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences, &set_algebra,
-            &admission_diagnostics, &guarded_objects, &math_cb, &partial_execution, &record_loops)) {
+            &admission_diagnostics, &guarded_objects, &math_cb, &partial_execution, &record_loops, &object_vm)) {
         return NULL;
     }
 
@@ -3169,6 +3264,7 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     g_partial_execution = partial_execution && compiler_free && !use_pep523 && EPONA_PY_312;
     g_guarded_objects = guarded_objects && EPONA_PY_312;
     g_record_loops = record_loops && EPONA_PY_312;
+    g_object_vm = object_vm && EPONA_PY_312;
     g_admission_diagnostics = admission_diagnostics;
     if (telemetry_level >= TELEMETRY_OFF && telemetry_level <= TELEMETRY_DETAILED) {
         g_telemetry_level = telemetry_level;
@@ -3211,6 +3307,10 @@ static PyObject *py_uninstall(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     g_hook_enabled = 0;
     g_admission_diagnostics = 0;
     g_runtime_generation++;
+    g_ovm_plan_epoch++;
+#if EPONA_PY_312
+    dc_uninstall_internal();
+#endif
 #if EPONA_HAS_FUNC_WATCHERS
     if (g_vc_mode) {
         unhook_all_functions();
@@ -3884,6 +3984,16 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     g_total_exceptions = 0;
     g_total_pic_promotions = 0;
     g_total_sig_rejections = 0;
+#if EPONA_PY_312
+    g_ovm_attr_misses = 0;
+    g_ovm_store_misses = 0;
+    g_ovm_method_misses = 0;
+    g_ovm_call_slow = 0;
+    g_ovm_binop_slow = 0;
+    g_ovm_cmp_slow = 0;
+    g_dc_ctx.hits = 0;
+    g_dc_ctx.fallbacks = 0;
+#endif
     Py_RETURN_NONE;
 }
 
@@ -3898,6 +4008,11 @@ static PyMethodDef hook_methods[] = {
 #if EPONA_PY_312
     {"_record_method", py_record_method, METH_VARARGS, NULL},
     {"_record_loop", py_record_loop, METH_VARARGS, NULL},
+    {"_make_object_vm", py_make_object_vm, METH_VARARGS, NULL},
+    {"_ovm_stats", py_ovm_stats, METH_NOARGS, NULL},
+    {"_install_dc_asdict", py_install_dc_asdict, METH_VARARGS, NULL},
+    {"_uninstall_dc_asdict", py_uninstall_dc_asdict, METH_NOARGS, NULL},
+    {"_dc_asdict_stats", py_dc_asdict_stats, METH_NOARGS, NULL},
     {"_guarded_lookup_candidate", py_guarded_lookup_candidate, METH_O, NULL},
     {"_guarded_lookup_kernel", py_guarded_lookup_kernel, METH_VARARGS, NULL},
     {"_guarded_region_kernel", py_guarded_region_kernel, METH_VARARGS, NULL},

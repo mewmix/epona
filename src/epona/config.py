@@ -66,6 +66,7 @@ class AccelConfig:
         "enable_set_algebra",
         "enable_guarded_objects",
         "enable_record_loops",
+        "enable_object_vm",
         "enable_normalized_convolution",
         "enable_partial_execution",
         "enable_gil_release",
@@ -102,6 +103,7 @@ class AccelConfig:
         enable_set_algebra: bool = True,
         enable_guarded_objects: bool = False,
         enable_record_loops: bool = False,
+        enable_object_vm: bool = False,
         enable_normalized_convolution: bool = False,
         enable_partial_execution: bool = False,
         enable_gil_release: bool = True,
@@ -136,6 +138,7 @@ class AccelConfig:
         self.enable_set_algebra = enable_set_algebra
         self.enable_guarded_objects = enable_guarded_objects
         self.enable_record_loops = enable_record_loops
+        self.enable_object_vm = enable_object_vm
         self.enable_normalized_convolution = enable_normalized_convolution
         self.enable_partial_execution = enable_partial_execution
         self.enable_gil_release = enable_gil_release

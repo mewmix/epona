@@ -294,12 +294,53 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         nx_wrappers["single_source_dijkstra_path_length"] = _dijkstra_len_fast
         _propagate_nx_wrappers()
 
+    try_nx_lp = getattr(core, "try_nx_link_prediction", None)
+
+    def _hook_nx_link_prediction(mod: Any) -> None:
+        if try_nx_lp is None:
+            return
+        for fname, kind in (("jaccard_coefficient", 0), ("preferential_attachment", 1)):
+            orig_fn = getattr(mod, fname, None)
+            if orig_fn is None or getattr(orig_fn, "__epona_app_patched__", False):
+                continue
+            metric_name = f"networkx.{fname}"
+
+            def _make_lp_wrapper(orig: Any, k: int, mname: str) -> Any:
+                @functools.wraps(orig)
+                def _lp_fast(
+                    G: Any,
+                    ebunch: Any = None,
+                    *,
+                    backend: Any = None,
+                    **backend_kwargs: Any,
+                ) -> Any:
+                    if backend is not None or backend_kwargs:
+                        fallbacks[mname] += 1
+                        return orig(G, ebunch=ebunch, backend=backend, **backend_kwargs)
+                    if ebunch is not None and _nx_native_dispatch_allowed():
+                        nt = _get_nx_types()
+                        if nt is not None and type(G) is nt[0]:
+                            res = try_nx_lp(G._adj, ebunch, k)
+                            if res is not sentinel:
+                                hits[mname] += 1
+                                return res
+                    fallbacks[mname] += 1
+                    return orig(G, ebunch=ebunch)
+
+                return _lp_fast
+
+            wrapper = _make_lp_wrapper(orig_fn, kind, metric_name)
+            _patch(mod, fname, wrapper)
+            nx_wrappers[fname] = wrapper
+        _propagate_nx_wrappers()
+
     def _propagate_nx_wrappers(_mod: Any = None) -> None:
         targets = (
             "networkx",
             "networkx.algorithms",
             "networkx.algorithms.centrality",
             "networkx.algorithms.shortest_paths",
+            "networkx.algorithms.link_prediction",
         )
         for tname in targets:
             tmod = sys.modules.get(tname)
@@ -309,7 +350,62 @@ def register_app_hooks(registry: KernelRegistry) -> None:
                 if getattr(tmod, attr, None) is getattr(wrapper, "__wrapped__", None):
                     _patch(tmod, attr, wrapper)
 
+    # ------------------------------------------------------------------
+    # 4. Guarded Dataclass asdict (CPython 3.12 vectorcall fast path)
+    # ------------------------------------------------------------------
+    dc_state: dict[str, Any] = {}
+    _expected_dc_atomic = frozenset({
+        type(None),
+        type(NotImplemented),
+        bool,
+        type(len),
+        bytes,
+        type((lambda: None).__code__),
+        complex,
+        type(...),
+        float,
+        type(lambda: None),
+        int,
+        property,
+        range,
+        str,
+        type,
+    })
+
+    class _DcStatsProvider:
+        __slots__ = ()
+
+        def stats(self) -> tuple[int, int]:
+            return hook._dc_asdict_stats()
+
+    def _hook_dataclasses(mod: Any) -> None:
+        if dc_state.get("installed"):
+            return
+        if not (HOOK_AVAILABLE and hasattr(hook, "_install_dc_asdict")):
+            return
+        asdict_fn = getattr(mod, "asdict", None)
+        inner_fn = getattr(mod, "_asdict_inner", None)
+        field_cls = getattr(mod, "Field", None)
+        field_marker = getattr(mod, "_FIELD", None)
+        atomic_types = getattr(mod, "_ATOMIC_TYPES", None)
+        if (
+            asdict_fn is None
+            or inner_fn is None
+            or field_cls is None
+            or field_marker is None
+            or atomic_types != _expected_dc_atomic
+        ):
+            return
+        if hook._install_dc_asdict(asdict_fn, inner_fn, field_cls, field_marker, builtins.__dict__):
+            dc_state["installed"] = True
+            providers.append(("dataclasses.asdict", _DcStatsProvider()))
+
     def _uninstall_app_hooks() -> None:
+        if dc_state.get("installed") and HOOK_AVAILABLE and hasattr(hook, "_uninstall_dc_asdict"):
+            try:
+                hook._uninstall_dc_asdict()
+            except Exception:
+                pass
         for owner, attr, orig, replacement in reversed(saved):
             try:
                 if getattr(owner, attr, None) is replacement:
@@ -320,6 +416,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         ms_state.clear()
         dj_state.clear()
         nx_wrappers.clear()
+        dc_state.clear()
 
     registry.register_module_hook("markupsafe", _hook_markupsafe)
     registry.register_module_hook("jinja2.runtime", _hook_jinja2_sub)
@@ -330,5 +427,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
     registry.register_module_hook("networkx.algorithms.centrality.betweenness", _hook_nx_betweenness)
     registry.register_module_hook("networkx.algorithms.cluster", _hook_nx_cluster)
     registry.register_module_hook("networkx.algorithms.shortest_paths.weighted", _hook_nx_weighted)
+    registry.register_module_hook("networkx.algorithms.link_prediction", _hook_nx_link_prediction)
     registry.register_module_hook("networkx", _propagate_nx_wrappers)
+    registry.register_module_hook("dataclasses", _hook_dataclasses)
     registry.register_uninstall_hook(_uninstall_app_hooks)

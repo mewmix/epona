@@ -171,6 +171,9 @@ class Tier3Pipeline:
 
         static_reject = check_code_static_eligibility(code)
         if static_reject is not None:
+            if (self.config.enable_object_vm and hasattr(hook, "_make_object_vm")
+                    and self._attach_object_vm(code, f_globals, f_builtins, full_name, sample_args)):
+                return
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -196,6 +199,9 @@ class Tier3Pipeline:
         arg_type_names = tuple(t.value for t in observed)
 
         if any(t == TypeKind.UNKNOWN for t in observed):
+            if (self.config.enable_object_vm and hasattr(hook, "_make_object_vm")
+                    and self._attach_object_vm(code, f_globals, f_builtins, full_name, sample_args)):
+                return
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -269,6 +275,9 @@ class Tier3Pipeline:
             matched = _select_precompiled(ir, allow_kernel=not code.co_freevars,
                                           try_evolution=try_evolution)
         except LiftError as err:
+            if (self.config.enable_object_vm and hasattr(hook, "_make_object_vm")
+                    and self._attach_object_vm(code, f_globals, f_builtins, full_name, sample_args)):
+                return
             if getattr(err, "stable", True) and manifest is not None:
                 try:
                     self.compiler.save_rejection(manifest, str(err))
@@ -832,6 +841,27 @@ class Tier3Pipeline:
             reason="Guarded record projection with ordered scalar updates"))
         return True
 
+    def _attach_object_vm(self, code, namespace, builtin_namespace, full_name, sample_args=None):
+        started = time.perf_counter()
+        from epona.tier3.object_vm import compile_object_vm
+
+        gdict = namespace if isinstance(namespace, dict) else {}
+        bdict = builtin_namespace if isinstance(builtin_namespace, dict) else builtins.__dict__
+        capsule = compile_object_vm(code, gdict, bdict, sample_args=sample_args)
+        if capsule is None:
+            return False
+        hook.attach_native_capsule(code, capsule, gdict, bdict)
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_kernel_matches += 1
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-vm", arg_types=("object",), compile_ms=elapsed,
+            optimizations=("vm:object_vm",),
+            reason="Guarded polymorphic object-method register VM"))
+        return True
+
     def _attach_guarded_lookup(self, code, args, namespace, builtin_namespace, full_name):
         from epona.tier3.lifter import lift_guarded_lookup
 
@@ -926,6 +956,8 @@ class Tier3Pipeline:
                if self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate") else {}),
             **({"record_loops": True}
                if self.config.enable_record_loops and hasattr(hook, "_record_loop") else {}),
+            **({"object_vm": True}
+               if self.config.enable_object_vm and hasattr(hook, "_make_object_vm") else {}),
             **({"partial_execution": True} if self._partial_enabled() else {}),
             **({"admission_diagnostics": True} if audited else {}),
         )

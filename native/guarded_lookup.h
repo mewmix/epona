@@ -66,7 +66,10 @@ static int lookup_safe_mro(PyTypeObject *type) {
     if (!type->tp_mro) return 0;
     for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(type->tp_mro); ++i) {
         PyTypeObject *base = (PyTypeObject *)PyTuple_GET_ITEM(type->tp_mro, i);
-        if (!lookup_is_unicode_dict(PyType_GetDict(base))) return 0;
+        PyObject *dict = PyType_GetDict(base);
+        int ok = lookup_is_unicode_dict(dict);
+        Py_XDECREF(dict);
+        if (!ok) return 0;
     }
     return 1;
 }
@@ -319,8 +322,11 @@ static PyObject *py_guarded_lookup_kernel(PyObject *self, PyObject *args) {
     if (count) {
         owned->class_name = PyUnicode_InternFromString("__class__");
         if (owned->class_name) {
-            owned->object_class_descriptor = PyDict_GetItemWithError(PyType_GetDict(&PyBaseObject_Type),
-                                                                      owned->class_name);
+            PyObject *base_dict = PyType_GetDict(&PyBaseObject_Type);
+            if (base_dict) {
+                owned->object_class_descriptor = PyDict_GetItemWithError(base_dict, owned->class_name);
+                Py_DECREF(base_dict);
+            }
         }
     }
     owned->kernel = (ZaCtxKernel){run_guarded_lookup, owned};
