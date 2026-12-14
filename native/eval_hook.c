@@ -1219,6 +1219,41 @@ typedef enum { MATH_NORMAL, MATH_WAIT, MATH_NOW } MathAdmission;
 static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject *const *args) {
     if (!g_math_callback || (Py_SIZE(code) > 256 && !convolve_packed_candidate(code)) ||
         (code->co_argcount && !args[0])) return MATH_NORMAL;
+#if EPONA_PY_312
+    /* Keep the existing size probe alive for initially unprofitable shapes.
+     * Only the Python witness can admit a plan. Never hash a size as a type. */
+    if (!g_experimental_semantics && code->co_argcount >= 2 && args[1]) {
+        Py_ssize_t names = PyTuple_GET_SIZE(code->co_names);
+        Py_ssize_t n = exact_sequence_size(args[0]);
+        int wait = 0;
+        if (code->co_argcount == 2 && names == 3 && n >= 0 && PyLong_CheckExact(args[1])
+            && !PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, 0), "range")
+            && !PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, 1), "len")) {
+            int overflow;
+            long long width = PyLong_AsLongLongAndOverflow(args[1], &overflow);
+            wait = n < 512 || overflow || width <= 1 || width > n;
+        } else if (code->co_argcount == 3 && args[2] && PyLong_CheckExact(args[2])
+                   && n >= 0 && names == 1 && epona_code_has_sum_name(code)) {
+            Py_ssize_t m = exact_sequence_size(args[1]);
+            wait = m >= 0 && (!m || n <= 8191 / m);
+        } else if (code->co_argcount == 2 && Py_TYPE(args[0]) == Py_TYPE(args[1])
+                   && (PyBytes_CheckExact(args[0]) || PyByteArray_CheckExact(args[0])
+                       || PyUnicode_CheckExact(args[0]))) {
+            n = PyObject_Length(args[0]);
+            Py_ssize_t m = PyObject_Length(args[1]);
+            if (names == 2 && epona_code_has_sum_name(code)
+                && !PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, 1), "zip"))
+                wait = n < 512 || m < 512;
+            else if (names == 5 &&
+                     !PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, 0), "len"))
+                wait = !m || n <= 8191 / m;
+        }
+        if (wait) {
+            meta->flags |= META_FLAG_SMALL_BATCH;
+            return MATH_WAIT;
+        }
+    }
+#endif
     if (json_candidate(code)) {
         if (json_profitable(args,code->co_argcount)) return MATH_NOW;
         meta->flags |= META_FLAG_SMALL_BATCH;

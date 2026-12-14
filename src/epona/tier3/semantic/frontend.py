@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import builtins as _builtins
 import types
+import sys
 from typing import Any
 
 from epona.tier3.bytecode_frontend import (
@@ -149,7 +150,44 @@ def _infer_elem_semantics(source: SemExpr, sample_args: tuple[Any, ...]) -> tupl
 
 
 def _norm_insts(code: types.CodeType) -> list[NormInst]:
-    return [ins for ins in normalize_bytecode(code) if ins.opname != "NOP"]
+    result = []
+    for ins in normalize_bytecode(code):
+        if ins.opname == "NOP":
+            continue
+        if result and sys.version_info >= (3, 13):
+            prev = result[-1].opname
+            # 3.13 split MAKE_FUNCTION's closure flag into an adjacent opcode.
+            if prev == "MAKE_FUNCTION" and ins.opname == "SET_FUNCTION_ATTRIBUTE" and ins.arg == 8:
+                continue
+            # Inlined comprehensions repeat GET_ITER on 3.13 and move it
+            # past the saved locals on 3.15.
+            if (ins.opname == "GET_ITER" and len(result) >= 5 and prev == "SWAP"
+                    and result[-2].opname == "BUILD_LIST" and result[-3].opname == "SWAP"):
+                start = len(result) - 3
+                while start and result[start-1].opname in ("LOAD_FAST_AND_CLEAR", "MAKE_CELL"):
+                    start -= 1
+                if start and start < len(result) - 3:
+                    if result[start-1].opname == "GET_ITER":
+                        continue
+                    if sys.version_info >= (3, 15):
+                        result.insert(start, ins)
+                        continue
+            # 3.15 moved genexpr iterator acquisition into the child.
+            if sys.version_info >= (3, 15) and ins.opname == "CALL" and ins.arg == 0:
+                for j in range(len(result)-1, max(0, len(result)-12), -1):
+                    op = result[j]
+                    if op.opname == "GET_ITER" or (op.opname == "CALL" and op.arg == 0):
+                        break
+                    if op.opname == "MAKE_FUNCTION":
+                        child = result[j-1].argval
+                        if type(child) is types.CodeType and child.co_name == "<genexpr>":
+                            result.append(NormInst(ins.offset, "GET_ITER"))
+                        break
+            # END_FOR cleanup consumes the exhausted iterator in a separate op.
+            if prev == "END_FOR" and ins.opname == ("POP_TOP" if sys.version_info < (3, 14) else "POP_ITER"):
+                continue
+        result.append(ins)
+    return result
 
 
 def _is_clean_code(code: types.CodeType, max_bytes: int = 768) -> bool:

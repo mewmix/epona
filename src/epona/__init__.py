@@ -349,6 +349,20 @@ class AcceleratorRuntime:
         rt = self
 
         def _lazy_compile(*args):
+            code, sample, _, _, fn = args
+            # Avoid loading the compiler for trivial accessors or unsupported
+            # mutable captures on the default zero-argument hot path.
+            if (not sample and cfg.enable_profitability_model and cfg.hot_threshold >= 16
+                    and not cfg.enable_object_vm and not cfg.enable_experimental_semantics):
+                try:
+                    cells = fn.__closure__ if fn is not None else ()
+                    if len(code.co_code) <= 16 or any(
+                            type(c.cell_contents) is list or type(c.cell_contents) is dict
+                            for c in cells or ()):
+                        hook.reject_signature(code, sample)
+                        return
+                except ValueError:  # empty closure cell
+                    pass
             p = rt.tier3
             return p._on_compile_trigger(*args)
 

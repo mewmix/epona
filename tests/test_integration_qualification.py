@@ -1,5 +1,6 @@
 """Default installation and semantic boundary regression tests."""
 import dataclasses
+import gc
 import statistics
 import sys
 
@@ -11,6 +12,17 @@ pytestmark = pytest.mark.skipif(
     not (epona.HOOK_AVAILABLE and epona.CORE_AVAILABLE), reason="native build required"
 )
 py312 = pytest.mark.skipif(sys.version_info[:2] != (3, 12), reason="3.12 witnesses")
+
+
+@pytest.fixture
+def no_gc_observer():
+    # Generator plans intentionally decline with GC observers installed.
+    saved = gc.callbacks[:]
+    gc.callbacks.clear()
+    try:
+        yield
+    finally:
+        gc.callbacks[:] = saved
 
 
 def hits(fn):
@@ -76,7 +88,7 @@ def test_default_witness_identity_rebinding_and_side_effects(monkeypatch):
 
 
 @py312
-def test_default_spatial_extremes_and_invalid_rows():
+def test_default_spatial_extremes_and_invalid_rows(no_gc_observer):
     def count(pts, qs, r):
         return [sum((x-p)**2 + (y-q)**2 <= r for x, y in pts) for p, q in qs]
 
@@ -92,7 +104,7 @@ def test_default_spatial_extremes_and_invalid_rows():
 
 
 @py312
-def test_default_hamming_and_surrogate_fallback():
+def test_default_hamming_and_surrogate_fallback(no_gc_observer):
     def distance(a, b):
         return sum(x != y for x, y in zip(a, b))
 
@@ -102,6 +114,9 @@ def test_default_hamming_and_surrogate_fallback():
         before = hits(distance)
         assert before > 0
         assert distance("\ud800" * 600, "a" * 600) == 600
+        assert hits(distance) == before
+        gc.callbacks.append(lambda *_: None)
+        assert distance("a" * 600, "b" * 600) == 600
         assert hits(distance) == before
 
 
@@ -134,3 +149,24 @@ def test_descriptor_probe_does_not_repeat_observable_reads():
         for _ in range(5):
             assert norm(Scale(), values) == expected
     assert len(events) == 5 * len(values)
+
+
+@py312
+def test_small_semantic_inputs_do_not_poison_large_signatures(no_gc_observer):
+    def maxima(a, b):
+        return [max(a[i:i+b]) for i in range(len(a)-b+1)]
+
+    def distance(a, b):
+        return sum(x != y for x, y in zip(a, b))
+
+    def spatial(a, b, r):
+        return [sum((x-p)**2 + (y-q)**2 <= r for x, y in a) for p, q in b]
+
+    with epona.install():
+        for n in (8, 600):
+            for _ in range(20):
+                assert maxima([1]*n, 5) == [1]*(n-4)
+                assert distance("a"*n, "b"*n) == n
+                assert spatial([(1, 1)]*n, [(0, 0)]*50, 5) == [n]*50
+            for fn in maxima, distance, spatial:
+                assert bool(hits(fn)) == (n == 600)
