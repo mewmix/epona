@@ -83,8 +83,10 @@ def _teardown_runtime(rt) -> dict:
         "tier1_hits": int(t1.get("hits", 0)),
         "tier1_fallbacks": int(t1.get("fallbacks", 0)),
         "tier3_hits": int(t3.get("native_hits", t3.get("hits", 0))),
-        "tier3_eval_calls": int(t3.get("total_eval_calls", 0)),
-        "tier3_compiled": len(t3.get("compilations", [])),
+        "tier3_eval_calls": int(t3.get("eval_calls", 0)),
+        "guard_fails": t3.get("guard_fails"),
+        "compile_ms": t3.get("total_compile_ms"),
+        "tier3_compiled": int(t3.get("compile_triggers", 0)),
         "partial_hits": partial_hits,
     }
 
@@ -140,9 +142,19 @@ def _worker_pyperf(task: str, mode: str, partial: bool) -> dict:
         for _ in range(2):
             list(mod["n_queens"](8))
     elif task == "spectral_norm":
-        # Run 3 calls so warm native hits engage cleanly
-        vals = [mod["bench_spectral_norm"](1) for _ in range(3)]
-        out = round(vals[-1], 9) if isinstance(vals[-1], float) else len(vals)
+        # bench_spectral_norm returns elapsed seconds. Keep its iteration
+        # counts and upstream numeric kernels, but hash the actual results.
+        out = []
+        for _ in range(3):
+            u = [1] * mod["DEFAULT_N"]
+            for _ in range(10):
+                v = mod["eval_AtA_times_u"](u)
+                u = mod["eval_AtA_times_u"](v)
+            vbv = vv = 0
+            for ue, ve in zip(u, v):
+                vbv += ue * ve
+                vv += ve * ve
+            out.append((u, v, vbv, vv))
     elif task == "django_template":
         from django.template import Context, Template
         table = [dict(zip(range(100), range(100))) for _ in range(100)]
@@ -354,7 +366,7 @@ def _worker_scanrel(task: str, mode: str, partial: bool) -> dict:
     rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return {
         "suite": "scanrel", "task": task, "mode": mode, "partial": partial,
-        "proc_ms": proc_ms, "work_ms": work_ms, "warm_ms": warm_ms,
+        "proc_ms": proc_ms, "work_ms": work_ms, "warm_ms": warm_ms, "first_ms": times_ms[0],
         "max_rss_kb": rss_kb, "digest": _digest(summary), **stats,
     }
 

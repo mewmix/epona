@@ -121,6 +121,9 @@ def run_worker(task: str, n: int, mode: str, reps: int):
 
     print(json.dumps({
         "task": task,
+        **({"compile_ms": st["tier3"]["total_compile_ms"],
+            "guard_fails": st["tier3"]["guard_fails"],
+            "tier1_fallbacks": st["tier1"]["fallbacks"]} if mode == "epona" else {}),
         "n": n,
         "mode": mode,
         "first_ms": times[0],
