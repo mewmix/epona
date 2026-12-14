@@ -64,6 +64,31 @@ static PyObject *record_builtin(PyObject *globals, PyObject *builtins, PyObject 
     return fn;
 }
 
+/* Only the monomorphic layout survives a call. Additional types are pinned
+ * by the exact outer sequence under the GIL, so no class ownership or cache
+ * invalidation crosses invocations. Never transfer a method proof. */
+typedef struct {
+    PyTypeObject *type;
+    LookupField fields[8];
+} RecordLayout;
+
+static EPONA_COLD const LookupField *record_layout(const RecordPlan *p, RecordLayout *cache,
+                                                  int *used, PyTypeObject *type) {
+    if (p->method) return NULL;
+    for (int i = 0; i < *used; ++i)
+        if (cache[i].type == type) return cache[i].fields;
+    if (*used == 3 || type->tp_getattro != PyObject_GenericGetAttr || !lookup_safe_mro(type))
+        return NULL;
+    RecordLayout *layout = &cache[*used];
+    memset(layout, 0, sizeof(*layout));
+    for (Py_ssize_t j = 0; j < p->count; ++j) {
+        if (!plan_lookup_field(&layout->fields[j], type, p->fields[j].name)) return NULL;
+    }
+    layout->type = type;
+    ++*used;
+    return layout->fields;
+}
+
 static PyObject *run_record_loop(const void *context, PyObject *const *args, Py_ssize_t nargs,
                                  PyObject *globals, int *guard_failed) {
     const RecordPlan *plan = context;
@@ -73,9 +98,15 @@ static PyObject *run_record_loop(const void *context, PyObject *const *args, Py_
     struct _gc_runtime_state *gc = &ts->interp->gc;
     if ((gc->callbacks && PyList_GET_SIZE(gc->callbacks)) || !epona_c_stack_has_headroom(ts)) goto miss;
     int list = PyList_CheckExact(args[0]);
-    PyTypeObject *type = Py_TYPE(set_row_at(args[0], list, 0));
-    if (!plan->kind && ((PyObject *)type != PyWeakref_GET_OBJECT(plan->receiver) ||
-                        type->tp_version_tag != plan->version)) goto miss;
+    RecordLayout layouts[3];
+    int used = 0;
+    PyTypeObject *type = NULL;
+    if (plan->receiver) {
+        PyObject *owner = PyWeakref_GET_OBJECT(plan->receiver);
+        if (owner != Py_None && ((PyTypeObject *)owner)->tp_version_tag == plan->version)
+            type = (PyTypeObject *)owner;
+        else if (plan->method) goto miss;
+    }
     if (plan->method) {
         PyObject *method = PyWeakref_GET_OBJECT(plan->method);
         PyObject *code = PyWeakref_GET_OBJECT(plan->method_code);
@@ -107,16 +138,19 @@ static PyObject *run_record_loop(const void *context, PyObject *const *args, Py_
     if (plan->prefix && !plan->step(regs, plan->program, plan->prefix)) goto miss;
     for (Py_ssize_t i = 0; i < n; ++i) {
         PyObject *row = set_row_at(args[0], list, i);
+        const LookupField *fields = plan->fields;
         if (plan->kind == 3) {
             if (!PyFloat_CheckExact(row) || !record_number(row, regs)) goto miss;
         } else if (plan->kind == 1) {
             if (!lookup_is_unicode_dict(row)) goto miss;
         } else if (plan->kind == 2) {
             if (!PyTuple_CheckExact(row) || PyTuple_GET_SIZE(row) != plan->width) goto miss;
-        } else if (Py_TYPE(row) != type ||
-                   (plan->method && !record_unshadowed(row, plan))) goto miss;
+        } else if (Py_TYPE(row) != type) {
+            fields = record_layout(plan, layouts, &used, Py_TYPE(row));
+            if (!fields) goto miss;
+        } else if (plan->method && !record_unshadowed(row, plan)) goto miss;
         for (Py_ssize_t j = 0; j < plan->count; ++j) {
-            const LookupField *field = &plan->fields[j];
+            const LookupField *field = &fields[j];
             PyObject *v;
             if (plan->kind == 1) {
                 PyDictObject *d = (PyDictObject *)row;
@@ -226,8 +260,7 @@ static PyObject *py_record_loop(PyObject *self, PyObject *args) {
         } else if (op.dst < 8 || op.dst >= 32) goto fail;
     }
     PyTypeObject *type = Py_TYPE(row);
-    if (!kind) {
-        if (type->tp_getattro != PyObject_GenericGetAttr || !lookup_safe_mro(type)) goto fail;
+    if (!kind && type->tp_getattro == PyObject_GenericGetAttr && lookup_safe_mro(type)) {
         p->receiver = PyWeakref_NewRef((PyObject *)type, NULL);
         if (!p->receiver) goto fail;
         if (name != Py_None) {
@@ -262,10 +295,12 @@ static PyObject *py_record_loop(PyObject *self, PyObject *args) {
             for (Py_ssize_t k = 0; k < table->dk_nentries && k < 32; ++k)
                 if (DK_UNICODE_ENTRIES(table)[k].me_key == key) p->fields[j].index = k;
         }
-        if (!kind && !plan_lookup_field(&p->fields[j], type, key)) goto fail;
+        if (p->receiver && !plan_lookup_field(&p->fields[j], type, key))
+            Py_CLEAR(p->receiver);
     }
     p->version = type->tp_version_tag;
-    if (!kind && (!p->version || type->tp_getattro != PyObject_GenericGetAttr)) goto fail;
+    if (!p->version || type->tp_getattro != PyObject_GenericGetAttr) Py_CLEAR(p->receiver);
+    if (!kind && name != Py_None && !p->receiver) goto fail;
     p->kernel = (ZaCtxKernel){run_record_loop, p};
     PyObject *capsule = PyCapsule_New(p, "epona.ctx_native_fn", free_record_loop);
     if (capsule) return capsule;

@@ -282,3 +282,37 @@ def test_gc_callback_forces_replay(runtime):
     gc.callbacks.append(lambda phase, info: None)
     assert total(rows) == 1200
     assert hits(total) == before
+
+
+def test_mixed_layouts_and_receiver_lifetime(runtime):
+    import weakref
+
+    class Local(Item):
+        pass
+
+    ref = weakref.ref(Local)
+    rows = [Local(1.5, 2), Item(2.0, 1), Slot(3.0, 1)] * 100
+    assert warm(total, rows) == 800
+    del rows, Local
+    gc.collect()
+    assert ref() is None
+    before = hits(total)
+    assert total([Slot(2.0, 1)] * 200) == 400
+    assert hits(total) > before
+
+
+def test_recover_after_many_unsupported_receivers(runtime):
+    class Custom:
+        @property
+        def amount(self):
+            return 3.0
+
+        enabled = True
+        units = 2
+
+    for _ in range(150):
+        assert total([Custom()] * 200) == 1200
+    before = hits(total)
+    for _ in range(70):
+        assert total([Slot(2.0, 1)] * 200) == 400
+    assert hits(total) > before

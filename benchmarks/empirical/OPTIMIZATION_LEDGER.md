@@ -871,3 +871,7 @@ The unchanged main JSON file failed two tests on this host. Restoring an inherit
 ### Access to existing convolution kernels
 
 The opt-in normalization experiment accepts the existing exact integer enumeration domain with a bounded symbolic update. It checks both loop exits, the returned object and the index, product and old-value operands. Temporary names, exchanged operands and expanded assignment can use the same guarded Zig capsule. All ten convolution tests passed, including the new wrong-index negative, dynamic rebinding and float fallback tests. These positive controls are separate from independent coverage.
+
+### Polymorphic object reads
+
+Direct field loops can now prove up to three additional layouts per invocation. The additional receiver pointers never outlive the GIL-protected input sequence. A weak primary receiver and a version guard cover the repeated layout. Method inlining remains monomorphic. The 25 focused object tests passed, including mixed dictionary-backed and slotted instances, collection of a former receiver class, and recovery after 150 descriptor-heavy calls. The 960-case differential results remained unchanged.
