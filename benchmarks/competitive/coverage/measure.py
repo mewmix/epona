@@ -35,14 +35,16 @@ def worker(case, mode, diagnostic):
                                 telemetry_level=3 if diagnostic else 1, **flags)
     install = time.perf_counter_ns() - start
     suite = os.getenv("QUALIFY_SUITE", "frozen")
-    if suite != "frozen" and not case.startswith("pyperf_"):
+    if suite in ("holdout", "objects") and not case.startswith("pyperf_"):
         from holdout import setup as fixture
         fn, args = fixture(case)
     else:
         fn, args = setup(case)
     calls = 100 if case.startswith("ethereum-") else 20 if case in PYTHON[:8] else 3
 
-    if suite != "frozen":
+    if suite == "steady":
+        calls = 30
+    elif suite != "frozen":
         calls = 20 if case.startswith("pyperf_") else 50
 
     def counters():
@@ -60,7 +62,7 @@ def worker(case, mode, diagnostic):
     start = time.perf_counter_ns()
     first = fn(*args)
     first_ns = time.perf_counter_ns() - start
-    for _ in range(5):
+    for _ in range(10 if suite == "steady" else 5):
         fn(*args)
     if diagnostic:
         before = counters()

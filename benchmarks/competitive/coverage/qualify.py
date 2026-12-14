@@ -45,7 +45,9 @@ def main():
     p.add_argument("--cx")
     p.add_argument("--output", required=True)
     args = p.parse_args()
-    if args.suite == "frozen":
+    if args.suite == "steady":
+        cases = PYTHON + LIBRARIES
+    elif args.suite == "frozen":
         cases = PYTHON + LIBRARIES + CONTROLS
     else:
         from holdout import HOLDOUT, OBJECTS

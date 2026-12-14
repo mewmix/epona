@@ -107,5 +107,12 @@ if __name__ == "__main__":
         _, objects = compare("qualified-objects", OBJECTS, "qualified-objects-diag")
         object_metrics(objects, "qualified-objects-diag", "qualified-vm-metrics.csv")
         compare("qualified-holdout", HOLDOUT, "qualified-holdout-diag")
+    if (HERE / "frontier.jsonl.gz").exists():
+        compare("frontier", FROZEN, "frontier-frozen-diag")
+        _, objects = compare("frontier-objects", OBJECTS, "frontier-objects-diag")
+        object_metrics(objects, "frontier-objects-diag", "frontier-vm-metrics.csv")
+        compare("frontier-holdout", HOLDOUT, "frontier-holdout-diag")
+    if (HERE / "steady.jsonl.gz").exists():
+        compare("steady", INDEPENDENT)
     if (HERE / "startup.jsonl.gz").exists():
         startup()
