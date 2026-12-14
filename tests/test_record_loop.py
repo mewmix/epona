@@ -208,3 +208,60 @@ def test_default_does_not_install_record_loop():
             bill([Item(2.0, 3)] * 200)
         assert all("kernel:core.record_loop" not in row["optimizations"]
                    for row in runtime.stats()["tier3"]["functions"])
+
+
+def spread(values):
+    center = sum(values) / len(values)
+    squares = 0.0
+    for value in values:
+        d = value - center
+        squares += d * d
+    return squares / len(values)
+
+
+def cutoff(records):
+    total = 0.0
+    for r in records:
+        if r["note"] is None:
+            continue
+        if r["end"]:
+            break
+        total += r["price"]
+    return total
+
+
+def test_optional_field_and_early_exit(runtime):
+    class Note:
+        def __bool__(self):
+            raise AssertionError("an identity test must not call bool")
+
+    rows = [dict(note=Note(), end=False, price=0.5) for _ in range(200)]
+    rows[10]["note"] = None
+    rows[22]["end"] = True
+    rows[23] = {}
+    assert warm(cutoff, rows) == 10.5
+    rows[22]["end"] = False
+    with pytest.raises(KeyError) as error:
+        cutoff(rows)
+    assert error.value.args == ("note",)
+
+
+def test_builtin_and_local_invalidation(runtime, monkeypatch):
+    values = [2.0, 5.0] * 100
+    assert warm(spread, values) == 2.25
+    calls = []
+    monkeypatch.setitem(spread.__globals__, "sum", lambda xs: calls.append(xs) or 0.0)
+    assert spread(values) == 14.5
+    assert calls == [values]
+
+
+def test_reject_forged_program(runtime):
+    from epona.native_loader import core, hook
+
+    def attach(program):
+        return hook._record_loop(core._record_step(), {}, 1, ("x",), (0,)*32,
+                                 program, 1, 8, None, None, None)
+
+    for op in ((9, 8, 1, 0), (0, 32, 1, 0), (1, 8, 32, 0), (2, 8, 1, 32),
+               (4, 0, 0, 0), (5, 2, 0, 0), (6, 0, 0, 0)):
+        assert attach(bytes(op)) is None

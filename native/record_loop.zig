@@ -51,6 +51,7 @@ pub export fn za_record_step(regs: *[32]Value, program: [*]const Instruction, co
                 pc = i.dst;
             },
             6 => regs[i.dst] = a,
+            7, 8 => if ((a.number() != 0) == (i.op == 8)) return 2,
             else => regs[i.dst] = binary(i.op, a, regs[i.rhs]) orelse return 0,
         }
     }

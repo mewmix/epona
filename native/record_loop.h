@@ -15,7 +15,9 @@ typedef struct {
     Py_ssize_t entries, shadow_index;
     unsigned int version;
     Py_ssize_t width, count, body, length, result;
-    int kind; /* 0 instance, 1 exact dict, 2 exact tuple */
+    int kind; /* 0 instance, 1 exact dict, 2 exact tuple, 3 float stream */
+    int none_mask, size_reg, sum_reg, prefix;
+    PyObject *builtins, *sum_name, *len_name;
 } RecordPlan;
 
 static int record_number(PyObject *value, RecordValue *out) {
@@ -50,6 +52,18 @@ static int record_unshadowed(PyObject *row, const RecordPlan *plan) {
     return plan->shadow_index < 0 || !_PyDictOrValues_GetValues(storage)->values[plan->shadow_index];
 }
 
+/* Validate the actual callable, even if a binding changed during compilation.
+ * Exact Unicode-only tables exclude arbitrary key comparisons. */
+static PyObject *record_builtin(PyObject *globals, PyObject *builtins, PyObject *key, const char *name) {
+    if (!lookup_is_unicode_dict(globals) || !lookup_is_unicode_dict(builtins) ||
+        !lookup_is_unicode_dict(PyImport_GetModuleDict())) return NULL;
+    PyObject *fn = lookup_binding(globals, builtins, key);
+    if (!fn || Py_TYPE(fn) != &PyCFunction_Type ||
+        PyCFunction_GET_SELF(fn) != PyDict_GetItemString(PyImport_GetModuleDict(), "builtins") ||
+        strcmp(((PyCFunctionObject *)fn)->m_ml->ml_name, name)) return NULL;
+    return fn;
+}
+
 static PyObject *run_record_loop(const void *context, PyObject *const *args, Py_ssize_t nargs,
                                  PyObject *globals, int *guard_failed) {
     const RecordPlan *plan = context;
@@ -71,9 +85,31 @@ static PyObject *run_record_loop(const void *context, PyObject *const *args, Py_
     }
     RecordValue regs[32];
     memcpy(regs, plan->initial, sizeof(regs));
+    if (plan->size_reg >= 0) {
+        if (!record_builtin(globals, plan->builtins, plan->len_name, "len")) goto miss;
+        regs[plan->size_reg] = (RecordValue){(uint64_t)n, 1};
+    }
+    if (plan->sum_reg >= 0) {
+        PyObject *sum = record_builtin(globals, plan->builtins, plan->sum_name, "sum");
+        if (!sum || plan->kind != 3) goto miss;
+        /* Keep the interpreter's compensated sum. Validate the entire domain
+         * before calling it, never replay a custom addition or iterator. */
+        for (Py_ssize_t i = 0; i < n; ++i)
+            if (!PyFloat_CheckExact(set_row_at(args[0], list, i))) goto miss;
+        struct gc_generation *young = &gc->generations[0];
+        if (gc->enabled && young->threshold && young->count >= young->threshold - 32) goto miss;
+        PyObject *value = PyObject_CallOneArg(sum, args[0]);
+        if (!value) return NULL;
+        int ok = PyFloat_CheckExact(value) && record_number(value, &regs[plan->sum_reg]);
+        Py_DECREF(value);
+        if (!ok || exact_sequence_size(args[0]) != n) goto miss;
+    }
+    if (plan->prefix && !plan->step(regs, plan->program, plan->prefix)) goto miss;
     for (Py_ssize_t i = 0; i < n; ++i) {
         PyObject *row = set_row_at(args[0], list, i);
-        if (plan->kind == 1) {
+        if (plan->kind == 3) {
+            if (!PyFloat_CheckExact(row) || !record_number(row, regs)) goto miss;
+        } else if (plan->kind == 1) {
             if (!lookup_is_unicode_dict(row)) goto miss;
         } else if (plan->kind == 2) {
             if (!PyTuple_CheckExact(row) || PyTuple_GET_SIZE(row) != plan->width) goto miss;
@@ -92,9 +128,14 @@ static PyObject *run_record_loop(const void *context, PyObject *const *args, Py_
             }
             else if (plan->kind == 2) v = PyTuple_GET_ITEM(row, j);
             else v = lookup_instance_field(field, row);
-            if (!record_number(v, &regs[j])) goto miss;
+            if (plan->none_mask & (1 << j)) {
+                if (!v) goto miss;
+                regs[j] = (RecordValue){v == Py_None, 1};
+            } else if (!record_number(v, &regs[j])) goto miss;
         }
-        if (!plan->step(regs, plan->program, plan->body)) goto miss;
+        int status = plan->step(regs, plan->program + plan->prefix, plan->body - plan->prefix);
+        if (!status) goto miss;
+        if (status == 2) break;
     }
     if (!plan->step(regs, plan->program + plan->body, plan->length - plan->body)) goto miss;
     RecordValue result = regs[plan->result];
@@ -112,6 +153,9 @@ miss:
 
 static void release_record_plan(RecordPlan *plan) {
     Py_XDECREF(plan->keys);
+    Py_XDECREF(plan->builtins);
+    Py_XDECREF(plan->len_name);
+    Py_XDECREF(plan->sum_name);
     Py_XDECREF(plan->receiver);
     Py_XDECREF(plan->method);
     Py_XDECREF(plan->method_name);
@@ -138,18 +182,32 @@ static PyObject *py_record_method(PyObject *self, PyObject *args) {
 static PyObject *py_record_loop(PyObject *self, PyObject *args) {
     PyObject *step, *row, *keys, *initial, *ops, *name, *fn, *code;
     Py_ssize_t body, result;
-    int kind;
-    if (!PyArg_ParseTuple(args, "OOiOOOnnOOO", &step, &row, &kind, &keys, &initial, &ops,
-                          &body, &result, &name, &fn, &code)) return NULL;
-    if (!PyCapsule_IsValid(step, "epona.record_step.v1") || kind < 0 || kind > 2 ||
+    int kind, none_mask = 0, size_reg = -1, sum_reg = -1, prefix = 0;
+    PyObject *builtins = NULL;
+    if (!PyArg_ParseTuple(args, "OOiOOOnnOOO|iiiOi", &step, &row, &kind, &keys, &initial, &ops,
+                          &body, &result, &name, &fn, &code, &none_mask, &size_reg, &sum_reg, &builtins, &prefix)) return NULL;
+    if (!PyCapsule_IsValid(step, "epona.record_step.v1") || kind < 0 || kind > 3 ||
+        (size_reg != -1 && (size_reg < 8 || size_reg >= 32)) ||
+        (sum_reg != -1 && (sum_reg < 8 || sum_reg >= 32)) ||
+        ((size_reg >= 0 || sum_reg >= 0) && !lookup_is_unicode_dict(builtins)) ||
         !PyTuple_CheckExact(keys) || !PyTuple_CheckExact(initial) || !PyBytes_CheckExact(ops) ||
         PyTuple_GET_SIZE(initial) != 32 || !PyTuple_GET_SIZE(keys) || PyTuple_GET_SIZE(keys) > 8 ||
         PyBytes_GET_SIZE(ops) > 48 * 4 || PyBytes_GET_SIZE(ops) % 4 ||
-        body <= 0 || body > PyBytes_GET_SIZE(ops)/4 || result < 0 || result >= 32) Py_RETURN_NONE;
+        prefix < 0 || prefix >= body || body > PyBytes_GET_SIZE(ops)/4 || result < 0 || result >= 32) Py_RETURN_NONE;
     RecordPlan *p = PyMem_Calloc(1, sizeof(*p));
     if (!p) return PyErr_NoMemory();
     p->step = (RecordStep)PyCapsule_GetPointer(step, "epona.record_step.v1");
-    p->count = p->width = PyTuple_GET_SIZE(keys);
+    p->count = p->width = kind == 3 ? 0 : PyTuple_GET_SIZE(keys);
+    p->prefix = prefix;
+    p->none_mask = none_mask;
+    p->size_reg = size_reg;
+    p->sum_reg = sum_reg;
+    if (size_reg >= 0 || sum_reg >= 0) {
+        p->builtins = Py_NewRef(builtins);
+        p->len_name = PyUnicode_InternFromString("len");
+        p->sum_name = PyUnicode_InternFromString("sum");
+        if (!p->len_name || !p->sum_name) goto fail;
+    }
     p->keys = Py_NewRef(keys);
     p->result = result;
     p->kind = kind;
@@ -160,9 +218,11 @@ static PyObject *py_record_loop(PyObject *self, PyObject *args) {
         if (!record_number(PyTuple_GET_ITEM(initial, j), &p->initial[j])) goto fail;
     for (int j = 0; j < p->length; ++j) {
         RecordOp op = p->program[j];
-        if (op.op > 6 || op.lhs >= 32 || op.rhs >= 32) goto fail;
+        if (op.op > 8 || op.lhs >= 32 || op.rhs >= 32) goto fail;
         if (op.op == 4 || op.op == 5) {
-            if (op.dst <= j || op.dst > body) goto fail;
+            if (j < prefix || op.dst <= j - prefix || op.dst > body - prefix) goto fail;
+        } else if (op.op >= 7) {
+            if (j < prefix || j >= body) goto fail;
         } else if (op.dst < 8 || op.dst >= 32) goto fail;
     }
     PyTypeObject *type = Py_TYPE(row);

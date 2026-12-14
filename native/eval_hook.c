@@ -700,6 +700,8 @@ static inline int record_candidate(PyCodeObject *code) {
         code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
                           CO_ITERABLE_COROUTINE | CO_VARARGS | CO_VARKEYWORDS)) return 0;
     const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    if (_PyOpcode_Deopt[units[1].op.code] == LOAD_GLOBAL)
+        return epona_code_has_sum_name(code) && epona_code_likely_has_loop(code);
     if (_PyOpcode_Deopt[units[1].op.code] != LOAD_CONST) return 0;
     for (Py_ssize_t i = 2; i < Py_SIZE(code);) {
         int op = _PyOpcode_Deopt[units[i].op.code];

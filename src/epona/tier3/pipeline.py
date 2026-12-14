@@ -814,10 +814,12 @@ class Tier3Pipeline:
         started = time.perf_counter()
         from epona.tier3.record_loop import prepare
 
-        capsule = prepare(code, rows[0])
+        capsule = prepare(code, rows[0], builtins)
         if capsule is None:
             return False
-        hook.attach_native_capsule(code, capsule, namespace, builtins, arg_types=(type(rows),))
+        bindings = tuple(name for name in ("len", "sum") if name in code.co_names)
+        hook.attach_native_capsule(code, capsule, namespace, builtins, arg_types=(type(rows),),
+                                   watched_global_keys=bindings, watch_builtins=bool(bindings))
         self._specialized_codes[id(code)] = code
         elapsed = (time.perf_counter() - started) * 1000
         self.telemetry.tier3_total_compile_ms += elapsed
