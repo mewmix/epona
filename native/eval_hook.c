@@ -36,6 +36,7 @@ typedef struct {
 
 #include "guarded_lookup.h"
 #include "guarded_region.h"
+static int g_experimental_semantics = 0;
 #include "aggregate_snapshot.h"
 
 #define MAX_PIC_ENTRIES 4
@@ -216,6 +217,7 @@ static int g_hook_installed = 0;
 static int g_hook_enabled = 0;
 static PyInterpreterState *g_installed_interp = NULL;
 static uint64_t g_runtime_generation = 1;
+static uint64_t g_ovm_plan_epoch = 1;
 static uint32_t g_hot_threshold = 16;
 static uint32_t g_loop_threshold = 2;
 static int g_profile_only = 0;
@@ -223,6 +225,8 @@ static int g_compiler_free = 0;
 static int g_prepared_sequences = 0;
 static int g_set_algebra = 0;
 static int g_guarded_objects = 0;
+static int g_record_loops = 0;
+static int g_object_vm = 0;
 static int g_partial_execution = 0;
 static int g_telemetry_level = TELEMETRY_COUNTERS;
 static uint8_t g_supported_opcode[256];
@@ -586,6 +590,7 @@ static void clear_entry(PicEntry *entry) {
     entry->ctx_fn = NULL;
     entry->ctx_ptr = NULL;
     entry->is_prefix = 0;
+    g_ovm_plan_epoch++;
     entry->entry_hits = 0;
     entry->nargs = 0;
     entry->check_arg_types = 0;
@@ -688,7 +693,131 @@ static int is_excluded_module(PyObject *mod_obj) {
     return 0;
 }
 
+static inline int is_frozen_code(PyCodeObject *code) {
+    PyObject *fn = code ? code->co_filename : NULL;
+    if (fn != NULL && PyUnicode_CheckExact(fn) && PyUnicode_IS_ASCII(fn) &&
+        PyUnicode_GET_LENGTH(fn) >= 8 &&
+        memcmp(PyUnicode_1BYTE_DATA(fn), "<frozen ", 8) == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+static PyObject *za_func_vectorcall(PyObject *callable, PyObject *const *args, size_t nargsf, PyObject *kwnames);
+
 #include "partial_312.h"
+#include "record_loop.h"
+static void ensure_watchers(void);
+#include "object_vm.h"
+#include "dataclass_fast.h"
+#include "csv_fast.h"
+
+static inline int object_vm_candidate(PyCodeObject *code) {
+#if EPONA_PY_312
+    if (!g_object_vm || is_frozen_code(code) ||
+        code->co_argcount > 8 || code->co_kwonlyargcount ||
+        code->co_ncellvars || code->co_nfreevars > 16 || code->co_nlocals > 28 ||
+        Py_SIZE(code) < 4 || Py_SIZE(code) > 1024 ||
+        PyBytes_GET_SIZE(code->co_exceptiontable) ||
+        (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
+                           CO_ITERABLE_COROUTINE | CO_VARARGS | CO_VARKEYWORDS)))
+        return 0;
+    if (code->co_name && PyUnicode_Check(code->co_name) &&
+        PyUnicode_GET_LENGTH(code->co_name) > 0 &&
+        PyUnicode_READ_CHAR(code->co_name, 0) == '<')
+        return 0;
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    Py_ssize_t n = Py_SIZE(code);
+    int has_loop = 0;
+    int has_attr = 0;
+    for (Py_ssize_t i = 0; i < n;) {
+        int op = _PyOpcode_Deopt[units[i].op.code];
+        switch (op) {
+            case FOR_ITER:
+            case JUMP_BACKWARD:
+            case JUMP_BACKWARD_NO_INTERRUPT:
+                has_loop = 1;
+                break;
+            case LOAD_ATTR:
+            case STORE_ATTR:
+                has_attr = 1;
+                break;
+            case RESUME: case NOP: case EXTENDED_ARG:
+            case COPY_FREE_VARS: case LOAD_DEREF:
+            case POP_TOP: case COPY: case SWAP:
+            case PUSH_NULL: case LOAD_CONST: case LOAD_FAST: case LOAD_FAST_CHECK:
+            case STORE_FAST: case LOAD_GLOBAL: case STORE_GLOBAL:
+            case BINARY_OP: case UNARY_NOT: case UNARY_NEGATIVE: case UNARY_INVERT:
+            case COMPARE_OP: case IS_OP: case CONTAINS_OP:
+            case BINARY_SUBSCR: case STORE_SUBSCR: case BINARY_SLICE:
+            case BUILD_LIST: case BUILD_TUPLE: case BUILD_MAP: case BUILD_CONST_KEY_MAP:
+            case MAP_ADD: case LIST_APPEND:
+            case UNPACK_SEQUENCE: case GET_ITER: case END_FOR:
+            case JUMP_FORWARD:
+            case POP_JUMP_IF_FALSE: case POP_JUMP_IF_TRUE:
+            case POP_JUMP_IF_NONE: case POP_JUMP_IF_NOT_NONE:
+            case CALL: case RETURN_VALUE: case RETURN_CONST:
+            case LOAD_ASSERTION_ERROR: case RAISE_VARARGS:
+                break;
+            default:
+                return 0;
+        }
+        i += 1 + _PyOpcode_Caches[op];
+    }
+    /* Non-loop callees called from an active Object VM loop are compiled on
+     * demand inside ovm_get_or_compile_plan without crossing CPython->C on
+     * every call. Top-level entry from CPython requires a loop (or explicit
+     * low hot_threshold for unit tests) to amortize vectorcall entry cost. */
+    return has_loop || (g_hot_threshold < 16 && has_attr);
+#else
+    (void)code;
+    return 0;
+#endif
+}
+
+static inline int record_candidate(PyCodeObject *code) {
+#if EPONA_PY_312
+    if (!g_record_loops || code->co_argcount != 1 || code->co_kwonlyargcount ||
+        code->co_ncellvars || code->co_nfreevars || Py_SIZE(code) < 10 || Py_SIZE(code) > 192 ||
+        code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
+                          CO_ITERABLE_COROUTINE | CO_VARARGS | CO_VARKEYWORDS)) return 0;
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    int op1 = _PyOpcode_Deopt[units[1].op.code];
+    Py_ssize_t exc_sz = PyBytes_GET_SIZE(code->co_exceptiontable);
+    if (exc_sz > 0) {
+        /* PEP 709 inlined dict/list comprehension: tiny cleanup handler + MAP_ADD/LIST_APPEND. */
+        if (exc_sz > 16 || op1 != LOAD_FAST) return 0;
+        for (Py_ssize_t i = 2; i < Py_SIZE(code);) {
+            int op = _PyOpcode_Deopt[units[i].op.code];
+            if (op == MAP_ADD || op == LIST_APPEND)
+                return epona_code_likely_has_loop(code);
+            i += 1 + _PyOpcode_Caches[op];
+        }
+        return 0;
+    }
+    if (op1 == LOAD_GLOBAL) {
+        if (!epona_code_has_sum_name(code)) return 0;
+        if (epona_code_likely_has_loop(code)) return 1;
+        for (Py_ssize_t i = 2; i < Py_SIZE(code);) {
+            int op = _PyOpcode_Deopt[units[i].op.code];
+            if (op == MAKE_FUNCTION) return 1;
+            i += 1 + _PyOpcode_Caches[op];
+        }
+        return 0;
+    }
+    if (op1 != LOAD_CONST) return 0;
+    int has_make_fn = 0;
+    for (Py_ssize_t i = 2; i < Py_SIZE(code);) {
+        int op = _PyOpcode_Deopt[units[i].op.code];
+        if (op == LOAD_ATTR || op == BINARY_SUBSCR || op == UNPACK_SEQUENCE)
+            return epona_code_likely_has_loop(code);
+        if (op == MAKE_FUNCTION) has_make_fn = 1;
+        i += 1 + _PyOpcode_Caches[op];
+    }
+    if (has_make_fn && epona_code_has_sum_name(code)) return 1;
+#endif
+    return 0;
+}
 
 static int guarded_object_candidate(PyCodeObject *code) {
     return g_guarded_objects && epona_object_lookup_candidate(code);
@@ -716,8 +845,12 @@ static int screen_code(PyCodeObject *code, int *has_loop) {
     if (epona_code_static_screen(code, g_supported_opcode, has_loop)) {
         return 1;
     }
-    if (g_math_callback && epona_groupby_candidate(code)) {
+    if (record_candidate(code) || (g_math_callback && epona_groupby_candidate(code))) {
         *has_loop = 1;
+        return 1;
+    }
+    if (object_vm_candidate(code)) {
+        *has_loop = epona_code_likely_has_loop(code);
         return 1;
     }
     return 0;
@@ -748,16 +881,22 @@ static int is_i64_pair_seq(PyObject *seq) {
 }
 
 static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int nargs) {
+    if (nargs == 1 && record_candidate(code) && args[0] && exact_sequence_size(args[0]) >= 128)
+        return 1;
+    if (object_vm_candidate(code))
+        return 1;
     if (json_candidate(code) && nargs == code->co_argcount) return json_profitable(args,nargs);
     if (nargs == 1 && args[0] && exact_sequence_size(args[0]) >= 0 && epona_two_iterators(code))
         return 1;
-    if (nargs == 1 && args[0] && epona_scan_relational_candidate(code) && is_i64_pair_seq(args[0]))
+    if (nargs == 1 && args[0] &&
+        (epona_scan_relational_candidate(code) || epona_groupby_candidate(code)) &&
+        is_i64_pair_seq(args[0]))
         return 1;
     if (nargs == 3 && args[0] && args[1] && args[2] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
         ((exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) ||
-         (PyLong_CheckExact(args[2]) && epona_two_iterators(code)))) return 1;
-    if ((nargs == 1 || (nargs == 2 && args[0] && PyType_Check(args[0]))) && args[nargs-1] &&
+         (PyLong_CheckExact(args[2]) && (epona_two_iterators(code) || epona_sum_generator(code))))) return 1;
+    if ((nargs == 1 || (nargs == 2 && args[0])) && args[nargs-1] &&
         single_size(args[nargs-1]) >= 0 && epona_sum_generator(code)) return 1;
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
@@ -1080,6 +1219,41 @@ typedef enum { MATH_NORMAL, MATH_WAIT, MATH_NOW } MathAdmission;
 static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject *const *args) {
     if (!g_math_callback || (Py_SIZE(code) > 256 && !convolve_packed_candidate(code)) ||
         (code->co_argcount && !args[0])) return MATH_NORMAL;
+#if EPONA_PY_312
+    /* Keep the existing size probe alive for initially unprofitable shapes.
+     * Only the Python witness can admit a plan. Never hash a size as a type. */
+    if (!g_experimental_semantics && code->co_argcount >= 2 && args[1]) {
+        Py_ssize_t names = PyTuple_GET_SIZE(code->co_names);
+        Py_ssize_t n = exact_sequence_size(args[0]);
+        int wait = 0;
+        if (code->co_argcount == 2 && names == 3 && n >= 0 && PyLong_CheckExact(args[1])
+            && !PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, 0), "range")
+            && !PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, 1), "len")) {
+            int overflow;
+            long long width = PyLong_AsLongLongAndOverflow(args[1], &overflow);
+            wait = n < 512 || overflow || width <= 1 || width > n;
+        } else if (code->co_argcount == 3 && args[2] && PyLong_CheckExact(args[2])
+                   && n >= 0 && names == 1 && epona_code_has_sum_name(code)) {
+            Py_ssize_t m = exact_sequence_size(args[1]);
+            wait = m >= 0 && (!m || n <= 8191 / m);
+        } else if (code->co_argcount == 2 && Py_TYPE(args[0]) == Py_TYPE(args[1])
+                   && (PyBytes_CheckExact(args[0]) || PyByteArray_CheckExact(args[0])
+                       || PyUnicode_CheckExact(args[0]))) {
+            n = PyObject_Length(args[0]);
+            Py_ssize_t m = PyObject_Length(args[1]);
+            if (names == 2 && epona_code_has_sum_name(code)
+                && !PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, 1), "zip"))
+                wait = n < 512 || m < 512;
+            else if (names == 5 &&
+                     !PyUnicode_CompareWithASCIIString(PyTuple_GET_ITEM(code->co_names, 0), "len"))
+                wait = !m || n <= 8191 / m;
+        }
+        if (wait) {
+            meta->flags |= META_FLAG_SMALL_BATCH;
+            return MATH_WAIT;
+        }
+    }
+#endif
     if (json_candidate(code)) {
         if (json_profitable(args,code->co_argcount)) return MATH_NOW;
         meta->flags |= META_FLAG_SMALL_BATCH;
@@ -1111,12 +1285,16 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
         }
         return large ? MATH_NOW : MATH_NORMAL;
     }
-    if ((code->co_argcount == 1 || (code->co_argcount == 2 && args[1] &&
-         exact_sequence_size(args[0]) < 0)) && (meta->flags & META_FLAG_HAS_LOOP) &&
-         epona_sum_generator(code)) {
-        Py_ssize_t n = single_size(args[code->co_argcount-1]);
+    if (!record_candidate(code) &&
+        (code->co_argcount == 1 ||
+         (code->co_argcount == 2 && args[1] &&
+          (exact_sequence_size(args[0]) < 0 || exact_sequence_size(args[1]) < 0))) &&
+        (meta->flags & META_FLAG_HAS_LOOP) && epona_sum_generator(code)) {
+        Py_ssize_t n = code->co_argcount == 1 ? single_size(args[0])
+                       : (exact_sequence_size(args[0]) < 0 ? single_size(args[1]) : single_size(args[0]));
         if (n < 0) return MATH_NORMAL;
         if (n >= 512 && n <= 262144) return MATH_NOW;
+        if (g_experimental_semantics && meta->call_count >= g_loop_threshold && n >= 32 && n <= 262144) return MATH_NORMAL;
         meta->flags |= META_FLAG_SMALL_BATCH;
         return MATH_WAIT;
     }
@@ -1412,7 +1590,7 @@ static EPONA_COLD PyObject *za_eval_cold(
     if (g_telemetry_level >= TELEMETRY_COUNTERS) {
         g_total_eval_calls++;
     }
-    meta->call_count++;
+    if (meta->call_count != UINT32_MAX) meta->call_count++;
 
     if (g_profile_only) {
         if (g_profile_callback != NULL && (meta->call_count == 1 || meta->call_count == g_hot_threshold)) {
@@ -1938,7 +2116,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         return 0;
     }
     mark_admission(code, ADMISSION_SCREENED);
-    if (is_excluded_module(func->func_module)) {
+    if (is_excluded_module(func->func_module) || is_frozen_code(code)) {
         mark_admission(code, ADMISSION_EXCLUDED);
         return 0;
     }
@@ -1950,7 +2128,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         }
     }
     if (meta == &g_ineligible_sentinel) {
-        if (!guarded_object_candidate(code) && !prefix_candidate(code)) {
+        if (!guarded_object_candidate(code) && !prefix_candidate(code) && !record_candidate(code) && !object_vm_candidate(code)) {
             mark_admission(code, ADMISSION_STATIC);
             return 0;
         }
@@ -1978,7 +2156,8 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         has_loop = epona_code_likely_has_loop(code);
     }
     if (g_compiler_free && !has_loop && !epona_code_has_sum_name(code) &&
-        !epona_code_may_self_recurse(code) && !guarded_object_candidate(code) && !prefix_candidate(code)) {
+        !epona_code_may_self_recurse(code) && !guarded_object_candidate(code) &&
+        !prefix_candidate(code) && !object_vm_candidate(code)) {
         mark_admission(code, ADMISSION_COMPILER_FREE);
         return 0;
     }
@@ -2023,7 +2202,8 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
             else if (!screen_code(new_code, &has_loop)) decision = ADMISSION_STATIC;
             else if (g_compiler_free && !has_loop && !epona_code_has_sum_name(new_code) &&
                      !epona_code_may_self_recurse(new_code) &&
-                     !guarded_object_candidate(new_code) && !prefix_candidate(new_code)) decision = ADMISSION_COMPILER_FREE;
+                     !guarded_object_candidate(new_code) && !prefix_candidate(new_code) &&
+                     !object_vm_candidate(new_code)) decision = ADMISSION_COMPILER_FREE;
             if (decision == ADMISSION_HOOKED) {
                 if (func->vectorcall == g_default_func_vectorcall) {
                     hook_function(func);
@@ -2042,6 +2222,33 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
 }
 
 static void scan_existing_functions(PyCodeObject *only_code) {
+#if EPONA_PY_312
+    PyInterpreterState *interp = PyInterpreterState_Get();
+    struct _gc_runtime_state *gc = &interp->gc;
+    PyGC_Head *heads[NUM_GENERATIONS + 1];
+    for (int g = 0; g < NUM_GENERATIONS; g++) {
+        heads[g] = &gc->generations[g].head;
+    }
+    heads[NUM_GENERATIONS] = &gc->permanent_generation.head;
+    for (int g = 0; g <= NUM_GENERATIONS; g++) {
+        PyGC_Head *head = heads[g];
+        for (PyGC_Head *node = _PyGCHead_NEXT(head); node != head; node = _PyGCHead_NEXT(node)) {
+            PyObject *o = (PyObject *)(node + 1);
+            if (Py_TYPE(o) != &PyFunction_Type) continue;
+            PyFunctionObject *f = (PyFunctionObject *)o;
+            PyObject *co = f->func_code;
+            if (co == NULL || !PyCode_Check(co)) continue;
+            if (only_code != NULL) {
+                if ((PyCodeObject *)co == only_code) {
+                    hook_function(f);
+                }
+            } else {
+                screen_and_maybe_hook_function(f, (PyCodeObject *)co);
+            }
+        }
+    }
+    return;
+#else
     if (g_gc_get_objects == NULL) {
         PyObject *gc_mod = PyImport_ImportModule("gc");
         if (!gc_mod) {
@@ -2082,6 +2289,7 @@ static void scan_existing_functions(PyCodeObject *only_code) {
         }
     }
     Py_DECREF(objs);
+#endif
 }
 
 static EPONA_COLD PyObject *za_trigger_compile_vc(
@@ -2200,9 +2408,14 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
     if (g_telemetry_level >= TELEMETRY_COUNTERS) {
         g_total_eval_calls++;
     }
-    meta->call_count++;
+    if (meta->call_count != UINT32_MAX) meta->call_count++;
 
     if (meta->state == STATE_COLD && g_compile_callback != NULL) {
+        if (record_candidate(code)) {
+            Py_ssize_t seq_sz = exact_sequence_size(args[0]);
+            if (seq_sz >= 0 ? seq_sz < 128 : !object_vm_candidate(code))
+                return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
+        }
         if (meta->call_count == 1) {
             if (prefix_candidate(code)) meta->flags |= META_FLAG_PREFIX;
             else meta->flags &= ~META_FLAG_PREFIX;
@@ -2223,7 +2436,7 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
         }
         if (meta->call_count >= g_loop_threshold && !(meta->flags & META_FLAG_LOOP_CHECKED)) {
             meta->flags |= META_FLAG_LOOP_CHECKED;
-            if (epona_code_likely_has_loop(code)) {
+            if (epona_code_likely_has_loop(code) || record_candidate(code)) {
                 meta->flags |= META_FLAG_HAS_LOOP;
             }
         }
@@ -2515,6 +2728,46 @@ miss:
 }
 #endif
 
+#if EPONA_PY_312
+static OvmTrial *ovm_trial(ObjPlan *plan, PyObject *const *args, int nargs) {
+    uint64_t sig = compute_sig_hash(args, nargs);
+    for (int i = 0; i < nargs; i++) {
+        PyObject *obj = args[i];
+        Py_ssize_t n = exact_sequence_size(obj);
+        if (n >= 0) {
+            sig ^= (n < 32 ? 1u : n < 128 ? 2u : n < 4096 ? 3u : 4u);
+            if (n && PyList_CheckExact(obj)) obj = PyList_GET_ITEM(obj, 0);
+            else if (n && PyTuple_CheckExact(obj)) obj = PyTuple_GET_ITEM(obj, 0);
+        }
+        sig = (sig ^ (uintptr_t)Py_TYPE(obj) ^ Py_TYPE(obj)->tp_version_tag) * 1099511628211ULL;
+    }
+    if (!sig) sig = 1;
+    for (int i = 0; i < MAX_PIC_ENTRIES; i++)
+        if (plan->trials[i].signature == sig) return &plan->trials[i];
+    OvmTrial *trial = &plan->trials[plan->next_trial];
+    plan->next_trial = (plan->next_trial + 1) % MAX_PIC_ENTRIES;
+    *trial = (OvmTrial){.signature = sig};
+    return trial;
+}
+
+/* Two successive pairs of actual invocations. Minima reduce sensitivity to
+ * one-time IC setup. Never run a second implementation of the same call. */
+static void ovm_observe(OvmTrial *trial, uint64_t elapsed, uint8_t misses) {
+    if (!(trial->samples & 1) && misses == 16) trial->miss_samples++;
+    uint64_t *best = (trial->samples & 1) ? &trial->python_min : &trial->native_min;
+    if (!*best || elapsed < *best) *best = elapsed;
+    if (++trial->samples == 4) {
+        trial->cooling = trial->miss_samples == 2 ||
+                         trial->native_min >= trial->python_min - trial->python_min / 20;
+        trial->miss_samples = 0;
+        if (trial->cooling) g_ovm_backoffs++;
+        trial->remaining = trial->cooling ? 256 : 1024;
+        trial->samples = 0;
+        trial->native_min = trial->python_min = 0;
+    }
+}
+#endif
+
 static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
     PyThreadState *tstate,
     PyFunctionObject *func,
@@ -2537,6 +2790,55 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
     PicEntry *mono = &spec->mono;
     if (EPONA_UNLIKELY(mono->is_prefix))
         return run_prefix(tstate, func, code, meta, args, nargs);
+    if (g_object_vm && mono->ctx_fn == run_obj_vm) {
+        ObjPlan *plan = (ObjPlan *)mono->ctx_ptr;
+        if (nargs != plan->nargs || plan->generation != g_runtime_generation ||
+            func->func_builtins != plan->builtins)
+            return &g_fallback_marker;
+        OvmTrial *trial = ovm_trial(plan, args, nargs);
+        int testing = trial->remaining == 0;
+        if (!testing) {
+            trial->remaining--;
+            if (trial->cooling) {
+                g_ovm_skipped++;
+                return &g_fallback_marker;
+            }
+        }
+        int python_sample = testing && (trial->samples & 1);
+        uint64_t signature = trial->signature;
+        uint8_t sample = trial->samples;
+        PyObject *lib = Py_NewRef(mono->library);
+        Py_INCREF(code);
+        int timed = g_telemetry_level >= TELEMETRY_SAMPLED && !tls_ovm_sp;
+        uint8_t previous_misses = tls_ovm_misses;
+        tls_ovm_misses = 0;
+        uint64_t start = (testing || timed) ? now_ns() : 0;
+        PyObject *res = python_sample
+            ? g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames)
+            : ovm_exec_top(plan, tstate, args, nargs, func->func_globals, func->func_closure);
+        uint64_t elapsed = (testing || timed) ? now_ns() - start : 0;
+        /* The call may have reset the code, replaced it or uninstalled the hook. */
+        if (res && testing && trial->signature == signature && trial->samples == sample &&
+            !trial->remaining)
+            ovm_observe(trial, elapsed, tls_ovm_misses);
+        tls_ovm_misses = previous_misses;
+        if (res && !python_sample) {
+            CodeMeta *live = NULL;
+            if (timed) g_ovm_ns += elapsed;
+            if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
+            if (g_hook_enabled && plan->generation == g_runtime_generation &&
+                epona_code_get_extra((PyObject *)code, g_extra_idx, (void **)&live) == 0 &&
+                live == meta && live->spec == spec && spec->mono.library == lib) {
+                mono->entry_hits++;
+                if (g_telemetry_level >= TELEMETRY_COUNTERS) spec->hits++;
+                if (timed) spec->total_native_ns += elapsed;
+            }
+        }
+        if (!res && !python_sample) g_total_exceptions++;
+        Py_DECREF(code);
+        Py_DECREF(lib);
+        return res;
+    }
     /* A boxed lookup owns no escaping temporaries and cannot call Python.
      * Its complete guards subsume the generic mono entry's argument checks. */
     if (EPONA_UNLIKELY(g_guarded_objects && mono->ctx_fn == run_guarded_lookup &&
@@ -2701,7 +3003,7 @@ static PyObject *za_func_vectorcall(
         if ((meta->flags & META_FLAG_DEOPT_WAIT) && meta->state == STATE_BLACKLISTED &&
             meta->spec) {
             if (meta->spec->pic_count) {
-                if (--meta->spec->rej_sig_hits)
+                if (meta->spec->rej_sig_hits && --meta->spec->rej_sig_hits)
                     return g_default_func_vectorcall(func_obj, args, nargsf, kwnames);
                 meta->state = STATE_SPECIALIZED;
             } else {
@@ -3059,7 +3361,8 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
         "compile_callback", "profile_callback", "fallback_sentinel",
         "hot_threshold", "loop_threshold", "profile_only", "measure_time",
         "telemetry_level", "excluded_prefixes", "compiler_free", "prepared_sequences", "set_algebra",
-        "admission_diagnostics", "guarded_objects", "math_callback", "partial_execution", NULL
+        "admission_diagnostics", "guarded_objects", "math_callback", "partial_execution", "record_loops",
+        "object_vm", "experimental_semantics", NULL
     };
     PyObject *compile_cb = Py_None, *math_cb = Py_None;
     PyObject *profile_cb = Py_None;
@@ -3074,14 +3377,14 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     int prepared_sequences = 0;
     int set_algebra = 0;
     int admission_diagnostics = 0;
-    int guarded_objects = 0, partial_execution = 0;
+    int guarded_objects = 0, partial_execution = 0, record_loops = 0, object_vm = 0, experimental_semantics = 0;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "|OOOIIppiOpppppOp", kwlist,
+            args, kwargs, "|OOOIIppiOpppppOpppp", kwlist,
             &compile_cb, &profile_cb, &fb_sentinel,
             &hot_thresh, &loop_thresh, &profile_only, &measure_time,
             &telemetry_level, &excluded_prefixes, &compiler_free, &prepared_sequences, &set_algebra,
-            &admission_diagnostics, &guarded_objects, &math_cb, &partial_execution)) {
+            &admission_diagnostics, &guarded_objects, &math_cb, &partial_execution, &record_loops, &object_vm, &experimental_semantics)) {
         return NULL;
     }
 
@@ -3141,6 +3444,9 @@ static PyObject *py_install(PyObject *self, PyObject *args, PyObject *kwargs) {
     g_set_algebra = set_algebra;
     g_partial_execution = partial_execution && compiler_free && !use_pep523 && EPONA_PY_312;
     g_guarded_objects = guarded_objects && EPONA_PY_312;
+    g_record_loops = record_loops && EPONA_PY_312;
+    g_object_vm = object_vm && EPONA_PY_312;
+    g_experimental_semantics = experimental_semantics;
     g_admission_diagnostics = admission_diagnostics;
     if (telemetry_level >= TELEMETRY_OFF && telemetry_level <= TELEMETRY_DETAILED) {
         g_telemetry_level = telemetry_level;
@@ -3183,6 +3489,11 @@ static PyObject *py_uninstall(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     g_hook_enabled = 0;
     g_admission_diagnostics = 0;
     g_runtime_generation++;
+    g_ovm_plan_epoch++;
+#if EPONA_PY_312
+    dc_uninstall_internal();
+    csv_uninstall_internal();
+#endif
 #if EPONA_HAS_FUNC_WATCHERS
     if (g_vc_mode) {
         unhook_all_functions();
@@ -3424,7 +3735,7 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     static char *kwlist[] = {
         "code", "callable", "globals_dict", "builtins_dict",
         "arg_types", "watched_global_keys", "watch_builtins", "watched_types",
-        "elem_kinds", "batch_guard", NULL
+        "elem_kinds", "batch_guard", "closure_func", NULL
     };
     PyObject *code_obj = NULL;
     PyObject *callable = NULL;
@@ -3435,12 +3746,13 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     int watch_builtins = 0, batch_guard = 0;
     PyObject *watched_types = Py_None;
     PyObject *elem_kinds_obj = Py_None;
+    PyObject *closure_func = Py_None;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "O!OOO|OOpOOi", kwlist,
+            args, kwargs, "O!OOO|OOpOOiO", kwlist,
             &PyCode_Type, &code_obj, &callable,
             &globals_dict, &builtins_dict,
-            &arg_types, &watched_global_keys, &watch_builtins, &watched_types, &elem_kinds_obj, &batch_guard)) {
+            &arg_types, &watched_global_keys, &watch_builtins, &watched_types, &elem_kinds_obj, &batch_guard, &closure_func)) {
         return NULL;
     }
 
@@ -3473,6 +3785,22 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
         if (!meta->spec) return PyErr_NoMemory();
     }
     SpecState *spec = meta->spec;
+
+    if (closure_func != Py_None && PyFunction_Check(closure_func)) {
+        PyObject *closure = PyFunction_GetClosure(closure_func);
+        if (closure && PyTuple_Check(closure)) {
+            Py_ssize_t nc = PyTuple_GET_SIZE(closure);
+            if (nc > 0 && nc <= MAX_CLOSURE_GUARDS) {
+                spec->expected_funcobj = closure_func;
+                spec->closure_guard_count = (uint8_t)nc;
+                for (Py_ssize_t i = 0; i < nc; i++) {
+                    PyObject *cell = PyTuple_GET_ITEM(closure, i);
+                    spec->expected_cell_vals[i] = PyCell_Check(cell) ? PyCell_GET(cell) : NULL;
+                }
+                mask |= GUARD_BIT_CLOSURE;
+            }
+        }
+    }
 
     int nargs = ((PyCodeObject *)code_obj)->co_argcount;
     PicEntry *ent = find_or_alloc_pic_slot(spec, nargs, arg_types, parsed_ek, check_ek);
@@ -3856,6 +4184,19 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     g_total_exceptions = 0;
     g_total_pic_promotions = 0;
     g_total_sig_rejections = 0;
+#if EPONA_PY_312
+    g_ovm_entries = g_ovm_exits = g_ovm_backoffs = g_ovm_skipped = g_ovm_ns = 0;
+    g_ovm_attr_misses = 0;
+    g_ovm_store_misses = 0;
+    g_ovm_method_misses = 0;
+    g_ovm_call_slow = 0;
+    g_ovm_binop_slow = 0;
+    g_ovm_cmp_slow = 0;
+    g_dc_ctx.hits = 0;
+    g_dc_ctx.fallbacks = 0;
+    g_csv_ctx.hits = 0;
+    g_csv_ctx.fallbacks = 0;
+#endif
     Py_RETURN_NONE;
 }
 
@@ -3868,6 +4209,17 @@ static PyMethodDef hook_methods[] = {
 #endif
     {"_json_stats", ep_json_stats, METH_NOARGS, NULL},
 #if EPONA_PY_312
+    {"_record_method", py_record_method, METH_VARARGS, NULL},
+    {"_record_loop", py_record_loop, METH_VARARGS, NULL},
+    {"_record_proj", py_record_proj, METH_VARARGS, NULL},
+    {"_make_object_vm", py_make_object_vm, METH_VARARGS, NULL},
+    {"_ovm_stats", py_ovm_stats, METH_NOARGS, NULL},
+    {"_install_dc_asdict", py_install_dc_asdict, METH_VARARGS, NULL},
+    {"_uninstall_dc_asdict", py_uninstall_dc_asdict, METH_NOARGS, NULL},
+    {"_dc_asdict_stats", py_dc_asdict_stats, METH_NOARGS, NULL},
+    {"_install_csv_dictreader", py_install_csv_dictreader, METH_VARARGS, NULL},
+    {"_uninstall_csv_dictreader", py_uninstall_csv_dictreader, METH_NOARGS, NULL},
+    {"_csv_dictreader_stats", py_csv_dictreader_stats, METH_NOARGS, NULL},
     {"_guarded_lookup_candidate", py_guarded_lookup_candidate, METH_O, NULL},
     {"_guarded_lookup_kernel", py_guarded_lookup_kernel, METH_VARARGS, NULL},
     {"_guarded_region_kernel", py_guarded_region_kernel, METH_VARARGS, NULL},

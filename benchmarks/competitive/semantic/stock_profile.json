@@ -1,0 +1,1014 @@
+{
+  "python_version": "3.12.16 (main, Nov 17 2026, 23:02:19) [GCC 13.3.0]",
+  "workload_count": 22,
+  "acceleratable_count": 19,
+  "control_count": 3,
+  "workloads_ranked": [
+    {
+      "name": "sci_pairwise_potential",
+      "domain": "scientific",
+      "is_control": false,
+      "description": "Two-domain helper squared potential batch",
+      "digest": "93320ec0ecd9f59d",
+      "stock_median_ms": 46.245,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 250250,
+          "exclusive_ms": 79.019,
+          "cumulative_ms": 126.076,
+          "exclusive_pct": 48.8
+        },
+        {
+          "func": "_dist_sq_1d",
+          "calls": 250000,
+          "exclusive_ms": 47.057,
+          "cumulative_ms": 47.057,
+          "exclusive_pct": 29.0
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 250,
+          "exclusive_ms": 35.556,
+          "cumulative_ms": 161.632,
+          "exclusive_pct": 21.9
+        },
+        {
+          "func": "_sci_pairwise_potential",
+          "calls": 1,
+          "exclusive_ms": 0.398,
+          "cumulative_ms": 162.03,
+          "exclusive_pct": 0.2
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.038,
+          "cumulative_ms": 0.038,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 79.019,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "ml_kmeans_dists",
+      "domain": "ml",
+      "is_control": false,
+      "description": "Explicit nested loop helper k-means distances",
+      "digest": "f5a9f32f5869a164",
+      "stock_median_ms": 45.384,
+      "top_hotspots": [
+        {
+          "func": "_ml_kmeans_dists",
+          "calls": 1,
+          "exclusive_ms": 66.077,
+          "cumulative_ms": 109.536,
+          "exclusive_pct": 60.3
+        },
+        {
+          "func": "_dist_sq_1d",
+          "calls": 250000,
+          "exclusive_ms": 43.332,
+          "cumulative_ms": 43.332,
+          "exclusive_pct": 39.5
+        },
+        {
+          "func": "<method 'append' of 'list' objects>",
+          "calls": 250,
+          "exclusive_ms": 0.128,
+          "cumulative_ms": 0.128,
+          "exclusive_pct": 0.1
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.038,
+          "cumulative_ms": 0.038,
+          "exclusive_pct": 0.0
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.003,
+          "cumulative_ms": 109.539,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 66.077,
+      "primary_hotspot": "_ml_kmeans_dists"
+    },
+    {
+      "name": "sci_spatial_2d",
+      "domain": "scientific",
+      "is_control": false,
+      "description": "2D Euclidean radius neighbor range count",
+      "digest": "c8ac5e0f0f8d30e3",
+      "stock_median_ms": 21.81,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 72120,
+          "exclusive_ms": 26.416,
+          "cumulative_ms": 26.416,
+          "exclusive_pct": 74.0
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 120,
+          "exclusive_ms": 9.056,
+          "cumulative_ms": 35.472,
+          "exclusive_pct": 25.4
+        },
+        {
+          "func": "_sci_spatial_2d",
+          "calls": 1,
+          "exclusive_ms": 0.185,
+          "cumulative_ms": 35.657,
+          "exclusive_pct": 0.5
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.031,
+          "cumulative_ms": 0.031,
+          "exclusive_pct": 0.1
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.003,
+          "cumulative_ms": 35.66,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 26.416,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "sym_poly_mul",
+      "domain": "symbolic",
+      "is_control": false,
+      "description": "Helper-backed exact polynomial multiplication",
+      "digest": "9c94cb688f1e52f5",
+      "stock_median_ms": 14.645,
+      "top_hotspots": [
+        {
+          "func": "_sym_poly_mul",
+          "calls": 1,
+          "exclusive_ms": 24.931,
+          "cumulative_ms": 33.074,
+          "exclusive_pct": 75.3
+        },
+        {
+          "func": "_poly_term",
+          "calls": 65536,
+          "exclusive_ms": 8.142,
+          "cumulative_ms": 8.142,
+          "exclusive_pct": 24.6
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.034,
+          "cumulative_ms": 0.034,
+          "exclusive_pct": 0.1
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.003,
+          "cumulative_ms": 33.076,
+          "exclusive_pct": 0.0
+        },
+        {
+          "func": "<built-in method builtins.len>",
+          "calls": 2,
+          "exclusive_ms": 0.001,
+          "cumulative_ms": 0.001,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 24.931,
+      "primary_hotspot": "_sym_poly_mul"
+    },
+    {
+      "name": "text_edit_distance",
+      "domain": "text",
+      "is_control": false,
+      "description": "Unmodified 2-row Levenshtein DP (160x160)",
+      "digest": "f30926c1f68f5c9a",
+      "stock_median_ms": 12.331,
+      "top_hotspots": [
+        {
+          "func": "<built-in method builtins.min>",
+          "calls": 25600,
+          "exclusive_ms": 9.779,
+          "cumulative_ms": 9.779,
+          "exclusive_pct": 54.8
+        },
+        {
+          "func": "_text_edit_distance",
+          "calls": 1,
+          "exclusive_ms": 7.97,
+          "cumulative_ms": 17.75,
+          "exclusive_pct": 44.7
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.083,
+          "cumulative_ms": 0.083,
+          "exclusive_pct": 0.5
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.006,
+          "cumulative_ms": 17.755,
+          "exclusive_pct": 0.0
+        },
+        {
+          "func": "<built-in method builtins.len>",
+          "calls": 1,
+          "exclusive_ms": 0.001,
+          "cumulative_ms": 0.001,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 9.779,
+      "primary_hotspot": "<built-in method builtins.min>"
+    },
+    {
+      "name": "graph_set_overlap",
+      "domain": "graph",
+      "is_control": false,
+      "description": "Batch set intersection overlap count",
+      "digest": "d6010a5ef0ff67d4",
+      "stock_median_ms": 10.294,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 16448,
+          "exclusive_ms": 12.728,
+          "cumulative_ms": 14.609,
+          "exclusive_pct": 75.5
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 64,
+          "exclusive_ms": 2.146,
+          "cumulative_ms": 16.755,
+          "exclusive_pct": 12.7
+        },
+        {
+          "func": "<built-in method builtins.len>",
+          "calls": 16384,
+          "exclusive_ms": 1.881,
+          "cumulative_ms": 1.881,
+          "exclusive_pct": 11.2
+        },
+        {
+          "func": "_graph_set_overlap",
+          "calls": 1,
+          "exclusive_ms": 0.07,
+          "cumulative_ms": 16.825,
+          "exclusive_pct": 0.4
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.03,
+          "cumulative_ms": 0.03,
+          "exclusive_pct": 0.2
+        }
+      ],
+      "primary_exclusive_ms": 12.728,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "fin_rolling_max",
+      "domain": "financial",
+      "is_control": false,
+      "description": "Rolling sliding-window max price",
+      "digest": "4dff467ff949a6a8",
+      "stock_median_ms": 6.871,
+      "top_hotspots": [
+        {
+          "func": "<built-in method builtins.max>",
+          "calls": 2937,
+          "exclusive_ms": 5.866,
+          "cumulative_ms": 5.866,
+          "exclusive_pct": 77.5
+        },
+        {
+          "func": "_fin_rolling_max",
+          "calls": 1,
+          "exclusive_ms": 1.673,
+          "cumulative_ms": 7.54,
+          "exclusive_pct": 22.1
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.027,
+          "cumulative_ms": 0.027,
+          "exclusive_pct": 0.4
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.003,
+          "cumulative_ms": 7.543,
+          "exclusive_pct": 0.0
+        },
+        {
+          "func": "<built-in method builtins.len>",
+          "calls": 1,
+          "exclusive_ms": 0.001,
+          "cumulative_ms": 0.001,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 5.866,
+      "primary_hotspot": "<built-in method builtins.max>"
+    },
+    {
+      "name": "math_helper_faulhaber",
+      "domain": "math_helpers",
+      "is_control": false,
+      "description": "Helper-backed quadratic range sum (O(n)->O(1))",
+      "digest": "127df744a195f318",
+      "stock_median_ms": 6.337,
+      "top_hotspots": [
+        {
+          "func": "_math_helper_faulhaber",
+          "calls": 1,
+          "exclusive_ms": 9.971,
+          "cumulative_ms": 13.566,
+          "exclusive_pct": 73.3
+        },
+        {
+          "func": "_cubic_basis",
+          "calls": 25000,
+          "exclusive_ms": 3.595,
+          "cumulative_ms": 3.595,
+          "exclusive_pct": 26.4
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.038,
+          "cumulative_ms": 0.038,
+          "exclusive_pct": 0.3
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.005,
+          "cumulative_ms": 13.571,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 9.971,
+      "primary_hotspot": "_math_helper_faulhaber"
+    },
+    {
+      "name": "ml_window_sum",
+      "domain": "ml",
+      "is_control": false,
+      "description": "Rolling sliding-window feature sum",
+      "digest": "259b79ce4b13b045",
+      "stock_median_ms": 4.256,
+      "top_hotspots": [
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 2937,
+          "exclusive_ms": 2.653,
+          "cumulative_ms": 2.653,
+          "exclusive_pct": 53.6
+        },
+        {
+          "func": "_ml_window_sum",
+          "calls": 1,
+          "exclusive_ms": 2.274,
+          "cumulative_ms": 4.928,
+          "exclusive_pct": 45.9
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.023,
+          "cumulative_ms": 0.023,
+          "exclusive_pct": 0.5
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.002,
+          "cumulative_ms": 4.93,
+          "exclusive_pct": 0.0
+        },
+        {
+          "func": "<built-in method builtins.len>",
+          "calls": 1,
+          "exclusive_ms": 0.001,
+          "cumulative_ms": 0.001,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 2.653,
+      "primary_hotspot": "<built-in method builtins.sum>"
+    },
+    {
+      "name": "etl_chained_normalize",
+      "domain": "etl",
+      "is_control": false,
+      "description": "Transitive 2-helper ETL normalization sum",
+      "digest": "40005bc0eecabeba",
+      "stock_median_ms": 3.494,
+      "top_hotspots": [
+        {
+          "func": "_etl_pipeline_step",
+          "calls": 12000,
+          "exclusive_ms": 7.088,
+          "cumulative_ms": 10.248,
+          "exclusive_pct": 41.2
+        },
+        {
+          "func": "<genexpr>",
+          "calls": 12001,
+          "exclusive_ms": 5.091,
+          "cumulative_ms": 15.339,
+          "exclusive_pct": 29.6
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 1,
+          "exclusive_ms": 1.84,
+          "cumulative_ms": 17.18,
+          "exclusive_pct": 10.7
+        },
+        {
+          "func": "_etl_clean",
+          "calls": 12000,
+          "exclusive_ms": 1.697,
+          "cumulative_ms": 1.697,
+          "exclusive_pct": 9.9
+        },
+        {
+          "func": "_etl_scale",
+          "calls": 12000,
+          "exclusive_ms": 1.464,
+          "cumulative_ms": 1.464,
+          "exclusive_pct": 8.5
+        }
+      ],
+      "primary_exclusive_ms": 7.088,
+      "primary_hotspot": "_etl_pipeline_step"
+    },
+    {
+      "name": "etl_groupby_rollup",
+      "domain": "etl",
+      "is_control": false,
+      "description": "Helper-weighted relational group-by rollup",
+      "digest": "57a81af879ef311b",
+      "stock_median_ms": 2.707,
+      "top_hotspots": [
+        {
+          "func": "_etl_groupby_rollup",
+          "calls": 1,
+          "exclusive_ms": 7.087,
+          "cumulative_ms": 11.22,
+          "exclusive_pct": 62.9
+        },
+        {
+          "func": "<method 'get' of 'dict' objects>",
+          "calls": 12000,
+          "exclusive_ms": 2.74,
+          "cumulative_ms": 2.74,
+          "exclusive_pct": 24.3
+        },
+        {
+          "func": "_gas_weight",
+          "calls": 12000,
+          "exclusive_ms": 1.392,
+          "cumulative_ms": 1.392,
+          "exclusive_pct": 12.4
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.047,
+          "cumulative_ms": 0.047,
+          "exclusive_pct": 0.4
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.002,
+          "cumulative_ms": 11.222,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 7.087,
+      "primary_hotspot": "_etl_groupby_rollup"
+    },
+    {
+      "name": "graph_sos_dp",
+      "domain": "graph",
+      "is_control": false,
+      "description": "Subset zeta (SOS DP) bitmask transform",
+      "digest": "43a602221ad551e0",
+      "stock_median_ms": 2.673,
+      "top_hotspots": [
+        {
+          "func": "_graph_sos_dp",
+          "calls": 1,
+          "exclusive_ms": 2.747,
+          "cumulative_ms": 2.748,
+          "exclusive_pct": 99.1
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.022,
+          "cumulative_ms": 0.022,
+          "exclusive_pct": 0.8
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.002,
+          "cumulative_ms": 2.75,
+          "exclusive_pct": 0.1
+        },
+        {
+          "func": "<built-in method builtins.len>",
+          "calls": 1,
+          "exclusive_ms": 0.001,
+          "cumulative_ms": 0.001,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 2.747,
+      "primary_hotspot": "_graph_sos_dp"
+    },
+    {
+      "name": "fin_risk_variance",
+      "domain": "financial",
+      "is_control": false,
+      "description": "Helper-based bps variance sum",
+      "digest": "38d259592263729f",
+      "stock_median_ms": 2.672,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 12001,
+          "exclusive_ms": 4.498,
+          "cumulative_ms": 6.415,
+          "exclusive_pct": 54.6
+        },
+        {
+          "func": "_bps_adjust",
+          "calls": 12000,
+          "exclusive_ms": 1.917,
+          "cumulative_ms": 1.917,
+          "exclusive_pct": 23.3
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 1,
+          "exclusive_ms": 1.784,
+          "cumulative_ms": 8.199,
+          "exclusive_pct": 21.7
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.03,
+          "cumulative_ms": 0.03,
+          "exclusive_pct": 0.4
+        },
+        {
+          "func": "_fin_risk_variance",
+          "calls": 1,
+          "exclusive_ms": 0.007,
+          "cumulative_ms": 8.206,
+          "exclusive_pct": 0.1
+        }
+      ],
+      "primary_exclusive_ms": 4.498,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "inc_tuple_queries",
+      "domain": "incremental",
+      "is_control": false,
+      "description": "Repeated queries on immutable tuple series",
+      "digest": "e6c0938d8c737236",
+      "stock_median_ms": 2.614,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 12001,
+          "exclusive_ms": 4.536,
+          "cumulative_ms": 6.475,
+          "exclusive_pct": 54.7
+        },
+        {
+          "func": "_bps_adjust",
+          "calls": 12000,
+          "exclusive_ms": 1.939,
+          "cumulative_ms": 1.939,
+          "exclusive_pct": 23.4
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 1,
+          "exclusive_ms": 1.766,
+          "cumulative_ms": 8.241,
+          "exclusive_pct": 21.3
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.029,
+          "cumulative_ms": 0.029,
+          "exclusive_pct": 0.4
+        },
+        {
+          "func": "_inc_tuple_queries",
+          "calls": 1,
+          "exclusive_ms": 0.019,
+          "cumulative_ms": 8.261,
+          "exclusive_pct": 0.2
+        }
+      ],
+      "primary_exclusive_ms": 4.536,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "stat_licm_residual",
+      "domain": "statistical",
+      "is_control": false,
+      "description": "LICM parameterized helper residual sum",
+      "digest": "79b26587ec7d6b29",
+      "stock_median_ms": 2.484,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 12001,
+          "exclusive_ms": 5.059,
+          "cumulative_ms": 6.548,
+          "exclusive_pct": 60.7
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 1,
+          "exclusive_ms": 1.743,
+          "cumulative_ms": 8.292,
+          "exclusive_pct": 20.9
+        },
+        {
+          "func": "_shift_target",
+          "calls": 12000,
+          "exclusive_ms": 1.49,
+          "cumulative_ms": 1.49,
+          "exclusive_pct": 17.9
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.028,
+          "cumulative_ms": 0.028,
+          "exclusive_pct": 0.3
+        },
+        {
+          "func": "_stat_licm_residual",
+          "calls": 1,
+          "exclusive_ms": 0.007,
+          "cumulative_ms": 8.298,
+          "exclusive_pct": 0.1
+        }
+      ],
+      "primary_exclusive_ms": 5.059,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "stat_scaler_loss",
+      "domain": "statistical",
+      "is_control": false,
+      "description": "Instance-method FeatureScaler quadratic loss",
+      "digest": "0ee2b860e396b661",
+      "stock_median_ms": 2.35,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 10001,
+          "exclusive_ms": 3.972,
+          "cumulative_ms": 5.706,
+          "exclusive_pct": 54.8
+        },
+        {
+          "func": "normalize",
+          "calls": 10000,
+          "exclusive_ms": 1.734,
+          "cumulative_ms": 1.734,
+          "exclusive_pct": 23.9
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 1,
+          "exclusive_ms": 1.504,
+          "cumulative_ms": 7.21,
+          "exclusive_pct": 20.7
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.029,
+          "cumulative_ms": 0.029,
+          "exclusive_pct": 0.4
+        },
+        {
+          "func": "_stat_scaler_loss",
+          "calls": 1,
+          "exclusive_ms": 0.008,
+          "cumulative_ms": 7.219,
+          "exclusive_pct": 0.1
+        }
+      ],
+      "primary_exclusive_ms": 3.972,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "etl_filtered_revenue",
+      "domain": "etl",
+      "is_control": false,
+      "description": "Filtered helper-transformed revenue sum",
+      "digest": "cf46d8ebfddb9a8a",
+      "stock_median_ms": 2.075,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 11265,
+          "exclusive_ms": 3.769,
+          "cumulative_ms": 5.592,
+          "exclusive_pct": 52.7
+        },
+        {
+          "func": "_tax_and_fee",
+          "calls": 11264,
+          "exclusive_ms": 1.823,
+          "cumulative_ms": 1.823,
+          "exclusive_pct": 25.5
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 1,
+          "exclusive_ms": 1.518,
+          "cumulative_ms": 7.109,
+          "exclusive_pct": 21.2
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.031,
+          "cumulative_ms": 0.031,
+          "exclusive_pct": 0.4
+        },
+        {
+          "func": "_etl_filtered_revenue",
+          "calls": 1,
+          "exclusive_ms": 0.008,
+          "cumulative_ms": 7.117,
+          "exclusive_pct": 0.1
+        }
+      ],
+      "primary_exclusive_ms": 3.769,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "chain_gas_prefix",
+      "domain": "blockchain",
+      "is_control": false,
+      "description": "Helper-weighted cumulative block gas prefix scan",
+      "digest": "a3b438437be1b78a",
+      "stock_median_ms": 1.823,
+      "top_hotspots": [
+        {
+          "func": "_chain_gas_prefix",
+          "calls": 1,
+          "exclusive_ms": 6.135,
+          "cumulative_ms": 9.99,
+          "exclusive_pct": 61.2
+        },
+        {
+          "func": "<method 'append' of 'list' objects>",
+          "calls": 12000,
+          "exclusive_ms": 2.436,
+          "cumulative_ms": 2.436,
+          "exclusive_pct": 24.3
+        },
+        {
+          "func": "_gas_weight",
+          "calls": 12000,
+          "exclusive_ms": 1.42,
+          "cumulative_ms": 1.42,
+          "exclusive_pct": 14.2
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.035,
+          "cumulative_ms": 0.035,
+          "exclusive_pct": 0.3
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.002,
+          "cumulative_ms": 9.993,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 6.135,
+      "primary_hotspot": "_chain_gas_prefix"
+    },
+    {
+      "name": "text_dna_hamming",
+      "domain": "text",
+      "is_control": false,
+      "description": "DNA 16 KiB byte Hamming distance",
+      "digest": "90d8ebe7e4b3bafd",
+      "stock_median_ms": 1.09,
+      "top_hotspots": [
+        {
+          "func": "<genexpr>",
+          "calls": 16385,
+          "exclusive_ms": 2.05,
+          "cumulative_ms": 2.05,
+          "exclusive_pct": 51.3
+        },
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 1,
+          "exclusive_ms": 1.918,
+          "cumulative_ms": 3.968,
+          "exclusive_pct": 48.0
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.021,
+          "cumulative_ms": 0.021,
+          "exclusive_pct": 0.5
+        },
+        {
+          "func": "_text_dna_hamming",
+          "calls": 1,
+          "exclusive_ms": 0.008,
+          "cumulative_ms": 3.976,
+          "exclusive_pct": 0.2
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.001,
+          "cumulative_ms": 3.978,
+          "exclusive_pct": 0.0
+        }
+      ],
+      "primary_exclusive_ms": 2.05,
+      "primary_hotspot": "<genexpr>"
+    },
+    {
+      "name": "unsupported_float_strict",
+      "domain": "statistical",
+      "is_control": true,
+      "description": "Strict IEEE-754 float sum (non-reassociation control)",
+      "digest": "fec1faba19ba08bd",
+      "stock_median_ms": 0.678,
+      "top_hotspots": [
+        {
+          "func": "<built-in method builtins.sum>",
+          "calls": 1,
+          "exclusive_ms": 1.354,
+          "cumulative_ms": 2.511,
+          "exclusive_pct": 53.4
+        },
+        {
+          "func": "<genexpr>",
+          "calls": 10001,
+          "exclusive_ms": 1.157,
+          "cumulative_ms": 1.157,
+          "exclusive_pct": 45.6
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.021,
+          "cumulative_ms": 0.021,
+          "exclusive_pct": 0.8
+        },
+        {
+          "func": "_unsupported_float_strict",
+          "calls": 1,
+          "exclusive_ms": 0.005,
+          "cumulative_ms": 2.516,
+          "exclusive_pct": 0.2
+        },
+        {
+          "func": "<lambda>",
+          "calls": 1,
+          "exclusive_ms": 0.001,
+          "cumulative_ms": 2.517,
+          "exclusive_pct": 0.1
+        }
+      ],
+      "primary_exclusive_ms": 1.354,
+      "primary_hotspot": "<built-in method builtins.sum>"
+    },
+    {
+      "name": "unsupported_ast_eval",
+      "domain": "math_helpers",
+      "is_control": true,
+      "description": "Recursive expression AST evaluator (unsupported control)",
+      "digest": "ecedaed1b4bb6000",
+      "stock_median_ms": 0.596,
+      "top_hotspots": [
+        {
+          "func": "_unsupported_ast_eval",
+          "calls": 4080,
+          "exclusive_ms": 1.769,
+          "cumulative_ms": 1.769,
+          "exclusive_pct": 98.1
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.023,
+          "cumulative_ms": 0.023,
+          "exclusive_pct": 1.3
+        },
+        {
+          "func": "run",
+          "calls": 1,
+          "exclusive_ms": 0.011,
+          "cumulative_ms": 1.779,
+          "exclusive_pct": 0.6
+        }
+      ],
+      "primary_exclusive_ms": 1.769,
+      "primary_hotspot": "_unsupported_ast_eval"
+    },
+    {
+      "name": "cfg_deep_merge",
+      "domain": "config",
+      "is_control": true,
+      "description": "Recursive hierarchical config merge (unsupported control)",
+      "digest": "a6f35d28f61dd219",
+      "stock_median_ms": 0.376,
+      "top_hotspots": [
+        {
+          "func": "_cfg_deep_merge",
+          "calls": 234,
+          "exclusive_ms": 0.654,
+          "cumulative_ms": 0.939,
+          "exclusive_pct": 64.4
+        },
+        {
+          "func": "<built-in method builtins.isinstance>",
+          "calls": 1345,
+          "exclusive_ms": 0.193,
+          "cumulative_ms": 0.193,
+          "exclusive_pct": 19.1
+        },
+        {
+          "func": "<method 'items' of 'dict' objects>",
+          "calls": 234,
+          "exclusive_ms": 0.092,
+          "cumulative_ms": 0.092,
+          "exclusive_pct": 9.1
+        },
+        {
+          "func": "run",
+          "calls": 1,
+          "exclusive_ms": 0.049,
+          "cumulative_ms": 0.994,
+          "exclusive_pct": 4.8
+        },
+        {
+          "func": "<method 'disable' of '_lsprof.Profiler' objects>",
+          "calls": 1,
+          "exclusive_ms": 0.021,
+          "cumulative_ms": 0.021,
+          "exclusive_pct": 2.1
+        }
+      ],
+      "primary_exclusive_ms": 0.654,
+      "primary_hotspot": "_cfg_deep_merge"
+    }
+  ]
+}

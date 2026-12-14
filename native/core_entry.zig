@@ -5,6 +5,7 @@ comptime {
     _ = @import("schema_engine.zig");
     _ = @import("eth_kernels.zig");
     _ = @import("ir_vm.zig");
+    _ = @import("record_loop.zig");
     _ = @import("math_wide.zig");
     _ = @import("text_kernels.zig");
     _ = @import("decimal.zig");
@@ -14,5 +15,7 @@ comptime {
     _ = @import("aggregation.zig");
     _ = @import("ntt.zig");
     _ = @import("scan_relational.zig");
+    _ = @import("stats_exact.zig");
+    _ = @import("frontier_kernels.zig");
 }
 

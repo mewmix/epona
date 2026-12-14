@@ -202,3 +202,44 @@ def test_exact_auto_and_forced_paths(shape):
     ):
         for algo in range(6):
             assert core._convolve_exact(a, b, mode, limit, algo, 5, 0) == expected, (shape, mode, algo)
+
+
+@pytest.mark.skipif(__import__("sys").version_info[:2] != (3, 12), reason="3.12 loop edges")
+def test_normalize_renamed_products_indices_and_stores(monkeypatch):
+    from epona.tier3.convolution import _normalized_linear
+
+    def products(left, right):
+        result = [0] * (len(left) + len(right) - 1)
+        for m, u in enumerate(left):
+            for n, v in enumerate(right):
+                k = n + m
+                z = v * u
+                result[k] += z
+        return result
+
+    def expanded(a, b):
+        out = [0] * (len(a) + len(b) - 1)
+        for i, x in enumerate(a):
+            for j, y in enumerate(b):
+                out[j+i] = y*x + out[i+j]
+        return out
+
+    def wrong(a, b):
+        out = [0] * (len(a) + len(b) - 1)
+        for i, x in enumerate(a):
+            for j, y in enumerate(b):
+                out[j+i] = y*x + out[i+i]
+        return out
+
+    assert not _normalized_linear(wrong.__code__)
+    a, b = list(range(-100, 127)), list(range(100))
+    expected = _ref_linear(a, b)
+    with epona.install(enable_normalized_convolution=True, enable_zig_jit=False):
+        for func in (products, expanded):
+            assert _normalized_linear(func.__code__)
+            for _ in range(4):
+                assert func(a, b) == expected
+            assert epona.hook.code_stats(func.__code__)["hits"]
+            assert func([0.5], [4]) == [2.0]
+        monkeypatch.setitem(products.__globals__, "enumerate", lambda _: ())
+        assert products(a, b) == [0] * (len(a) + len(b) - 1)

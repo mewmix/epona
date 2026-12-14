@@ -35,7 +35,7 @@ def _fused_xor_byte_freq(data: Any, key: Any) -> Any:
     return core.try_byte_freq(xored)
 
 
-def register_builtin_kernels(registry: KernelRegistry) -> None:
+def register_builtin_kernels(registry: KernelRegistry, *, library_pipelines=False) -> None:
     """Register portable native kernel compositions (avoiding Python-wrapper regressions on C stdlib calls).
 
     Empirically, wrapping CPython's C `binascii.unhexlify` with a Python dispatch shim regresses
@@ -64,5 +64,5 @@ def register_builtin_kernels(registry: KernelRegistry) -> None:
     register_eth_hooks(registry)
 
     from epona.tier1.app_hooks import register_app_hooks
-    register_app_hooks(registry)
+    register_app_hooks(registry, library_pipelines=library_pipelines)
 

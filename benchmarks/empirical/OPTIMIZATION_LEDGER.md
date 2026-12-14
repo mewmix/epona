@@ -851,3 +851,81 @@ Measured on Linux x86_64 pinned to CPU 1 in 5 randomized fresh-process blocks (3
 - **Partial-region execution (`partial_312.h`, CPython 3.12):** Recovered **0 transitions / 0.0% exclusive CPU** across all 6 zero-hit pyperformance workloads and Ape; on synthetic 96–512 op straight-line float prefixes, VM + frame-resume handoff yielded `0.34×–0.61×` vs stock 3.12 (1,024 ops hit the code-size cap). Keep `enable_partial_execution=False` by default.
 - **Tests:** 114 passed on CPython 3.12 + 29 passed on CPython 3.14 (`test_adaptive_coverage.py` and core regression/safety suites), 0 failures, all SHA-256 digests matched.
 
+
+## Generalized execution coverage from `bf30e41`
+
+The dev31 tag and main resolve to the same source. The [38-case stock census](../competitive/coverage/baseline.json.gz) precedes runtime changes. It contains every cProfile entry, exact admission events from a separate late install, observed argument shapes and overlapping opcode/representation heatmaps. Across one profiled invocation per case (including controls, Ethereum normalized over 40 calls), unsupported arguments account for 718 ms of exclusive process CPU and attribute/method restrictions a further 293 ms. Instrumentation especially inflates call-heavy code. Use the independent fresh-process runs for speed, never these profile durations. Richards, dataclass serialization and CSV are large uncovered costs. The first experiment tests whether bounded, effect-free reads can amortize guards across an entire loop.
+
+### Guarded record loops
+
+The experimental CPython 3.12 adapter projects only referenced fields from ordinary instances, slots, Unicode-key dictionaries and exact tuples into bounded Zig registers. In [five randomized fresh-process pilot blocks](../competitive/coverage/record-pilot.jsonl.gz), median paired stock/candidate-on warm ratios for invoice, payroll, stocktake, shipping and centroid were 3.398, 2.499, 1.920, 2.003 and 1.978. Process ratios were 1.133, 0.965, 0.951, 0.972 and 1.013 respectively. These are the five targeted loops, not the portfolio aggregate. All 125 workers agreed within case. A shared-key shadow guard replaced per-row method-name scanning after the first invoice probe. The focused lookup/loop suite passed 19 tests including mutation, exception and identity controls. Keep off by default.
+
+### Ordered statistics and exits
+
+The same opt-in loop path now supports scalar float streams, guarded builtin `sum` and `len` inputs, optional dictionary fields tested by identity, multiple continue edges and an early return of the final accumulator. Exact float validation precedes CPython's own compensated sum. Forward jumps remain bounded by the loop body. [Independent differential run](../competitive/coverage/differential.json) over 960 variance, weighted-mean, integration and recurrence inputs found no bytewise float or exception-argument differences, including 59 exceptions. The four functions recorded 783 hits and 173 guard failures. All 14 loop tests passed.
+
+### Regression isolation
+
+The unchanged main JSON file failed two tests on this host. Restoring an inherited decoder method with `setattr` had created an instance override. Patching the instance dictionary restores its exact state and an extra assertion now checks this. The record fixtures also isolate Hypothesis's GC timing callback and separately verify replay with a registered callback. The combined JSON and loop run passed 31 tests. The GCC AddressSanitizer and UndefinedBehaviorSanitizer hook run passed 52 focused tests before adding the explicit callback test.
+
+### Access to existing convolution kernels
+
+The opt-in normalization experiment accepts the existing exact integer enumeration domain with a bounded symbolic update. It checks both loop exits, the returned object and the index, product and old-value operands. Temporary names, exchanged operands and expanded assignment can use the same guarded Zig capsule. All ten convolution tests passed, including the new wrong-index negative, dynamic rebinding and float fallback tests. These positive controls are separate from independent coverage.
+
+### Polymorphic object reads
+
+Direct field loops can now prove up to three additional layouts per invocation. The additional receiver pointers never outlive the GIL-protected input sequence. A weak primary receiver and a version guard cover the repeated layout. Method inlining remains monomorphic. The 25 focused object tests passed, including mixed dictionary-backed and slotted instances, collection of a former receiver class, and recovery after 150 descriptor-heavy calls. The 960-case differential results remained unchanged.
+
+### Phase 1 recovery and qualification (from `403fd70`, CPython 3.12.16)
+
+Rebuilt `_epona_core` and `_epona_hook` with `native/build_native.py` and `ziglang==0.14.1` on Linux x86_64 (Intel Xeon @ 2.30 GHz, CPython 3.12.16). Verified the 960-case differential oracle bit-exact (`sha256: 4195d1ff16d7c78beb5054702e67ffbc38403a6e7c07a295acbb092895b75905`, 59 exceptions, 0 mismatches), full pytest suite (`358 passed, 3 skipped, 0 failed`), ASan+UBSan (`eval_hook.c`, `module_core.c`, `json_bridge.cpp`: `74 passed, 1 skipped, 0 errors`), and Zig `ReleaseSafe` unit tests (`record_loop.zig`, `core_simd.zig`). Resolved Polars non-deterministic float-mean ordering (~4.97e-14 ULP variance even with `POLARS_MAX_THREADS=1` and `maintain_order=True`) via deterministic semantic parity validation against `math.fsum` (`<= 1e-12` per bucket, `<= 1e-11` cross-runtime) while preserving exact bitwise digests for all other 37 workloads. Completed the missing 3-block benchmark archive (`benchmarks/competitive/coverage/repeat.jsonl.gz`, 570 workers on CPU 1 comparing `stock`, `v0.1.0.dev31` wheel, `main` `bf30e41`, `off`, and `on`): 0 parity differences across all 38 cases × 5 modes, 9/28 (32.1%) independent native-hit coverage, `1.2924×` independent warm geomean, `0.9685×` independent process geomean, and `0.9981×` steady-state on the 19 zero-hit independent cases (`paired.csv` regenerated).
+
+
+### Object VM recovery from `48ab566`
+
+Linux x86-64, CPython 3.12.16, Zig 0.14.1, canonical native build. Initial full suite 383 passed, 2 skipped, 3 failures. Pytest plugin autoload raised the recursion limit to 100000 even on `c870074`, `2da0822`, and `d0dc945`. At the stock limit the recursion test passes. Both remaining failures came from the staged startup tests (json preloads collections and functools, and flags were sampled after uninstall). Checking the actual hook exposed a leak on explicit Tier 3 access before compilation. The pipeline now adopts the installed hook and reinstalls on reuse. With PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 the suite passed 387 tests. Both optional upstream tests separately passed with chemicals 1.5.2. Freeze the independent holdout in coverage/holdout.py before measuring it. No default changes.
+
+### Frozen portfolio and Object VM profiling before admission changes
+
+The 798 fresh workers in `competitive/coverage/checkpoints.jsonl.gz` agreed across 38 cases × 7 modes × 3 blocks. The independent 28 staged cases reached 1.8105× warm and 1.0227× process vs 1.2416× and 0.9349× for the concurrent c870074 rerun. Dedicated 20/50-call trials in staged-objects.jsonl.gz show 0.886× Richards, 0.738× service, 0.406× mutation and 2.012× float. These are combined configurations. VM-only SIGPROF samples (staged-profile.jsonl) found 1042/1102 Richards PCs inside the hook, despite zero slow comparisons and binary operations. Mutation spent 99/1002 samples on one Py_DECREF site. Test bounded per-input paired admission instead of dropping the function permanently on arithmetic counts.
+
+### Input-sensitive VM trial and identity guards
+
+Four cost slots per plan, separate from correctness guards, use the existing signature hash plus type versions, length bucket and first element type. Compare two pairs of real calls with a 5% margin and retry after 256 declined or 1024 accepted calls. Counter ranges are bounded by construction. Preserve boxed input identity and rich comparison results, delegate integer true division and mixed comparisons, avoid signed shift UB, and decline nested closure plans. The focused suite passed 19 tests including 2000 deterministic differential calls. Raw pilot `competitive/coverage/admission-pilot.jsonl.gz` has 108 matched workers. VM-only warm ratios included 1.51× float and 2.10× small methods but 0.77× Richards and 0.79× service. A Python comparison call can still encounter intercepted callees. Keep Object VM disabled by default.
+
+### Import ownership and guarded library installation
+
+Remove duplicate stdlib registration from the full registry. Use a single owner for rollback, reentrant removal and restoration. Protect private stdlib entry points with implementation fingerprints, restrict NetworkX link prediction to tested releases and isolate the four research hooks behind enable_library_pipelines. The new CSV continuation handles changes and uninstall after a row read without rewinding the iterator. The startup and pipeline suites passed 17 tests. NetworkX 3.4.2 passed all 3 API tests. The CPython 3.12.16 stamped test wheel passed compiler-free native verification and 47 focused tests. Full ablations and compatibility checks follow.
+
+### Independent ablations, holdout and follow-up repairs
+
+On `e1de4f7`, 1254 frozen measurements (11 modes × 38 × 3) agreed. Independent all-on warm/process 1.7156×/0.9777× vs 1.8046×/1.0672× without the Object VM. All 300 holdout workers agreed. These measurements precede the callback fixes. The accompanying startup archive has seven randomized blocks including explicit tier access. Raw rows, derived paired CSVs, and qualification_report.py are in competitive/coverage.
+
+A new deepcopy test exposed stale dataclass field snapshots (1 instead of 9). The repair pins names and only snapshots the leading atomic fields. Later fields are fetched in order and delegated to the interpreter's recursive helper. Native graph validation now declines custom hash keys before probing. The 3.11 test environment selected NetworkX 3.6.1, which initially fell back. Confirmed 4 API tests with this version and included it in the supported set. Early sanitizer runs reproduced the dataclass failure and exposed timing-dependent admission and a missing plan budget. Added a saturating per-thread 16-miss signal to the paired decision, accounted successful nested hits only, saturated cold counters and shared the cold compile/time budgets. Explicit recursion test limits isolate py_ecc's process-wide limit of 100000. The focused native suite passed 35 tests. One concurrent full-suite run exceeded the JIT time budget (399 passed, 1 failure), to be rechecked in isolation.
+
+### Final qualification of 12844c5
+
+All 570 frozen, 108 object and 270 holdout timings and 162 diagnostic workers matched their references. Independent all-on 21/28 hits, 1.7180× warm, 0.9936× process, 0.9639× on seven misses. Off 3/28, 1.0889×, 0.9471×, 0.9753×. The holdout favored omitting the VM (1.5084× warm, 1.3335× process vs 1.4592× and 1.2100×). The dedicated VM trial lost on Richards, DeltaBlue, business logic and float. Retain all opt-ins. Repeating the byte-exact differential found no differences. A 200,000-call class churn probe retained zero classes or receivers and a stable payload reference count. GCC ASan and UBSan passed 84 tests. See competitive/coverage/qualified* for the raw measurements and paired tables.
+
+### Portable dispatch
+
+The conditional C switch backend had relied on GNU checked-arithmetic intrinsics and could break out of an inner switch, converting boolean bitwise results to integers. Use a shared next-instruction label and delegate arithmetic lacking overflow checks to the per-operation Python path. Forced portable dispatch on GCC passed 26 tests including signed boundaries and boolean identity. This does not verify an MSVC build.
+
+### Identity after arithmetic
+
+A new reproducer showed that storing and returning an arithmetic result twice materialized distinct floats on native calls (including on 12844c5). Materialize once at the producer unless the immediately following binary/comparison instruction consumes and overwrites the register exactly once or the value is a CPython cached small integer. Remove float object mutation and delegate nonfinite math calls to CPython to preserve domain exceptions. All 28 Object VM and pipeline tests passed. Prior timing archives remain historical evidence and require a new frontier measurement.
+
+### Generalized execution coverage closure (`64020e2` qualification)
+
+Completed derived tables (`frontier.csv`, `frontier-objects.csv`, `frontier-holdout.csv`, `frontier-vm-metrics.csv`) from the post-fix 1,092-worker frontier archives (`frontier.jsonl.gz` 570 workers, `frontier-holdout.jsonl.gz` 270 workers, `frontier-objects.jsonl.gz` 252 workers / 7 blocks) with zero parity failures. Independent 28-case `no_vm` reached `1.7548×` warm / `1.0713×` process (16/28 hits) vs `on` `1.7615×` / `1.0122×` (21/28 hits); 10-case holdout `no_vm` reached `1.5282×` warm / `1.2057×` process (vs PyPy `1.6879×`/`0.5929×`, CinderX `0.5942×`/`0.4308×`). Dedicated 7-block Object VM suite regressed (`0.9176×` warm / `0.8656×` process for `vm`; Richards `0.856×`, DeltaBlue `0.812×`, service `0.683×`), confirming `enable_object_vm=False` remains the default. Full CPython 3.12.16 regression suite passed 398 tests (7 optional skips, 0 failures), 960-case differential oracle bit-exact (`sha256: 4195d1ff...`, 0 mismatches), GCC ASan+UBSan passed 87/87, Zig `ReleaseSafe` passed 17/17 across 7 modules, forced `-DEPONA_PORTABLE_OVM` passed 28/28, Windows ABI symbol audit confirmed zero direct `PyExc_*`/`Py*_Type` data references in `epona_core.o`, and CPython 3.11.18, 3.13.18, 3.14.10, and 3.15.2 all built cleanly and passed 45/45 applicable focused tests (30 expected 3.12-only skips, 0 failures). Published closing report in `docs/research/GENERALIZED_EXECUTION_COVERAGE.md`.
+
+
+### Semantic frontier archive and integration qualification
+
+The [semantic research archive](https://github.com/mewmix/epona/tree/a8cafa687822fbacb58158163f7d1ccdc693bce5/benchmarks/competitive/semantic) reported 30.8069× warm and 1.2673× process over 22 applications at thresholds 2/2 with JIT disabled. Its mutable-list tracker took 39.93 ms against 7.23 ms for native recomputation. The Object VM, incremental execution, partial execution, guarded records and general semantic substitution remain experimental.
+
+The integration tested whether lazy initialization, exact library pipelines and witnessed kernels pay for admission at public defaults. The [report](../../docs/research/INTEGRATION_QUALIFICATION.md) links source revisions and [raw samples](../competitive/integration/). The initial candidate `239667f` paid a late compiler import on unsupported zero-argument frames. `f47b3fa` avoids that path and recovers when initially small inputs grow. Fresh window analysis used 37.04 ms CPU for imports and 0.92 ms for the instrumented analysis itself.
+
+Compiler-free, three blocks across 83 cases and five arms produced 1,245 matching timed workers. The candidate reached 1.426× warm / 1.043× process on the independent 28, 1.445× / 1.143× on the holdout, 3.957× / 1.042× on the semantic 22 and 14.228× / 2.424× on math. Six independent cases hit and three beat stock both warm and end-to-end. Those six represented 23.3% of stock CPU. Separate sampling estimated 1.67 ms of core and 3.03 ms of hook CPU across that panel. One additional 415-worker block with Zig available matched outputs and reached 1.026× independent and 0.948× semantic process speed.
+
+The 3.12 suite passed 437 tests. The separate record-loop oracle matched 960 cases, GCC sanitizer checks passed 113 tests, portable dispatch passed 54, and 17 distinct Zig unit tests passed. All five Linux minor versions built and loaded. Thirteen opt-in 3.11 semantic hit assertions failed. Negative results include compiler-free window sum and edit process regressions in the primary run, slower unsupported batches and service in repeat tests, and unresolved accelerated control differences. Keep the branch unmerged pending acceptance. Windows and macOS execution remain unverified here.
