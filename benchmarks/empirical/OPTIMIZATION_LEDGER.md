@@ -851,3 +851,7 @@ Measured on Linux x86_64 pinned to CPU 1 in 5 randomized fresh-process blocks (3
 - **Partial-region execution (`partial_312.h`, CPython 3.12):** Recovered **0 transitions / 0.0% exclusive CPU** across all 6 zero-hit pyperformance workloads and Ape; on synthetic 96–512 op straight-line float prefixes, VM + frame-resume handoff yielded `0.34×–0.61×` vs stock 3.12 (1,024 ops hit the code-size cap). Keep `enable_partial_execution=False` by default.
 - **Tests:** 114 passed on CPython 3.12 + 29 passed on CPython 3.14 (`test_adaptive_coverage.py` and core regression/safety suites), 0 failures, all SHA-256 digests matched.
 
+
+## Generalized execution coverage from `bf30e41`
+
+The dev31 tag and main resolve to the same source. The [38-case stock census](../competitive/coverage/baseline.json.gz) precedes runtime changes. It contains every cProfile entry, exact admission events from a separate late install, observed argument shapes and overlapping opcode/representation heatmaps. Across one profiled invocation per case (including controls, Ethereum normalized over 40 calls), unsupported arguments account for 718 ms of exclusive process CPU and attribute/method restrictions a further 293 ms. Instrumentation especially inflates call-heavy code. Use the independent fresh-process runs for speed, never these profile durations. Richards, dataclass serialization and CSV are large uncovered costs. The first experiment tests whether bounded, effect-free reads can amortize guards across an entire loop.
