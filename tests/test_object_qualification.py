@@ -220,3 +220,16 @@ def test_recursive_method_and_class_collection(runtime):
     assert hits(call)
     gc.collect()
     assert ref() is None
+
+
+def test_bitwise_boolean_results_and_overflow(runtime):
+    def compute(obj, a, b):
+        return a & b, a | b, a ^ b, obj.x + 1, obj.x * 3, obj.x - 1
+
+    for i in range(32):
+        a, b = bool(i & 1), bool(i & 2)
+        x = (2**63 - 1) if a else -(2**63)
+        both, either, one, *values = compute(Box(x), a, b)
+        assert both is (a & b) and either is (a | b) and one is (a ^ b)
+        assert values == [x + 1, x * 3, x - 1]
+    assert hits(compute)

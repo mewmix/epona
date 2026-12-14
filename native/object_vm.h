@@ -2141,7 +2141,8 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
     const int env_ok = (globals == plan->expected_globals && builtins == plan->builtins);
     ObjOp ins;
 
-#if defined(__GNUC__) || defined(__clang__)
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(EPONA_PORTABLE_OVM)
+#define OVM_THREADED 1
     static const void * const dispatch[35] = {
         &&L_INVALID,
         &&L_LOAD_CONST,
@@ -2183,8 +2184,12 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
 #define OVM_CASE(lbl, name) lbl:
     OVM_NEXT();
 #else
-#define OVM_NEXT() break
+#define OVM_THREADED 0
+/* Also leave nested arithmetic switches. A plain break would only exit
+   the innermost switch and overwrite boolean results with integers. */
+#define OVM_NEXT() goto ovm_next
 #define OVM_CASE(lbl, name) case name:
+ovm_next:
     while (ip < end) {
         ins = *ip++;
         switch (ins.op) {
@@ -2378,9 +2383,13 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
                 if (EPONA_LIKELY(ov_as_i64(av, &ia) && ov_as_i64(bv, &ib))) {
                     int ok = 1;
                     switch (sub) {
+#if OVM_THREADED
                         case OVM_ADD: ok = !__builtin_add_overflow(ia, ib, &ir); break;
                         case OVM_SUB: ok = !__builtin_sub_overflow(ia, ib, &ir); break;
                         case OVM_MUL: ok = !__builtin_mul_overflow(ia, ib, &ir); break;
+#endif
+                        /* Without checked intrinsics, default delegates add,
+                           subtract and multiply to Python at this instruction. */
                         case OVM_FLOORDIV: ok = ovm_i64_floordiv(ia, ib, &ir); break;
                         case OVM_MOD: ok = ovm_i64_mod(ia, ib, &ir); break;
                         case OVM_AND: case OVM_OR: case OVM_XOR:
@@ -2864,19 +2873,20 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
             Py_DECREF(exc);
             goto error;
         }
-#if defined(__GNUC__) || defined(__clang__)
+#if OVM_THREADED
         L_INVALID:
 #else
         default:
 #endif
             PyErr_SetString(PyExc_RuntimeError, "invalid object VM opcode");
             goto error;
-#if !defined(__GNUC__) && !defined(__clang__)
+#if !OVM_THREADED
         }
     }
 #endif
 #undef OVM_NEXT
 #undef OVM_CASE
+#undef OVM_THREADED
 
 falloff:
     if (out_val) *out_val = (ObjVal){(uintptr_t)Py_None, OV_BORROWED};

@@ -906,3 +906,7 @@ A new deepcopy test exposed stale dataclass field snapshots (1 instead of 9). Th
 ### Final qualification of 12844c5
 
 All 570 frozen, 108 object and 270 holdout timings and 162 diagnostic workers matched their references. Independent all-on 21/28 hits, 1.7180× warm, 0.9936× process, 0.9639× on seven misses. Off 3/28, 1.0889×, 0.9471×, 0.9753×. The holdout favored omitting the VM (1.5084× warm, 1.3335× process vs 1.4592× and 1.2100×). The dedicated VM trial lost on Richards, DeltaBlue, business logic and float. Retain all opt-ins. Repeating the byte-exact differential found no differences. A 200,000-call class churn probe retained zero classes or receivers and a stable payload reference count. GCC ASan and UBSan passed 84 tests. See competitive/coverage/qualified* for the raw measurements and paired tables.
+
+### Portable dispatch
+
+The conditional C switch backend had relied on GNU checked-arithmetic intrinsics and could break out of an inner switch, converting boolean bitwise results to integers. Use a shared next-instruction label and delegate arithmetic lacking overflow checks to the per-operation Python path. Forced portable dispatch on GCC passed 26 tests including signed boundaries and boolean identity. This does not verify an MSVC build.
