@@ -1,0 +1,65 @@
+a566f556e6f365570ae3c6dc6238604fc1c77188
+288b7bc475592c9ba796ca5e40484324abebba89
+Linux 6.18.64 x86_64
+ldd (Debian GLIBC 2.41-12+deb13u4) 2.41
+model name	: AMD EPYC 9V74 80-Core Processor
+200000 100000
+8589934592
+Python 3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]
+gcc (Debian 14.2.0-19) 14.2.0
+g++ (Debian 14.2.0-19) 14.2.0
+0.14.1
+native/build_native.py via CPython 3.12.14, CXX=g++, sysconfig clang linker driver mapped to GCC (clang unavailable). Zig ReleaseFast -mcpu=baseline -fPIC -lc, C/C++ -O3 -fPIC, C++17 -DSIMDJSON_EXCEPTIONS=0 -fvisibility=hidden
+Built /workspace/epona/src/epona/_epona_core.abi3.so
+Built /workspace/epona/src/epona/_epona_hook.cpython-312-x86_64-linux-gnu.so
+PYTHONPATH=src python -m pytest -ra tests/test_{semantic_qualification,convolution,adaptive_coverage,eth_kernels}.py
+..........................                                               [100%]
+26 passed in 4.33s
+Ethereum kernel suite again with Ape environment (eth-abi 5.2.0)
+.....                                                                    [100%]
+5 passed in 1.42s
+annotated-types==0.8.0
+asgiref==3.13.0
+attrs==26.1.0
+build==1.6.1
+cytoolz==1.2.0
+django==6.1.4
+eth-abi==6.0.0
+eth-hash==0.8.0
+eth-typing==6.0.0
+eth-utils==6.0.0
+gmpy2==2.3.2
+hypothesis==6.173.3
+iniconfig==2.3.1
+jsonschema==4.26.0
+jsonschema-specifications==2025.9.1
+mpmath==1.3.0
+msgpack==1.2.4
+networkx==3.7
+packaging==26.4
+parsimonious==0.10.0
+pluggy==1.7.0
+psutil==7.2.2
+pycryptodome==4.8.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+pygments==2.21.0
+pyperf==2.11.0
+pyperformance==1.14.0
+pyproject-hooks==1.3.3
+pytest==9.2.0
+python-flint==0.9.0
+referencing==0.37.0
+regex==2026.12.10
+rlp==5.0.0
+rpds-py==2026.9.1
+setuptools==84.2.1
+sortedcontainers==2.4.0
+sqlparse==0.6.1
+sympy==1.14.0
+toml==0.10.2
+toolz==1.2.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+wheel==0.48.0
+ziglang==0.14.1
