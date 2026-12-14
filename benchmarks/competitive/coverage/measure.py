@@ -28,7 +28,7 @@ def worker(case, mode, diagnostic):
     elif mode not in ("stock", "stock314"):
         import epona
         assert epona.HOOK_AVAILABLE and epona.CORE_AVAILABLE
-        flags = {"enable_record_loops": True} if mode == "on" else {}
+        flags = {"enable_record_loops": True, "enable_normalized_convolution": True} if mode == "on" else {}
         runtime = epona.install(enable_zig_jit=False, enable_disk_cache=False,
                                 telemetry_level=3 if diagnostic else 1, **flags)
     install = time.perf_counter_ns() - start

@@ -63,7 +63,7 @@ def profile(name, on):
         sys.setprofile(None)
 
     import epona
-    options = {"enable_record_loops": True} if on else {}
+    options = {"enable_record_loops": True, "enable_normalized_convolution": True} if on else {}
     rows = []
     with epona.install(enable_zig_jit=False, admission_diagnostics=True, **options) as runtime:
         for _ in range(5):

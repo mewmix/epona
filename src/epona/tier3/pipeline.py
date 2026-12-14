@@ -702,7 +702,8 @@ class Tier3Pipeline:
         from epona.tier3.convolution import make_convolution_capsule, match_convolution
 
         started = time.perf_counter()
-        plan = match_convolution(code, args, namespace, builtin_namespace)
+        plan = match_convolution(code, args, namespace, builtin_namespace,
+                                 normalized=self.config.enable_normalized_convolution)
         if plan is None:
             return False
         cap = make_convolution_capsule(plan)

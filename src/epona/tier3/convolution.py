@@ -352,11 +352,70 @@ class ConvolvePlan:
         self.sympy_dup_mul = sympy_dup_mul
 
 
+def _normalized_linear(code):
+    """Check the complete loop skeleton and symbolically execute the update.
+
+    Only the exact-integer capsule permits commuting these operators. Keep
+    the domain and both exits fixed, with no algebra on user objects.
+    """
+    import dis
+    import sys
+
+    if (sys.version_info[:2] != (3, 12) or code.co_names != ("len", "enumerate")
+            or code.co_flags & 0x3ac or code.co_exceptiontable or code.co_nlocals > 16
+            or code.co_consts != (None, 0, 1) or any(type(x) is not int for x in code.co_consts[1:])):
+        return False
+    ops = list(dis.get_instructions(code))
+    # Compare only the domain to the existing enumerate witness. Lengths
+    # change with the update. Independently prove all four loop edges.
+    params, body, *_ = _TWO_ARG_WITNESSES[4]
+    reference = compile(f"def f({params}):\n{body}", "<epona domain>", "exec", dont_inherit=True)
+    domain = list(dis.get_instructions(reference.co_consts[0]))
+    loops = [j for j, inst in enumerate(domain) if inst.opname == "FOR_ITER"]
+    start = loops[1] + 4   # UNPACK_SEQUENCE, index and value
+    if len(ops) <= start + 6:
+        return False
+    for actual, expected in zip(ops[:start], domain[:start]):
+        if actual.opname != expected.opname or (actual.opname != "FOR_ITER" and actual.arg != expected.arg):
+            return False
+    if ([op.opname for op in ops[-6:]] != ["JUMP_BACKWARD", "END_FOR", "JUMP_BACKWARD",
+                                           "END_FOR", "LOAD_FAST", "RETURN_VALUE"]
+            or ops[-2].arg != 2 or ops[loops[0]].argval != ops[-3].offset
+            or ops[loops[1]].argval != ops[-5].offset or ops[-6].argval != ops[loops[1]].offset
+            or ops[-4].argval != ops[loops[0]].offset):
+        return False
+    # A finite expression domain bounds analysis even for repeated aliases.
+    slots = {2: "out", 3: "i", 4: "x", 5: "j", 6: "y"}
+    binary = {("+", "i", "j"): "index", ("*", "x", "y"): "product",
+              ("+", "old", "product"): "updated"}
+    stack = []
+    for op in ops[start:-7]:
+        if op.opname == "LOAD_FAST" and op.arg in slots:
+            stack.append(slots[op.arg])
+        elif op.opname == "STORE_FAST" and op.arg >= 7 and stack:
+            slots[op.arg] = stack.pop()
+        elif op.opname == "COPY" and 0 < op.arg <= len(stack):
+            stack.append(stack[-op.arg])
+        elif op.opname == "SWAP" and 0 < op.arg <= len(stack):
+            stack[-1], stack[-op.arg] = stack[-op.arg], stack[-1]
+        elif op.opname == "BINARY_SUBSCR" and stack[-2:] == ["out", "index"]:
+            stack[-2:] = ["old"]
+        elif op.opname == "BINARY_OP" and len(stack) >= 2:
+            key = (op.argrepr.removesuffix("="), *sorted(stack[-2:]))
+            if key not in binary:
+                return False
+            stack[-2:] = [binary[key]]
+        else:
+            return False
+    return ops[-7].opname == "STORE_SUBSCR" and stack == ["updated", "out", "index"]
+
+
 def match_convolution(
     code: types.CodeType,
     args: tuple,
     namespace: dict,
     builtin_namespace: dict,
+    *, normalized: bool = False,
 ) -> ConvolvePlan | None:
     if (
         not hasattr(core, "make_convolve_kernel")
@@ -395,6 +454,9 @@ def match_convolution(
                 return None
             return ConvolvePlan(family, mode, flags, dependencies(code), len(args))
 
+    if (normalized and len(args) == 2 and _normalized_linear(code)
+            and bindings_valid(code, namespace, builtin_namespace)):
+        return ConvolvePlan("convolve_normalized", MODE_LINEAR, 0, dependencies(code), 2)
     return None
 
 

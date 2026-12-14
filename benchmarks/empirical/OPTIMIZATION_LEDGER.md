@@ -867,3 +867,7 @@ The same opt-in loop path now supports scalar float streams, guarded builtin `su
 ### Regression isolation
 
 The unchanged main JSON file failed two tests on this host. Restoring an inherited decoder method with `setattr` had created an instance override. Patching the instance dictionary restores its exact state and an extra assertion now checks this. The record fixtures also isolate Hypothesis's GC timing callback and separately verify replay with a registered callback. The combined JSON and loop run passed 31 tests. The GCC AddressSanitizer and UndefinedBehaviorSanitizer hook run passed 52 focused tests before adding the explicit callback test.
+
+### Access to existing convolution kernels
+
+The opt-in normalization experiment accepts the existing exact integer enumeration domain with a bounded symbolic update. It checks both loop exits, the returned object and the index, product and old-value operands. Temporary names, exchanged operands and expanded assignment can use the same guarded Zig capsule. All ten convolution tests passed, including the new wrong-index negative, dynamic rebinding and float fallback tests. These positive controls are separate from independent coverage.
