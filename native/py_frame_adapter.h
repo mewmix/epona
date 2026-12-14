@@ -1020,6 +1020,106 @@ static inline int epona_sum_generator(PyCodeObject *code) {
     return 0;
 #endif
 }
+
+/* Selective cold admission filter for prefix scans, tree range queries,
+ * associative monoid reductions, relational group-by, and fused materialization. */
+static inline int epona_scan_relational_candidate(PyCodeObject *code) {
+    if ((code->co_argcount != 1 && code->co_argcount != 2) ||
+        code->co_kwonlyargcount || code->co_ncellvars || code->co_nfreevars ||
+        (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
+                           CO_ITERABLE_COROUTINE | CO_VARARGS | CO_VARKEYWORDS)) ||
+        Py_SIZE(code) > 128) {
+        return 0;
+    }
+    if (code->co_name && PyUnicode_Check(code->co_name) &&
+        PyUnicode_GET_LENGTH(code->co_name) > 0 && PyUnicode_READ_CHAR(code->co_name, 0) == '<') {
+        return 0;
+    }
+    PyObject *names = code->co_names;
+    Py_ssize_t nnames = (names && PyTuple_Check(names)) ? PyTuple_GET_SIZE(names) : 0;
+    if (nnames > 2) return 0;
+    int has_get = 0;
+    for (Py_ssize_t i = 0; i < nnames; i++) {
+        PyObject *nm = PyTuple_GET_ITEM(names, i);
+        if (!nm || !PyUnicode_CheckExact(nm) || !PyUnicode_IS_ASCII(nm)) return 0;
+        Py_ssize_t len = PyUnicode_GET_LENGTH(nm);
+        const char *s = (const char *)PyUnicode_1BYTE_DATA(nm);
+        int ok = 0;
+        if (len == 3) {
+            if (memcmp(s, "get", 3) == 0) { ok = 1; has_get = 1; }
+            else if (memcmp(s, "sum", 3) == 0 || memcmp(s, "min", 3) == 0 ||
+                     memcmp(s, "max", 3) == 0 || memcmp(s, "zip", 3) == 0) { ok = 1; }
+        } else if (len == 6 && memcmp(s, "append", 6) == 0) {
+            ok = 1;
+        }
+        if (!ok) return 0;
+    }
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    Py_ssize_t n = Py_SIZE(code);
+    int loops = 0, has_build_map = 0, has_store_subscr = 0;
+    for (Py_ssize_t i = 0; i < n; ) {
+#if EPONA_PY_311
+        uint8_t op = _PyOpcode_Deopt[_Py_OPCODE(units[i])];
+#else
+        uint8_t op = _PyOpcode_Deopt[units[i].op.code];
+#endif
+#ifdef FOR_ITER
+        if (op == FOR_ITER) loops++;
+#endif
+#ifdef BUILD_MAP
+        if (op == BUILD_MAP) has_build_map = 1;
+#endif
+#ifdef STORE_SUBSCR
+        if (op == STORE_SUBSCR) has_store_subscr = 1;
+#endif
+        i += 1 + _PyOpcode_Caches[op];
+    }
+    if (loops != 1) return 0;
+    if (has_get || has_build_map) {
+        return code->co_argcount == 1 && has_build_map && has_store_subscr;
+    }
+    return 1;
+}
+
+static inline int epona_groupby_candidate(PyCodeObject *code) {
+    if (code->co_argcount != 1 || code->co_kwonlyargcount || code->co_ncellvars || code->co_nfreevars ||
+        (code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR |
+                           CO_ITERABLE_COROUTINE | CO_VARARGS | CO_VARKEYWORDS)) ||
+        Py_SIZE(code) > 96) {
+        return 0;
+    }
+    PyObject *names = code->co_names;
+    Py_ssize_t nnames = (names && PyTuple_Check(names)) ? PyTuple_GET_SIZE(names) : 0;
+    if (nnames > 1) return 0;
+    if (nnames == 1) {
+        PyObject *nm = PyTuple_GET_ITEM(names, 0);
+        if (!nm || !PyUnicode_CheckExact(nm) || !PyUnicode_IS_ASCII(nm) ||
+            PyUnicode_GET_LENGTH(nm) != 3 || memcmp(PyUnicode_1BYTE_DATA(nm), "get", 3) != 0) {
+            return 0;
+        }
+    }
+    const _Py_CODEUNIT *units = _PyCode_CODE(code);
+    Py_ssize_t n = Py_SIZE(code);
+    int loops = 0, has_build_map = 0, has_store_subscr = 0;
+    for (Py_ssize_t i = 0; i < n; ) {
+#if EPONA_PY_311
+        uint8_t op = _PyOpcode_Deopt[_Py_OPCODE(units[i])];
+#else
+        uint8_t op = _PyOpcode_Deopt[units[i].op.code];
+#endif
+#ifdef FOR_ITER
+        if (op == FOR_ITER) loops++;
+#endif
+#ifdef BUILD_MAP
+        if (op == BUILD_MAP) has_build_map = 1;
+#endif
+#ifdef STORE_SUBSCR
+        if (op == STORE_SUBSCR) has_store_subscr = 1;
+#endif
+        i += 1 + _PyOpcode_Caches[op];
+    }
+    return loops == 1 && has_build_map && has_store_subscr;
+}
 #endif /* EPONA_DEFINE_OPCODE_TABLES */
 
 #endif /* EPONA_PY_FRAME_ADAPTER_H */

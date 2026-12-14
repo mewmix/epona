@@ -1,0 +1,54 @@
+=== richards (stock_cpu=3.531s | eval_calls=25 hits=0 hooked_0hit_funcs=0 hooked_0hit_calls=0 | partial12_hits=0) ===
+   19.3% (0.682s,  131580 calls) bm_richards/run_benchmark.py:206 runTask | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/isWaitingWithPacket pfx=2/36 blk=['prefix_stop:LOAD_ATTR(isWaitingWithPacket + NULL|self)', 'CALL']
+   15.3% (0.541s,       2 calls) bm_richards/run_benchmark.py:362 schedule | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/taskList pfx=1/49 blk=['prefix_stop:LOAD_GLOBAL(taskWorkArea)', 'LOAD_ATTR(taskList)']
+    8.7% (0.309s,  213214 calls) bm_richards/run_benchmark.py:139 isTaskHoldingOrWaiting | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/task_holding pfx=2/20 blk=['prefix_stop:LOAD_ATTR(task_holding)', 'TO_BOOL']
+    7.2% (0.255s,   46504 calls) bm_richards/run_benchmark.py:280 fn | stage=structural_rejection hooked=False obs=0 static=opcode/RAISE_VARARGS/None pfx=3/89 blk=['prefix_stop:LOAD_GLOBAL(isinstance + NULL)', 'LOAD_GLOBAL(HandlerTaskRec)']
+    7.1% (0.251s,   55768 calls) bm_richards/run_benchmark.py:258 fn | stage=structural_rejection hooked=False obs=0 static=opcode/RAISE_VARARGS/None pfx=3/48 blk=['prefix_stop:LOAD_GLOBAL(isinstance + NULL)', 'LOAD_GLOBAL(DeviceTaskRec)']
+    6.1% (0.217s,   46492 calls) bm_richards/run_benchmark.py:236 qpkt | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/findtcb pfx=2/26 blk=['prefix_stop:LOAD_ATTR(findtcb + NULL|self)', 'LOAD_ATTR(ident)']
+    5.3% (0.188s,  131580 calls) bm_richards/run_benchmark.py:142 isWaitingWithPacket | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/packet_pending pfx=2/20 blk=['prefix_stop:LOAD_ATTR(packet_pending)', 'TO_BOOL']
+    5.2% (0.185s,  134090 calls) ~:0 <built-in method builtins.isinstance> | (builtin/stdlib/other)
+=== deltablue (stock_cpu=1.892s | eval_calls=25 hits=0 hooked_0hit_funcs=0 hooked_0hit_calls=0 | partial12_hits=0) ===
+   23.1% (0.437s,  102000 calls) bm_deltablue/run_benchmark.py:347 execute | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/input pfx=2/11 blk=['prefix_stop:LOAD_ATTR(input + NULL|self)', 'CALL']
+    9.9% (0.187s,  137170 calls) bm_deltablue/run_benchmark.py:267 output | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/direction pfx=2/14 blk=['prefix_stop:LOAD_ATTR(direction)', 'LOAD_GLOBAL(Direction)']
+    9.5% (0.180s,    1400 calls) bm_deltablue/run_benchmark.py:506 execute | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/v pfx=2/15 blk=['prefix_stop:LOAD_ATTR(v)', 'GET_ITER']
+    8.4% (0.159s,  117070 calls) bm_deltablue/run_benchmark.py:261 input | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/direction pfx=2/14 blk=['prefix_stop:LOAD_ATTR(direction)', 'LOAD_GLOBAL(Direction)']
+    4.9% (0.092s,    5070 calls) bm_deltablue/run_benchmark.py:439 add_propagate | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/output pfx=1/50 blk=['prefix_stop:LOAD_GLOBAL(OrderedCollection + NULL)', 'CALL']
+    2.8% (0.053s,    5090 calls) bm_deltablue/run_benchmark.py:101 satisfy | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/choose_method pfx=2/61 blk=['prefix_stop:LOAD_ATTR(choose_method + NULL|self)', 'CALL']
+    2.1% (0.039s,      50 calls) bm_deltablue/run_benchmark.py:415 make_plan | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/new_mark pfx=2/58 blk=['prefix_stop:LOAD_ATTR(new_mark + NULL|self)', 'CALL']
+    2.0% (0.039s,   26468 calls) ~:0 <method 'append' of 'list' objects> | (builtin/stdlib/other)
+=== nbody (stock_cpu=0.640s | eval_calls=26 hits=0 hooked_0hit_funcs=4 hooked_0hit_calls=1 | partial12_hits=0) ===
+   65.5% (0.419s,       3 calls) bm_nbody/run_benchmark.py:78 advance | stage=unsupported_call_shape hooked=True obs=0 static=None/None/None pfx=1/186 blk=['prefix_stop:LOAD_GLOBAL(range + NULL)', 'CALL']
+    2.0% (0.013s,      61 calls) ~:0 <built-in method marshal.loads> | (builtin/stdlib/other)
+    1.2% (0.008s,      92 calls) /tmp/epona-pythons/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/re/_parser.py:512 _parse | (builtin/stdlib/other)
+    1.1% (0.007s,      61 calls) <frozen importlib._bootstrap_external>:509 _compile_bytecode | (builtin/stdlib/other)
+    0.8% (0.005s,     809 calls) <frozen importlib._bootstrap_external>:131 _path_join | (builtin/stdlib/other)
+    0.8% (0.005s,    1858 calls) /tmp/epona-pythons/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/re/_parser.py:261 get | (builtin/stdlib/other)
+    0.8% (0.005s,    3504 calls) ~:0 <built-in method builtins.len> | (builtin/stdlib/other)
+    0.7% (0.005s,      45 calls) /tmp/epona-pythons/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/collections/__init__.py:361 namedtuple | (builtin/stdlib/other)
+=== json_loads (stock_cpu=1.564s | eval_calls=25 hits=0 hooked_0hit_funcs=0 hooked_0hit_calls=0 | partial12_hits=0) ===
+   28.2% (0.442s,   30000 calls) /tmp/epona-pythons/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/json/decoder.py:351 raw_decode | (builtin/stdlib/other)
+   20.3% (0.317s,   30000 calls) /tmp/epona-pythons/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/json/decoder.py:340 decode | (builtin/stdlib/other)
+   11.7% (0.183s,   30000 calls) /tmp/epona-pythons/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/json/__init__.py:304 loads | (builtin/stdlib/other)
+    6.1% (0.096s,   60000 calls) ~:0 <method 'match' of 're.Pattern' objects> | (builtin/stdlib/other)
+    5.4% (0.085s,   60000 calls) ~:0 <method 'end' of 're.Match' objects> | (builtin/stdlib/other)
+    5.4% (0.084s,     500 calls) bm_json_loads/run_benchmark.py:72 bench_json_loads | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/loads pfx=2/132 blk=['prefix_stop:GET_ITER()', 'EXTENDED_ARG']
+    3.0% (0.047s,   32575 calls) ~:0 <method 'startswith' of 'str' objects> | (builtin/stdlib/other)
+    3.0% (0.047s,   33503 calls) ~:0 <built-in method builtins.len> | (builtin/stdlib/other)
+=== float (stock_cpu=3.859s | eval_calls=25 hits=0 hooked_0hit_funcs=0 hooked_0hit_calls=0 | partial12_hits=0) ===
+   23.0% (0.889s,  200000 calls) bm_float/run_benchmark.py:15 __init__ | stage=structural_rejection hooked=False obs=0 static=opcode/STORE_ATTR/None pfx=1/23 blk=['prefix_stop:LOAD_GLOBAL(sin + NULL)', 'CALL']
+   17.7% (0.684s,       2 calls) bm_float/run_benchmark.py:46 benchmark | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/normalize pfx=2/35 blk=['prefix_stop:BUILD_LIST()', 'LOAD_GLOBAL(range + NULL)']
+   15.6% (0.602s,  200000 calls) bm_float/run_benchmark.py:23 normalize | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/x pfx=2/44 blk=['prefix_stop:LOAD_ATTR(x)', 'LOAD_ATTR(y)']
+    7.9% (0.303s,       2 calls) bm_float/run_benchmark.py:39 maximize | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/maximize pfx=8/21 blk=['prefix_stop:GET_ITER()', 'FOR_ITER(to L2)']
+    7.6% (0.294s,  199998 calls) bm_float/run_benchmark.py:32 maximize | stage=structural_rejection hooked=False obs=0 static=attribute/LOAD_ATTR/x pfx=2/48 blk=['prefix_stop:LOAD_ATTR(x)', 'LOAD_ATTR(x)']
+    7.5% (0.288s,  200000 calls) ~:0 <built-in method math.cos> | (builtin/stdlib/other)
+    7.4% (0.287s,  200000 calls) ~:0 <built-in method math.sin> | (builtin/stdlib/other)
+    7.1% (0.272s,  200004 calls) ~:0 <built-in method math.sqrt> | (builtin/stdlib/other)
+=== nqueens (stock_cpu=7.541s | eval_calls=25 hits=0 hooked_0hit_funcs=0 hooked_0hit_calls=0 | partial12_hits=0) ===
+   28.0% (2.112s,     279 calls) bm_nqueens/run_benchmark.py:34 n_queens | stage=structural_rejection hooked=False obs=0 static=function_flags/None/None pfx=0/62 blk=['prefix_stop:MAKE_CELL(vec)', 'RETURN_GENERATOR']
+   26.1% (1.967s,  120963 calls) bm_nqueens/run_benchmark.py:9 permutations | stage=structural_rejection hooked=False obs=0 static=function_flags/None/None pfx=0/194 blk=['prefix_stop:MAKE_CELL(pool)', 'RETURN_GENERATOR']
+   19.8% (1.494s, 1088613 calls) bm_nqueens/run_benchmark.py:27 <genexpr> | stage=structural_rejection hooked=False obs=0 static=function_flags/None/None pfx=0/20 blk=['prefix_stop:COPY_FREE_VARS()', 'RETURN_GENERATOR']
+   19.8% (1.493s, 1088640 calls) bm_nqueens/run_benchmark.py:48 <genexpr> | stage=structural_rejection hooked=False obs=0 static=function_flags/None/None pfx=0/22 blk=['prefix_stop:COPY_FREE_VARS()', 'RETURN_GENERATOR']
+    2.4% (0.181s,  130805 calls) ~:0 <built-in method builtins.len> | (builtin/stdlib/other)
+    1.0% (0.079s,   57051 calls) bm_nqueens/run_benchmark.py:49 <genexpr> | stage=structural_rejection hooked=False obs=0 static=function_flags/None/None pfx=0/22 blk=['prefix_stop:COPY_FREE_VARS()', 'RETURN_GENERATOR']
+    0.2% (0.013s,      61 calls) ~:0 <built-in method marshal.loads> | (builtin/stdlib/other)
+    0.1% (0.008s,      92 calls) /tmp/epona-pythons/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/re/_parser.py:512 _parse | (builtin/stdlib/other)
