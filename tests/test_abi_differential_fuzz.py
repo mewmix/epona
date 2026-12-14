@@ -6,6 +6,9 @@ signed integers, nested tuples, and nested static/dynamic arrays.
 from __future__ import annotations
 
 import gc
+import json
+import multiprocessing
+from contextlib import nullcontext
 import random
 import sys
 import pytest
@@ -80,27 +83,106 @@ def _gen_val(rng: random.Random, schema: str):
     raise ValueError(schema)
 
 
-def _assert_decode_parity(types: list[str], payload: bytes, strict: bool) -> None:
+SEED = 20261214
+
+
+def _worker(kind, pipe):
+    # Leave address space for interpreter imports, but bound pathological expansion.
+    if sys.platform == "linux":
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+        limit = 512 << 20
+        if soft == resource.RLIM_INFINITY or soft > limit:
+            resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+    context = epona.install(enable_tier2=False, enable_tier3=False) if kind == "tier1" else nullcontext()
+    with context as runtime:
+        pipe.send("ready")
+        while (case := pipe.recv()) is not None:
+            schema, payload, strict = case
+            try:
+                if kind == "native":
+                    value = core.try_abi_decode(schema, payload, strict, False, None, None, None)
+                else:
+                    value = eth_abi.decode(schema, payload, strict=strict)
+                result = ("fallback",) if value is GUARD_FALLBACK else ("ok", value)
+            except Exception as exc:
+                result = ("error", type(exc).__module__, type(exc).__qualname__)
+            if runtime:
+                stats = runtime.stats()["tier1"]
+                counts = tuple(stats[key].get("eth_abi.decode", 0)
+                               for key in ("by_kernel_hits", "by_kernel_fallbacks"))
+            else:
+                counts = None
+            pipe.send((result, counts))
+
+
+@pytest.fixture
+def check_decode(tmp_path):
+    ctx = multiprocessing.get_context("spawn")
+    workers = {}
+    counts = (0, 0)
+    index = 0
+
+    def check(schema, payload, strict, *, valid=False, bounded=False, invalid=False):
+        nonlocal counts, index
+        index += 1
+        case = schema, payload, strict
+        record = dict(seed=SEED, index=index, schema=schema, payload=payload.hex(), strict=strict)
+        results = {}
+        try:
+            for kind, (process, pipe) in workers.items():
+                pipe.send(case)
+                if not pipe.poll(3):
+                    pytest.fail(f"{kind} decode timeout, exit={process.exitcode}")
+                try:
+                    results[kind], current = pipe.recv()
+                except EOFError:
+                    pytest.fail(f"{kind} decoder exited, exit={process.exitcode}")
+            ref, native, hooked = results["stock"], results["native"], results["tier1"]
+            assert ref != ("error", "builtins", "MemoryError")
+            assert hooked == ref
+            hit = native[0] == "ok"
+            assert current == (counts[0] + hit, counts[1] + (not hit))
+            counts = current
+            if invalid:
+                assert ref[0] == "error"
+            if valid:
+                assert hit and ref[0] == "ok"
+            if bounded or ref[0] == "error":
+                assert native == ("fallback",)
+            else:
+                assert native == ("fallback",) or native == ref
+        except BaseException as exc:
+            path = tmp_path / f"abi-{SEED}-{index}.json"
+            path.write_text(json.dumps(dict(record, results=repr(results))))
+            exc.add_note(f"{path} {record!r}")
+            raise
+
     try:
-        ref = eth_abi.decode(types, payload, strict=strict)
-        ref_err = None
-    except Exception as e:
-        ref = None
-        ref_err = type(e)
+        for kind in ("native", "stock", "tier1"):
+            parent, child = ctx.Pipe()
+            process = ctx.Process(target=_worker, args=(kind, child))
+            process.start()
+            child.close()
+            workers[kind] = process, parent
+            assert parent.poll(30) and parent.recv() == "ready", kind
+        yield check
+    finally:
+        for process, pipe in workers.values():
+            if process.is_alive():
+                try:
+                    pipe.send(None)
+                except OSError:
+                    pass
+            process.join(1)
+            if process.is_alive():
+                process.kill()
+                process.join()
+            pipe.close()
 
-    got = core.try_abi_decode(types, payload, 1 if strict else 0, 0, None, None, None)
-    if ref_err is not None:
-        assert got is GUARD_FALLBACK, (
-            f"Expected GUARD_FALLBACK when eth_abi raises {ref_err.__name__} "
-            f"(types={types}, strict={strict}, len={len(payload)}), got {got!r}"
-        )
-    else:
-        if got is not GUARD_FALLBACK:
-            assert got == ref, f"Decode mismatch (types={types}, strict={strict}): {got!r} != {ref!r}"
 
-
-def test_recursive_abi_differential_fuzz_valid_and_mutated():
-    rng = random.Random(20261214)
+def test_recursive_abi_differential_fuzz_valid_and_mutated(check_decode):
+    rng = random.Random(SEED)
 
     for schema in SCHEMAS:
         for _ in range(25):
@@ -112,17 +194,14 @@ def test_recursive_abi_differential_fuzz_valid_and_mutated():
 
             # 1. Valid decode in both strict=True and strict=False (must hit natively!)
             for strict in (True, False):
-                ref_dec = eth_abi.decode(schema, ref_enc, strict=strict)
-                got_dec = core.try_abi_decode(schema, ref_enc, 1 if strict else 0, 0, None, None, None)
-                assert got_dec is not GUARD_FALLBACK
-                assert got_dec == ref_dec
+                check_decode(schema, ref_enc, strict, valid=True)
 
             # 2. Truncation mutations
             if len(ref_enc) > 0:
                 for cut in (0, 1, 15, 31, len(ref_enc) // 2, len(ref_enc) - 1):
                     if cut < len(ref_enc):
                         for strict in (True, False):
-                            _assert_decode_parity(schema, ref_enc[:cut], strict)
+                            check_decode(schema, ref_enc[:cut], strict)
 
             # 3. Adversarial word / offset / padding byte mutations
             if len(ref_enc) >= 32:
@@ -154,10 +233,36 @@ def test_recursive_abi_differential_fuzz_valid_and_mutated():
                         buf[pos] ^= rng.randint(1, 255)
                     mutated = bytes(buf)
                     for strict in (True, False):
-                        _assert_decode_parity(schema, mutated, strict)
+                        check_decode(schema, mutated, strict)
 
 
-def test_recursive_abi_end_to_end_exception_and_refcount_parity():
+def _word(value):
+    return value.to_bytes(32, "big")
+
+
+def test_adversarial_offsets_and_lengths(check_decode):
+    start = _word(32)
+    for strict in (True, False):
+        for size in (2**64 - 1, 2**255, 2**256 - 1):
+            for schema in ("bytes", "uint256[]", "uint256[][]"):
+                check_decode([schema], start + _word(size), strict)
+        for schema, payload in [
+            (["bytes", "bytes"], _word(64) * 2 + _word(1) + b"x".ljust(32, b"\0")),
+            (["string"], start + _word(1) + b"\xff".ljust(32, b"\0")),
+            (["bytes"], start + _word(1) + b"x" * 32),
+            (["bytes[]"], start + _word(1) + start + _word(1) + b"x" * 32),
+            (["int8"], _word(128)),
+            (["int16"], b"\xff" * 30 + b"\0\1"),
+            (["uint256[][]"], start + _word(1) + _word(0)),
+        ]:
+            check_decode(schema, payload, strict)
+        # 32 aliases at each level produce 32**3 leaves from just 100 words.
+        fan = _word(32) + _word(32 * 32) * 32
+        check_decode(["uint256[][][]"], start + fan * 2 + _word(32) + _word(42) * 32,
+                     strict, bounded=True)
+
+
+def test_recursive_abi_end_to_end_exception_and_refcount_parity(check_decode):
     """Verify full Tier 1 hooked eth_abi.decode raises identical exceptions on malformed payloads and is refcount-neutral."""
     types = ["(uint256,uint256[])[]"]
     valid = eth_abi.encode(types, [[(1, [2, 3]), (4, [])]])
@@ -167,20 +272,9 @@ def test_recursive_abi_end_to_end_exception_and_refcount_parity():
         valid[:-3],                                      # InsufficientDataBytes
         (32).to_bytes(32, "big") + (1).to_bytes(32, "big") + (0).to_bytes(32, "big") + b"\x00" * 32,
     ]
-    ref_excs = []
+    check_decode(types, valid, True, valid=True)
     for payload in bad_cases:
-        with pytest.raises(Exception) as ei:
-            eth_abi.decode(types, payload, strict=True)
-        ref_excs.append(ei.type)
-
-    with epona.install(enable_tier2=False, enable_tier3=False) as rt:
-        # Valid payload hits natively
-        assert eth_abi.decode(types, valid, strict=True) == (((1, (2, 3)), (4, ())),)
-        assert rt.stats()["tier1"]["hits"] >= 1
-        # Malformed payloads raise the exact same exception types
-        for payload, exp_exc in zip(bad_cases, ref_excs):
-            with pytest.raises(exp_exc):
-                eth_abi.decode(types, payload, strict=True)
+        check_decode(types, payload, True, invalid=True)
 
     # Refcount neutrality on repeated nested encode/decode & fallback
     gc.collect()
@@ -190,3 +284,26 @@ def test_recursive_abi_end_to_end_exception_and_refcount_parity():
         _ = core.try_abi_decode(types, bad_cases[0], 1, 0, None, None, None)
     gc.collect()
     assert sys.getrefcount(types) == rc_before
+
+
+def test_partial_tuple_cleanup_on_wrapper_allocation_failure():
+    class Box:
+        alive = 0
+
+        def __init__(self, value):
+            Box.alive += 1
+            if value == fail_at:
+                raise MemoryError
+
+        def __del__(self):
+            Box.alive -= 1
+
+    for types, values in [(["uint256[]"], [[1, 2, 3]]), (["(uint256,uint256[])"], [(1, [2, 3])])]:
+        data = bytearray(eth_abi.encode(types, values))
+        for fail_at in (1, 2, 3):
+            with pytest.raises(MemoryError):
+                core.try_abi_decode(types, data, True, False, Box, None, None)
+            gc.collect()
+            assert Box.alive == 0
+            data.extend(b"x")  # exported Py_buffer must have been released
+            data.pop()

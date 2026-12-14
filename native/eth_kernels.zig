@@ -937,6 +937,23 @@ fn decodePrimWord(
     }
 }
 
+
+// Charge each output slot before allocating its container and each dynamic
+// leaf before copying it. Aliased tails must share a budget across all roots.
+const DecodeBudget = struct {
+    remaining: usize,
+
+    fn init(len: usize) DecodeBudget {
+        return .{ .remaining = @min(len *| 8, 16 << 20) };
+    }
+
+    fn take(self: *DecodeBudget, bytes: usize) bool {
+        if (bytes > self.remaining) return false;
+        self.remaining -= bytes;
+        return true;
+    }
+};
+
 export fn za_try_abi_decode(
     module: Object,
     types_obj: Object,
@@ -1007,6 +1024,8 @@ export fn za_try_abi_decode(
     }
 
     if (data.len < head_bytes) return k.za_return_fallback(module);
+    var budget = DecodeBudget.init(data.len);
+    if (!budget.take(head_bytes)) return k.za_return_fallback(module);
     const strict = strict_int != 0;
     const checksum_addr = checksum_addr_int != 0;
 
@@ -1065,8 +1084,12 @@ export fn za_try_abi_decode(
                         return k.za_return_fallback(module);
                     };
                     const body_start = off + 32;
+                    if (!budget.take(blen)) {
+                        py.Py_DecRef(out_container);
+                        return k.za_return_fallback(module);
+                    }
                     const padded = pad32(blen);
-                    if (blen > data.len - body_start or padded > data.len - body_start) {
+                    if (padded > data.len - body_start) {
                         py.Py_DecRef(out_container);
                         return k.za_return_fallback(module);
                     }
@@ -1089,6 +1112,10 @@ export fn za_try_abi_decode(
                     } else {
                         const s = py.PyUnicode_FromStringAndSize(data[body_start..].ptr, @intCast(blen));
                         if (s == null) {
+                            if (py.PyErr_ExceptionMatches(py.PyExc_UnicodeDecodeError) == 0) {
+                                py.Py_DecRef(out_container);
+                                return null;
+                            }
                             // Invalid UTF-8: let stock decoder raise exact exception
                             py.PyErr_Clear();
                             py.Py_DecRef(out_container);
@@ -1112,7 +1139,7 @@ export fn za_try_abi_decode(
                         return k.za_return_fallback(module);
                     };
                     const body_start = off + 32;
-                    if (count > (data.len - body_start) / 32) {
+                    if (count > (data.len - body_start) / 32 or !budget.take(count * 32)) {
                         py.Py_DecRef(out_container);
                         return k.za_return_fallback(module);
                     }
@@ -1215,6 +1242,8 @@ const AbiArena = struct {
             const arr_len = parseUintDec(inner) orelse return null;
             if (arr_len == 0 or arr_len > 256) return null;
             const is_dyn = elem.is_dynamic;
+            // Reject oversized static layouts before multiplying dimensions.
+            if (!is_dyn and elem.head_size > (16 << 20) / @as(usize, arr_len)) return null;
             const hs: usize = if (is_dyn) 32 else @as(usize, arr_len) * elem.head_size;
             return self.addNode(.{
                 .kind = .static_array,
@@ -1570,6 +1599,7 @@ fn nestedDecodeValue(
     checksum_addr: bool,
     currency_cls: Object,
     hexbytes_cls: Object,
+    budget: *DecodeBudget,
     depth: usize,
 ) error{ Fallback, PyErr }!Object {
     if (depth > MAX_ABI_DEPTH) return error.Fallback;
@@ -1586,10 +1616,11 @@ fn nestedDecodeValue(
             if (data.len < 32) return error.Fallback;
             const blen = readUsizeWord(data[0..32]) orelse return error.Fallback;
             const body = data[32..];
-            if (blen > body.len or blen > (1 << 28)) return error.Fallback;
+            if (blen > body.len or !budget.take(blen)) return error.Fallback;
             const padded = pad32(blen);
             if (padded > body.len) return error.Fallback;
-            if (strict) {
+            // eth-abi applies strict=False to the top-level decoder only.
+            if (strict or depth != 0) {
                 var acc: u8 = 0;
                 for (body[blen..padded]) |b| acc |= b;
                 if (acc != 0) return error.Fallback;
@@ -1600,6 +1631,7 @@ fn nestedDecodeValue(
             } else {
                 const s = py.PyUnicode_FromStringAndSize(body.ptr, @intCast(blen));
                 if (s == null) {
+                    if (py.PyErr_ExceptionMatches(py.PyExc_UnicodeDecodeError) == 0) return error.PyErr;
                     py.PyErr_Clear();
                     return error.Fallback;
                 }
@@ -1614,6 +1646,7 @@ fn nestedDecodeValue(
             const elem_head = elem.head_size;
             if (elem_head == 0 or count > body.len / elem_head) return error.Fallback;
             const arr_head_total = count * elem_head;
+            if (!budget.take(count * 32)) return error.Fallback;
             const tup = py.PyTuple_New(@intCast(count));
             if (tup == null) return error.PyErr;
             errdefer py.Py_DecRef(tup);
@@ -1624,11 +1657,11 @@ fn nestedDecodeValue(
                     if (rel_off < arr_head_total or rel_off > body.len) return error.Fallback;
                     break :blk try nestedDecodeValue(
                         module, arena, node.child_start, body[rel_off..],
-                        strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                        strict, checksum_addr, currency_cls, hexbytes_cls, budget, depth + 1,
                     );
                 } else try nestedDecodeValue(
                     module, arena, node.child_start, body[slot_off..],
-                    strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                    strict, checksum_addr, currency_cls, hexbytes_cls, budget, depth + 1,
                 );
                 k.za_tuple_set_steal(tup, @intCast(i), item);
             }
@@ -1640,6 +1673,7 @@ fn nestedDecodeValue(
             const elem_head = elem.head_size;
             if (elem_head == 0 or count > data.len / elem_head) return error.Fallback;
             const arr_head_total = count * elem_head;
+            if (!budget.take(count * 32)) return error.Fallback;
             const tup = py.PyTuple_New(@intCast(count));
             if (tup == null) return error.PyErr;
             errdefer py.Py_DecRef(tup);
@@ -1650,11 +1684,11 @@ fn nestedDecodeValue(
                     if (rel_off < arr_head_total or rel_off > data.len) return error.Fallback;
                     break :blk try nestedDecodeValue(
                         module, arena, node.child_start, data[rel_off..],
-                        strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                        strict, checksum_addr, currency_cls, hexbytes_cls, budget, depth + 1,
                     );
                 } else try nestedDecodeValue(
                     module, arena, node.child_start, data[slot_off..],
-                    strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                    strict, checksum_addr, currency_cls, hexbytes_cls, budget, depth + 1,
                 );
                 k.za_tuple_set_steal(tup, @intCast(i), item);
             }
@@ -1666,6 +1700,7 @@ fn nestedDecodeValue(
                 head_total += arena.nodes[arena.children[node.child_start + i]].head_size;
             }
             if (data.len < head_total) return error.Fallback;
+            if (!budget.take(@as(usize, node.child_count) * 32)) return error.Fallback;
             const tup = py.PyTuple_New(@intCast(node.child_count));
             if (tup == null) return error.PyErr;
             errdefer py.Py_DecRef(tup);
@@ -1679,12 +1714,12 @@ fn nestedDecodeValue(
                     if (rel_off < head_total or rel_off > data.len) return error.Fallback;
                     break :blk try nestedDecodeValue(
                         module, arena, kid, data[rel_off..],
-                        strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                        strict, checksum_addr, currency_cls, hexbytes_cls, budget, depth + 1,
                     );
                 } else blk: {
                     const res = try nestedDecodeValue(
                         module, arena, kid, data[head_pos..],
-                        strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
+                        strict, checksum_addr, currency_cls, hexbytes_cls, budget, depth + 1,
                     );
                     head_pos += knode.head_size;
                     break :blk res;
@@ -1725,6 +1760,7 @@ fn tryAbiDecodeNested(
     }
     if (data.len < head_total) return k.za_return_fallback(module);
 
+    var budget = DecodeBudget.init(data.len);
     const out_tup = py.PyTuple_New(@intCast(n));
     if (out_tup == null) return null;
 
@@ -1745,7 +1781,7 @@ fn tryAbiDecodeNested(
                 }
                 break :blk nestedDecodeValue(
                     module, &arena, ridx, data[rel_off..],
-                    strict, checksum_addr, currency_cls, hexbytes_cls, 0,
+                    strict, checksum_addr, currency_cls, hexbytes_cls, &budget, 0,
                 ) catch |err| {
                     py.Py_DecRef(out_tup);
                     return if (err == error.Fallback) k.za_return_fallback(module) else null;
@@ -1753,7 +1789,7 @@ fn tryAbiDecodeNested(
             } else {
                 const res = nestedDecodeValue(
                     module, &arena, ridx, data[head_pos..],
-                    strict, checksum_addr, currency_cls, hexbytes_cls, 0,
+                    strict, checksum_addr, currency_cls, hexbytes_cls, &budget, 0,
                 ) catch |err| {
                     py.Py_DecRef(out_tup);
                     return if (err == error.Fallback) k.za_return_fallback(module) else null;
