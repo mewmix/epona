@@ -844,7 +844,7 @@ class Tier3Pipeline:
         started = time.perf_counter()
         from epona.tier3.record_loop import prepare
 
-        capsule = prepare(code, rows[0], builtins)
+        capsule = prepare(code, rows[0], builtins, generator_fusion=self.config.enable_generator_fusion)
         if capsule is None:
             return False
         bindings = tuple(name for name in ("len", "sum") if name in code.co_names)

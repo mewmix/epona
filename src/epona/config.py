@@ -76,6 +76,9 @@ class AccelConfig:
         "enable_prepared_sequences",
         "enable_set_algebra",
         "enable_guarded_objects",
+        "enable_library_pipelines",
+        "enable_generator_fusion",
+        "lazy_initialization",
         "enable_record_loops",
         "enable_object_vm",
         "enable_normalized_convolution",
@@ -113,6 +116,9 @@ class AccelConfig:
         enable_prepared_sequences=False,
         enable_set_algebra=True,
         enable_guarded_objects=False,
+        enable_library_pipelines=False,
+        enable_generator_fusion=True,
+        lazy_initialization=True,
         enable_record_loops=False,
         enable_object_vm=False,
         enable_normalized_convolution=False,
@@ -148,6 +154,9 @@ class AccelConfig:
         self.enable_prepared_sequences = enable_prepared_sequences
         self.enable_set_algebra = enable_set_algebra
         self.enable_guarded_objects = enable_guarded_objects
+        self.enable_library_pipelines = enable_library_pipelines
+        self.enable_generator_fusion = enable_generator_fusion
+        self.lazy_initialization = lazy_initialization
         self.enable_record_loops = enable_record_loops
         self.enable_object_vm = enable_object_vm
         self.enable_normalized_convolution = enable_normalized_convolution

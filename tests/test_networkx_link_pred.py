@@ -14,7 +14,7 @@ nx = pytest.importorskip("networkx")
 
 def _fresh_install():
     epona.uninstall()
-    epona.install(enable_zig_jit=False)
+    epona.install(enable_zig_jit=False, enable_library_pipelines=True)
 
 
 def test_jaccard_and_preferential_attachment_parity():

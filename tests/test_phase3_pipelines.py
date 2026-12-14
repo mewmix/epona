@@ -37,6 +37,7 @@ def _isolate_gc_callbacks():
 def _install_p3():
     epona.uninstall()
     epona.install(
+        enable_library_pipelines=True,
         enable_zig_jit=False,
         enable_record_loops=True,
         enable_object_vm=True,
@@ -325,3 +326,54 @@ def test_object_vm_closure_and_struct_unpack_pipeline():
         assert scan() == exp1
     threshold = -10
     assert scan()[1] > exp1[1]
+
+
+def test_monkey_patches_are_never_adopted_as_stdlib(monkeypatch):
+    epona.uninstall()
+    original = statistics._ss
+    events = []
+
+    def custom(data, c=None):
+        events.append("ss")
+        return original(data, c)
+
+    monkeypatch.setattr(statistics, "_ss", custom)
+    monkeypatch.setattr(csv.DictReader, "__next__", lambda self: "custom")
+    monkeypatch.setattr(dataclasses, "asdict", lambda obj: obj)
+    with epona.install(enable_library_pipelines=True):
+        assert statistics.variance([1., 2., 3.]) == 1 and events == ["ss"]
+        assert next(csv.DictReader([])) == "custom"
+        assert dataclasses.asdict(42) == 42
+    assert statistics._ss is custom
+
+
+def test_csv_continuation_after_uninstall_and_field_mutation():
+    epona.uninstall()
+    events = []
+
+    def source():
+        yield "a,b\n"
+        yield "1,2\n"
+        yield "3,4\n"
+        events.append("last")
+        reader.fieldnames = ["b", "a"]
+        epona.uninstall()
+        yield "5,6\n"
+
+    with epona.install(enable_library_pipelines=True, enable_zig_jit=False):
+        reader = csv.DictReader(source())
+        assert next(reader) == {"a": "1", "b": "2"}
+        assert next(reader) == {"a": "3", "b": "4"}
+        if sys.version_info[:2] == (3, 12):
+            assert hook._csv_dictreader_stats()[0] > 0
+        assert next(reader) == {"b": "5", "a": "6"}
+        assert events == ["last"] and reader.line_num == 4
+
+
+def test_private_hook_restoration_respects_new_owner():
+    epona.uninstall()
+    original = statistics._ss
+    with epona.install(enable_library_pipelines=True):
+        assert statistics._ss.__wrapped__ is original
+        statistics._ss = original
+    assert statistics._ss is original

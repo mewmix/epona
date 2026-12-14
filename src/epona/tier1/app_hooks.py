@@ -34,7 +34,7 @@ def _wraps(orig: Any) -> Any:
     return _dec
 
 
-def register_app_hooks(registry: KernelRegistry) -> None:
+def register_app_hooks(registry: KernelRegistry, *, library_pipelines=False) -> None:
     """Register zero-import lazy hooks for MarkupSafe/Jinja2, Django HTML, and NetworkX."""
     if not CORE_AVAILABLE or not hasattr(core, "make_html_escaper"):
         return
@@ -321,6 +321,10 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             orig_fn = getattr(mod, fname, None)
             if orig_fn is None or getattr(orig_fn, "__epona_app_patched__", False):
                 continue
+            if (getattr(orig_fn, "__module__", None) != mod.__name__
+                    or getattr(orig_fn, "__name__", None) != fname
+                    or getattr(sys.modules.get("networkx"), "__version__", None) not in ("3.7", "3.4.2")):
+                continue
             metric_name = f"networkx.{fname}"
 
             def _make_lp_wrapper(orig: Any, k: int, mname: str) -> Any:
@@ -337,7 +341,8 @@ def register_app_hooks(registry: KernelRegistry) -> None:
                         return orig(G, ebunch=ebunch, backend=backend, **backend_kwargs)
                     if ebunch is not None and _nx_native_dispatch_allowed():
                         nt = _get_nx_types()
-                        if nt is not None and type(G) is nt[0]:
+                        if (nt is not None and type(G) is nt[0]
+                                and not any(name in vars(G) for name in ("neighbors", "__getitem__"))):
                             res = try_nx_lp(G._adj, ebunch, k)
                             if res is not sentinel:
                                 hits[mname] += 1
@@ -369,128 +374,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
                     _patch(tmod, attr, wrapper)
 
     # ------------------------------------------------------------------
-    # 4. Guarded Dataclass asdict (CPython 3.12 vectorcall fast path)
-    # ------------------------------------------------------------------
-    dc_state: dict[str, Any] = {}
-    _expected_dc_atomic = frozenset({
-        type(None),
-        type(NotImplemented),
-        bool,
-        type(len),
-        bytes,
-        type((lambda: None).__code__),
-        complex,
-        type(...),
-        float,
-        type(lambda: None),
-        int,
-        property,
-        range,
-        str,
-        type,
-    })
-
-    class _DcStatsProvider:
-        __slots__ = ()
-
-        def stats(self) -> tuple[int, int]:
-            return hook._dc_asdict_stats()
-
-    def _hook_dataclasses(mod: Any) -> None:
-        if dc_state.get("installed"):
-            return
-        if not (HOOK_AVAILABLE and hasattr(hook, "_install_dc_asdict")):
-            return
-        asdict_fn = getattr(mod, "asdict", None)
-        inner_fn = getattr(mod, "_asdict_inner", None)
-        field_cls = getattr(mod, "Field", None)
-        field_marker = getattr(mod, "_FIELD", None)
-        atomic_types = getattr(mod, "_ATOMIC_TYPES", None)
-        if (
-            asdict_fn is None
-            or inner_fn is None
-            or field_cls is None
-            or field_marker is None
-            or atomic_types != _expected_dc_atomic
-        ):
-            return
-        if hook._install_dc_asdict(asdict_fn, inner_fn, field_cls, field_marker, builtins.__dict__):
-            dc_state["installed"] = True
-            if not any(n == "dataclasses.asdict" for n, _ in providers):
-                providers.append(("dataclasses.asdict", _DcStatsProvider()))
-
-    # ------------------------------------------------------------------
-    # 5. Guarded csv.DictReader.__next__ (CPython 3.12 vectorcall fast path)
-    # ------------------------------------------------------------------
-    csv_state: dict[str, Any] = {}
-
-    class _CsvStatsProvider:
-        __slots__ = ()
-
-        def stats(self) -> tuple[int, int]:
-            return hook._csv_dictreader_stats()
-
-    def _hook_csv(mod: Any) -> None:
-        if csv_state.get("installed"):
-            return
-        if not (HOOK_AVAILABLE and hasattr(hook, "_install_csv_dictreader")):
-            return
-        dr_cls = getattr(mod, "DictReader", None)
-        next_fn = getattr(dr_cls, "__next__", None) if dr_cls is not None else None
-        if dr_cls is None or next_fn is None:
-            return
-        if hook._install_csv_dictreader(dr_cls, next_fn, builtins.__dict__):
-            csv_state["installed"] = True
-            if not any(n == "csv.DictReader.__next__" for n, _ in providers):
-                providers.append(("csv.DictReader.__next__", _CsvStatsProvider()))
-
-    # ------------------------------------------------------------------
-    # 6. Exact dyadic u256 statistics._ss (accelerates stdev/variance/pstdev/pvariance)
-    # ------------------------------------------------------------------
-    try_exact_ss = getattr(core, "try_exact_float_ss", None)
-
-    def _hook_statistics(mod: Any) -> None:
-        if try_exact_ss is None:
-            return
-        orig_ss = getattr(mod, "_ss", None)
-        Fraction = getattr(mod, "Fraction", None)
-        if orig_ss is None or Fraction is None or getattr(orig_ss, "__epona_app_patched__", False):
-            return
-
-        @_wraps(orig_ss)
-        def _ss_fast(data: Any, c: Any = None) -> Any:
-            if c is None and (type(data) is list or type(data) is tuple):
-                res = try_exact_ss(data)
-                if res is not sentinel:
-                    num, sx, e0, n = res
-                    if e0 < 0:
-                        shift = -e0
-                        ssd = Fraction(num, n << (shift * 2))
-                        mean_f = Fraction(sx, n << shift)
-                    elif e0 > 0:
-                        ssd = Fraction(num << (e0 * 2), n)
-                        mean_f = Fraction(sx << e0, n)
-                    else:
-                        ssd = Fraction(num, n)
-                        mean_f = Fraction(sx, n)
-                    hits["statistics._ss"] += 1
-                    return (float, ssd, mean_f, n)
-            fallbacks["statistics._ss"] += 1
-            return orig_ss(data, c)
-
-        _patch(mod, "_ss", _ss_fast)
-
     def _uninstall_app_hooks() -> None:
-        if dc_state.get("installed") and HOOK_AVAILABLE and hasattr(hook, "_uninstall_dc_asdict"):
-            try:
-                hook._uninstall_dc_asdict()
-            except Exception:
-                pass
-        if csv_state.get("installed") and HOOK_AVAILABLE and hasattr(hook, "_uninstall_csv_dictreader"):
-            try:
-                hook._uninstall_csv_dictreader()
-            except Exception:
-                pass
         for owner, attr, orig, replacement in reversed(saved):
             try:
                 if getattr(owner, attr, None) is replacement:
@@ -501,8 +385,6 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         ms_state.clear()
         dj_state.clear()
         nx_wrappers.clear()
-        dc_state.clear()
-        csv_state.clear()
 
     registry.register_module_hook("markupsafe", _hook_markupsafe)
     registry.register_module_hook("jinja2.runtime", _hook_jinja2_sub)
@@ -513,9 +395,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
     registry.register_module_hook("networkx.algorithms.centrality.betweenness", _hook_nx_betweenness)
     registry.register_module_hook("networkx.algorithms.cluster", _hook_nx_cluster)
     registry.register_module_hook("networkx.algorithms.shortest_paths.weighted", _hook_nx_weighted)
-    registry.register_module_hook("networkx.algorithms.link_prediction", _hook_nx_link_prediction)
+    if library_pipelines:
+        registry.register_module_hook("networkx.algorithms.link_prediction", _hook_nx_link_prediction)
     registry.register_module_hook("networkx", _propagate_nx_wrappers)
-    registry.register_module_hook("dataclasses", _hook_dataclasses)
-    registry.register_module_hook("csv", _hook_csv)
-    registry.register_module_hook("statistics", _hook_statistics)
     registry.register_uninstall_hook(_uninstall_app_hooks)

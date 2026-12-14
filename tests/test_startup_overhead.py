@@ -48,7 +48,7 @@ def test_lazy_stdlib_hooks_activate_post_install():
         """
 import io, json, sys
 import epona
-rt = epona.install(enable_zig_jit=False, enable_disk_cache=False)
+rt = epona.install(enable_zig_jit=False, enable_disk_cache=False, enable_library_pipelines=True)
 
 from dataclasses import dataclass, asdict
 import csv, statistics
@@ -95,7 +95,7 @@ class Item:
     x: int
 
 for cycle in range(3):
-    rt = epona.install(enable_zig_jit=False, enable_disk_cache=False)
+    rt = epona.install(enable_zig_jit=False, enable_disk_cache=False, enable_library_pipelines=True)
     assert asdict(Item(cycle)) == {"x": cycle}
     assert list(csv.DictReader(io.StringIO("a\\n1\\n"))) == [{"a": "1"}]
     assert statistics.variance([1.0, 2.0, 3.0]) == 1.0
@@ -178,4 +178,92 @@ for _ in range(4):
     epona.uninstall()
     assert not rt.tier3._installed and not epona.hook.get_stats()["enabled"]
 print("ok")
+""") == "ok"
+
+
+def test_reload_custom_finder_and_parallel_imports():
+    assert _run_py("""
+import sys, importlib, concurrent.futures, epona
+class Finder:
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'statistics':
+            import csv
+        return None
+
+finder = Finder()
+sys.meta_path.insert(0, finder)
+initial = list(sys.meta_path)
+rt = epona.install(enable_library_pipelines=True, enable_zig_jit=False)
+assert epona.install() is rt
+with concurrent.futures.ThreadPoolExecutor(3) as pool:
+    mods = list(pool.map(importlib.import_module, ['statistics', 'dataclasses', 'csv']))
+statistics = mods[0]
+assert statistics.variance([1., 2., 3.]) == 1.
+assert rt.stats()['tier1']['by_kernel_hits'].get('statistics._ss')
+assert all('_WrapLoader' not in repr(m.__loader__) for m in mods)
+importlib.reload(statistics)
+new = statistics._ss
+epona.uninstall()
+assert statistics._ss is new
+assert sys.meta_path == initial
+print('ok')
+""") == "ok"
+
+
+def test_failed_and_circular_import_preserve_import_state():
+    assert _run_py("""
+import sys, importlib, importlib.util, epona
+class Loader:
+    def create_module(self, spec):
+        return None
+    def exec_module(self, mod):
+        assert importlib.import_module('statistics') is mod
+        raise ImportError('fixture')
+class Finder:
+    def find_spec(self, fullname, path, target=None):
+        if fullname == 'statistics':
+            return importlib.util.spec_from_loader(fullname, Loader())
+finder = Finder()
+sys.meta_path.insert(0, finder)
+with epona.install(enable_library_pipelines=True):
+    try:
+        import statistics
+    except ImportError as exc:
+        assert exc.args == ('fixture',)
+    else:
+        raise AssertionError
+    assert 'statistics' not in sys.modules
+    sys.meta_path.remove(finder)
+    import statistics
+    assert statistics.variance([2., 3., 4.]) == 1.
+print('ok')
+""") == "ok"
+
+
+def test_activation_rollback_and_overlapping_owners():
+    assert _run_py("""
+import sys, epona, statistics
+initial = list(sys.meta_path)
+rt = epona.AcceleratorRuntime(epona.AccelConfig(enable_library_pipelines=True))
+def fail(name, mod):
+    raise ValueError('activation')
+rt._activate_stdlib_fast = fail
+try:
+    rt.install()
+except ValueError as exc:
+    assert exc.args == ('activation',)
+else:
+    raise AssertionError
+assert not rt.is_installed and sys.meta_path == initial
+assert not epona.hook.get_stats()['enabled']
+with epona.install() as first:
+    try:
+        epona.AcceleratorRuntime().install()
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError
+    assert first.is_installed
+assert sys.meta_path == initial
+print('ok')
 """) == "ok"

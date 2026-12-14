@@ -31,7 +31,7 @@ typedef struct {
 typedef struct {
     int active;
     PyFunctionObject *asdict_fn;    /* Strong ref to dataclasses.asdict */
-    PyObject *expected_code;        /* Borrowed from asdict_fn->func_code */
+    PyObject *expected_code;
     PyObject *dc_globals;           /* Strong ref to dataclasses.__dict__ */
     PyObject *dc_builtins;          /* Strong ref to builtins.__dict__ */
     PyObject *orig_asdict_inner;    /* Strong ref to original dataclasses._asdict_inner */
@@ -85,7 +85,7 @@ static void dc_uninstall_internal(void) {
     Py_CLEAR(g_dc_ctx.s_dict_factory);
     Py_CLEAR(g_dc_ctx.s_field_type);
     Py_CLEAR(g_dc_ctx.s_name);
-    g_dc_ctx.expected_code = NULL;
+    Py_CLEAR(g_dc_ctx.expected_code);
     g_dc_ctx.orig_vc = NULL;
     g_dc_ctx.dc_globals_ver = 0;
     g_dc_ctx.dc_builtins_ver = 0;
@@ -725,7 +725,7 @@ static PyObject *py_install_dc_asdict(PyObject *self, PyObject *args) {
     }
 
     g_dc_ctx.asdict_fn = (PyFunctionObject *)Py_NewRef(asdict_obj);
-    g_dc_ctx.expected_code = fn->func_code;
+    g_dc_ctx.expected_code = Py_NewRef(fn->func_code);
     g_dc_ctx.dc_globals = Py_NewRef(fn->func_globals);
     g_dc_ctx.dc_builtins = Py_NewRef(builtins_dict);
     g_dc_ctx.orig_asdict_inner = Py_NewRef(inner_obj);

@@ -6,7 +6,9 @@
 typedef struct {
     int active;
     PyFunctionObject *next_fn;      /* Strong ref to csv.DictReader.__next__ */
-    PyObject *expected_code;        /* Borrowed from next_fn->func_code */
+    PyObject *expected_code;
+    PyObject *reader_type;
+    PyObject *finish_row;
     PyObject *csv_globals;          /* Strong ref to csv.__dict__ */
     PyObject *csv_builtins;         /* Strong ref to builtins.__dict__ */
     PyTypeObject *dr_type;          /* Strong ref to csv.DictReader */
@@ -48,7 +50,9 @@ static void csv_uninstall_internal(void) {
     Py_CLEAR(g_csv_ctx.s_restval);
     Py_CLEAR(g_csv_ctx.s_reader);
     Py_CLEAR(g_csv_ctx.s_line_num);
-    g_csv_ctx.expected_code = NULL;
+    Py_CLEAR(g_csv_ctx.expected_code);
+    Py_CLEAR(g_csv_ctx.reader_type);
+    Py_CLEAR(g_csv_ctx.finish_row);
     g_csv_ctx.shared_keys = NULL;
     g_csv_ctx.orig_vc = NULL;
 }
@@ -130,95 +134,69 @@ static PyObject *csv_dr_next_vectorcall(
                        !_PyLong_IsCompact((PyLongObject *)line_num) ||
                        _PyLong_CompactValue((PyLongObject *)line_num) == 0 ||
                        !fieldnames || !PyList_CheckExact(fieldnames) ||
-                       !reader || !Py_TYPE(reader)->tp_iternext ||
+                       !reader || (PyObject *)Py_TYPE(reader) != g_csv_ctx.reader_type ||
                        !restkey || !restval)) {
         g_csv_ctx.fallbacks++;
         return orig_vc(func_obj, args, nargsf, kwnames);
     }
 
-    iternextfunc reader_next = Py_TYPE(reader)->tp_iternext;
+    /* The input iterator can mutate self, materialize the dict, raise,
+     * or even uninstall Epona. Keep the continuation alive across the read.
+     * From this point onward restarting __next__ is forbidden. */
+    PyObject *finish = Py_NewRef(g_csv_ctx.finish_row);
+    int skipped_blank = 0;
+    PyObject *row;
     Py_INCREF(reader);
+read_row:
+    row = Py_TYPE(reader)->tp_iternext(reader);
+    if (!row) {
+        Py_DECREF(reader);
+        Py_DECREF(finish);
+        if (!PyErr_Occurred()) PyErr_SetNone(PyExc_StopIteration);
+        return NULL;
+    }
+    if (!g_csv_ctx.active || Py_TYPE(self) != tp || tp != g_csv_ctx.dr_type ||
+        tp->tp_version_tag != g_csv_ctx.dr_tp_version ||
+        !PyList_CheckExact(row) ||
+        ((PyHeapTypeObject *)tp)->ht_cached_keys != g_csv_ctx.shared_keys)
+        goto resume;
+    dov = *_PyObject_DictOrValuesPointer(self);
+    if (!_PyDictOrValues_IsValues(dov)) goto resume;
+    vals = _PyDictOrValues_GetValues(dov);
+    fieldnames = vals->values[g_csv_ctx.idx_fieldnames];
+    restkey = vals->values[g_csv_ctx.idx_restkey];
+    restval = vals->values[g_csv_ctx.idx_restval];
+    line_num = vals->values[g_csv_ctx.idx_line_num];
+    if (!line_num || !PyLong_CheckExact(line_num) ||
+        !fieldnames || !PyList_CheckExact(fieldnames) ||
+        !restkey || !restval || vals->values[g_csv_ctx.idx_reader] != reader)
+        goto resume;
+    /* Avoid callbacks while using list storage directly. */
+    for (Py_ssize_t i = 0; i < PyList_GET_SIZE(fieldnames); i++)
+        if (!PyUnicode_CheckExact(PyList_GET_ITEM(fieldnames, i))) goto resume;
+    if (skipped_blank && !PyList_GET_SIZE(row)) {
+        Py_DECREF(row);
+        goto read_row;
+    }
+    PyObject *new_ln = PyObject_GetAttr(reader, g_csv_ctx.s_line_num);
+    if (!new_ln) {
+        Py_DECREF(reader);
+        Py_DECREF(finish);
+        Py_DECREF(row);
+        return NULL;
+    }
+    vals->values[g_csv_ctx.idx_line_num] = new_ln;
+    Py_DECREF(line_num);
+    if (!PyList_GET_SIZE(row)) {
+        skipped_blank = 1;
+        Py_DECREF(row);
+        goto read_row;
+    }
+    Py_DECREF(reader);
+    Py_DECREF(finish);
     Py_INCREF(fieldnames);
     Py_INCREF(restkey);
     Py_INCREF(restval);
-
-    PyObject *row = reader_next(reader);
-    if (EPONA_UNLIKELY(row == NULL)) {
-        Py_DECREF(reader);
-        Py_DECREF(fieldnames);
-        Py_DECREF(restkey);
-        Py_DECREF(restval);
-        if (!PyErr_Occurred()) {
-            PyErr_SetNone(PyExc_StopIteration);
-        }
-        return NULL;
-    }
-
-    /* Update self.line_num = self.reader.line_num (also after skipping blanks,
-     * matching self.fieldnames property side effect in stock DictReader.__next__). */
-    while (PyList_CheckExact(row) && PyList_GET_SIZE(row) == 0) {
-        Py_DECREF(row);
-        row = reader_next(reader);
-        if (EPONA_UNLIKELY(row == NULL)) {
-            PyObject *ln = PyObject_GetAttr(reader, g_csv_ctx.s_line_num);
-            if (ln) {
-                PyObject_SetAttr(self, g_csv_ctx.s_line_num, ln);
-                Py_DECREF(ln);
-            } else {
-                PyErr_Clear();
-            }
-            Py_DECREF(reader);
-            Py_DECREF(fieldnames);
-            Py_DECREF(restkey);
-            Py_DECREF(restval);
-            if (!PyErr_Occurred()) {
-                PyErr_SetNone(PyExc_StopIteration);
-            }
-            return NULL;
-        }
-    }
-
-    PyObject *new_ln = PyObject_GetAttr(reader, g_csv_ctx.s_line_num);
-    Py_DECREF(reader);
-    if (EPONA_UNLIKELY(!new_ln)) {
-        Py_DECREF(row);
-        Py_DECREF(fieldnames);
-        Py_DECREF(restkey);
-        Py_DECREF(restval);
-        return NULL;
-    }
-
-    /* Store updated line_num directly back into PyDictValues if still shared. */
-    PyDictOrValues dov2 = *_PyObject_DictOrValuesPointer(self);
-    if (EPONA_LIKELY(_PyDictOrValues_IsValues(dov2) &&
-                     ((PyHeapTypeObject *)tp)->ht_cached_keys == g_csv_ctx.shared_keys)) {
-        PyDictValues *v2 = _PyDictOrValues_GetValues(dov2);
-        PyObject *old_ln = v2->values[g_csv_ctx.idx_line_num];
-        v2->values[g_csv_ctx.idx_line_num] = new_ln; /* Steals ref */
-        Py_XDECREF(old_ln);
-    } else {
-        int rc = PyObject_SetAttr(self, g_csv_ctx.s_line_num, new_ln);
-        Py_DECREF(new_ln);
-        if (rc < 0) {
-            Py_DECREF(row);
-            Py_DECREF(fieldnames);
-            Py_DECREF(restkey);
-            Py_DECREF(restval);
-            return NULL;
-        }
-    }
-
-    if (EPONA_UNLIKELY(!PyList_CheckExact(row))) {
-        PyObject *as_list = PySequence_List(row);
-        Py_DECREF(row);
-        if (!as_list) {
-            Py_DECREF(fieldnames);
-            Py_DECREF(restkey);
-            Py_DECREF(restval);
-            return NULL;
-        }
-        row = as_list;
-    }
 
     Py_ssize_t lf = PyList_GET_SIZE(fieldnames);
     Py_ssize_t lr = PyList_GET_SIZE(row);
@@ -298,6 +276,14 @@ static PyObject *csv_dr_next_vectorcall(
     Py_DECREF(restval);
     g_csv_ctx.hits++;
     return out;
+
+resume:
+    Py_DECREF(reader);
+    g_csv_ctx.fallbacks++;
+    PyObject *result = PyObject_CallFunctionObjArgs(finish, self, row, NULL);
+    Py_DECREF(finish);
+    Py_DECREF(row);
+    return result;
 }
 
 static PyObject *py_install_csv_dictreader(PyObject *self, PyObject *args) {
@@ -305,7 +291,11 @@ static PyObject *py_install_csv_dictreader(PyObject *self, PyObject *args) {
     PyObject *dr_cls = NULL;
     PyObject *next_obj = NULL;
     PyObject *builtins_dict = NULL;
-    if (!PyArg_ParseTuple(args, "OOO", &dr_cls, &next_obj, &builtins_dict)) return NULL;
+    PyObject *reader_type, *finish;
+    if (!PyArg_ParseTuple(args, "OOOOO", &dr_cls, &next_obj, &builtins_dict,
+                          &reader_type, &finish)) return NULL;
+    if (!PyType_Check(reader_type) || !((PyTypeObject *)reader_type)->tp_iternext ||
+        !PyFunction_Check(finish)) Py_RETURN_FALSE;
     if (!PyType_Check(dr_cls) || !PyFunction_Check(next_obj) || !PyDict_CheckExact(builtins_dict)) {
         Py_RETURN_FALSE;
     }
@@ -338,7 +328,9 @@ static PyObject *py_install_csv_dictreader(PyObject *self, PyObject *args) {
     }
 
     g_csv_ctx.next_fn = (PyFunctionObject *)Py_NewRef(next_obj);
-    g_csv_ctx.expected_code = fn->func_code;
+    g_csv_ctx.expected_code = Py_NewRef(fn->func_code);
+    g_csv_ctx.reader_type = Py_NewRef(reader_type);
+    g_csv_ctx.finish_row = Py_NewRef(finish);
     g_csv_ctx.csv_globals = Py_NewRef(fn->func_globals);
     g_csv_ctx.csv_builtins = Py_NewRef(builtins_dict);
     g_csv_ctx.dr_type = (PyTypeObject *)Py_NewRef(dr_cls);

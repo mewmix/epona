@@ -117,18 +117,20 @@ class _LazyModuleHookFinder:
     def __init__(self, targets, callback) -> None:
         self._targets = frozenset((targets,)) if isinstance(targets, str) else targets
         self._callback = callback
-        self._active = False
+        self._active = set()
 
     def find_spec(self, fullname: str, path, target=None):
-        if fullname not in self._targets or self._active:
+        if fullname not in self._targets or fullname in self._active:
             return None
-        self._active = True
+        self._active.add(fullname)
         try:
-            for finder in sys.meta_path:
+            for finder in tuple(sys.meta_path):
                 if finder is self or not hasattr(finder, "find_spec"):
                     continue
                 spec = finder.find_spec(fullname, path, target)
-                if spec is not None and spec.loader is not None:
+                if spec is not None:
+                    if not hasattr(spec.loader, "exec_module"):
+                        return spec
                     orig_loader = spec.loader
                     cb = self._callback
 
@@ -137,13 +139,23 @@ class _LazyModuleHookFinder:
                             return orig_loader.create_module(s) if hasattr(orig_loader, "create_module") else None
 
                         def exec_module(self, module):
+                            # Don't leave a loader retaining the whole runtime.
+                            if spec.loader is self:
+                                spec.loader = orig_loader
+                            if module.__loader__ is self:
+                                module.__loader__ = orig_loader
                             orig_loader.exec_module(module)
-                            cb(fullname, module)
+                            try:
+                                cb(fullname, module)
+                            except Exception:
+                                # An optional accelerator must not break an import.
+                                cb.__self__.uninstall()
+
 
                     spec.loader = _WrapLoader()
                     return spec
         finally:
-            self._active = False
+            self._active.discard(fullname)
         return None
 
 
@@ -183,7 +195,7 @@ class AcceleratorRuntime:
         from epona.tier1.registry import KernelRegistry
         from epona.tier1.builtin_kernels import register_builtin_kernels
         registry = KernelRegistry(telemetry=self.telemetry)
-        register_builtin_kernels(registry)
+        register_builtin_kernels(registry, library_pipelines=self.config.enable_library_pipelines)
         self._eth_loaded = True
         self._app_loaded = True
         if os.environ.get("EPONA_SIMD_JSON") in ("decode", "1") and not self.config.enable_decimal_json:
@@ -223,6 +235,9 @@ class AcceleratorRuntime:
 
     def _activate_stdlib_fast(self, fullname: str, mod) -> None:
         from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, HOOK_AVAILABLE, core, hook
+        from epona._stdlib import compatible, finish_csv_row
+        if not compatible(fullname, mod):
+            return
         if fullname == "dataclasses":
             if self._dc_installed or not (HOOK_AVAILABLE and hasattr(hook, "_install_dc_asdict")):
                 return
@@ -245,7 +260,7 @@ class AcceleratorRuntime:
             next_fn = getattr(dr_cls, "__next__", None) if dr_cls is not None else None
             if dr_cls is None or next_fn is None:
                 return
-            if hook._install_csv_dictreader(dr_cls, next_fn, builtins.__dict__):
+            if hook._install_csv_dictreader(dr_cls, next_fn, builtins.__dict__, type(mod.reader(())), finish_csv_row):
                 self._csv_installed = True
                 self.telemetry.tier1_stat_providers.append(
                     ("csv.DictReader.__next__", _HookStatsProvider(hook._csv_dictreader_stats))
@@ -262,8 +277,13 @@ class AcceleratorRuntime:
             hits = self.telemetry.tier1_hits
             fallbacks = self.telemetry.tier1_fallbacks
 
+            dependencies = {key: vars(mod).get(key) for key in orig_ss.__code__.co_names}
+            original_code = orig_ss.__code__
+
             def _ss_fast(data, c=None):
-                if c is None and (type(data) is list or type(data) is tuple):
+                if (c is None and (type(data) is list or type(data) is tuple)
+                        and orig_ss.__code__ is original_code
+                        and all(vars(mod).get(k) is v for k, v in dependencies.items())):
                     res = try_exact_ss(data)
                     if res is not sentinel:
                         num, sx, e0, n = res
@@ -292,6 +312,8 @@ class AcceleratorRuntime:
             mod._ss = _ss_fast
 
     def _on_routed_module(self, fullname: str, module) -> None:
+        if not self._installed:
+            return
         if fullname == "jsonschema" and self.config.enable_tier2:
             self._activate_jsonschema(module)
             return
@@ -312,7 +334,7 @@ class AcceleratorRuntime:
         if not HOOK_AVAILABLE:
             return
         cfg = self.config
-        if cfg.profile_only or cfg.admission_diagnostics or "tier3" in self.__dict__:
+        if not cfg.lazy_initialization or cfg.profile_only or cfg.admission_diagnostics or "tier3" in self.__dict__:
             self.tier3.install()
             self._tier3_hook_installed = True
             return
@@ -367,6 +389,18 @@ class AcceleratorRuntime:
     def install(self):
         if self._installed:
             return self
+        global _ACTIVE_RUNTIME
+        if _ACTIVE_RUNTIME is not None and _ACTIVE_RUNTIME is not self:
+            raise RuntimeError("another Epona runtime is active")
+        _ACTIVE_RUNTIME = self
+        try:
+            return self._activate()
+        except BaseException:
+            self._installed = True
+            self.uninstall()
+            raise
+
+    def _activate(self):
         cfg = self.config
         watched = set()
 
@@ -386,8 +420,9 @@ class AcceleratorRuntime:
             self._install_tier3_lazy()
         if cfg.enable_tier1:
             simd_json = os.environ.get("EPONA_SIMD_JSON") in ("decode", "1") and not cfg.enable_decimal_json
-            need_full_t1 = simd_json
-            for name in _STDLIB_FAST_TARGETS:
+            need_full_t1 = simd_json or not cfg.lazy_initialization or "tier1" in self.__dict__
+            targets = _STDLIB_FAST_TARGETS if cfg.enable_library_pipelines else ()
+            for name in targets:
                 mod = sys.modules.get(name)
                 if mod is not None:
                     self._activate_stdlib_fast(name, mod)
@@ -463,6 +498,12 @@ class AcceleratorRuntime:
             if adapter is not None:
                 adapter.uninstall()
         self._installed = False
+        if "telemetry" in self.__dict__:
+            providers = self.telemetry.tier1_stat_providers
+            providers[:] = [(n, p) for n, p in providers if not isinstance(p, _HookStatsProvider)]
+        global _ACTIVE_RUNTIME
+        if _ACTIVE_RUNTIME is self:
+            _ACTIVE_RUNTIME = None
 
     def stats(self) -> dict:
         from epona.native_loader import HOOK_AVAILABLE, hook
@@ -502,6 +543,7 @@ class AcceleratorRuntime:
 
 
 _GLOBAL_RUNTIME = None
+_ACTIVE_RUNTIME = None
 
 
 def install(config=None, **kwargs):
@@ -511,8 +553,8 @@ def install(config=None, **kwargs):
         return _GLOBAL_RUNTIME
     from epona.config import AccelConfig
     cfg = config or AccelConfig(**kwargs)
-    _GLOBAL_RUNTIME = AcceleratorRuntime(cfg)
-    return _GLOBAL_RUNTIME.install()
+    _GLOBAL_RUNTIME = AcceleratorRuntime(cfg).install()
+    return _GLOBAL_RUNTIME
 
 
 def uninstall() -> None:

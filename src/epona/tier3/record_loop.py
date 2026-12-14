@@ -557,7 +557,7 @@ class Plan:
                                  self.builtin_regs.get("sum", -1), builtins, len(prefix))
 
 
-def prepare(code, row, builtins):
+def prepare(code, row, builtins, *, generator_fusion=True):
     if not hasattr(core, "_record_step"):
         return None
     if code.co_exceptiontable:
@@ -572,6 +572,8 @@ def prepare(code, row, builtins):
         return None
     if any(op.opname == "MAKE_FUNCTION" for op in ops):
         try:
+            if not generator_fusion:
+                return None
             return Plan(row).lower_gen_chain(ops, builtins)
         except (Decline, IndexError, StopIteration):
             return None

@@ -72,7 +72,7 @@ class _CustomCopy:
 
 def _fresh_install():
     epona.uninstall()
-    epona.install(enable_zig_jit=False)
+    epona.install(enable_zig_jit=False, enable_library_pipelines=True)
 
 
 def test_preexisting_import_and_slotted_parity():
