@@ -110,8 +110,9 @@ static PyObject *run_record_loop(const void *context, PyObject *const *args, Py_
     if (plan->method) {
         PyObject *method = PyWeakref_GET_OBJECT(plan->method);
         PyObject *code = PyWeakref_GET_OBJECT(plan->method_code);
+        vectorcallfunc vc = PyFunction_Check(method) ? ((PyFunctionObject *)method)->vectorcall : NULL;
         if (!PyFunction_Check(method) || PyFunction_GET_CODE(method) != code ||
-            ((PyFunctionObject *)method)->vectorcall != g_default_func_vectorcall ||
+            (vc != g_default_func_vectorcall && vc != za_func_vectorcall) ||
             epona_monitoring_active(PyThreadState_Get(), (PyCodeObject *)code)) goto miss;
     }
     RecordValue regs[32];

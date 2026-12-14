@@ -4,9 +4,8 @@ Registers 0..7 are freshly projected fields. Other registers hold numeric
 literals, local copies, ordered arithmetic and loop-carried accumulators.
 There is no arbitrary jump, call, object write or escaping field reference.
 """
-import dis
-
 from epona.native_loader import core, hook
+from epona.tier3.fast_dis import get_instructions as _get_instructions
 
 _CO_VARARGS = 0x04
 _CO_VARKEYWORDS = 0x08
@@ -33,7 +32,7 @@ def instructions(code, *, allow_exc_len=0):
             and len(code.co_exceptiontable) <= allow_exc_len
             and not code.co_freevars and not code.co_cellvars and len(code.co_code) <= 384
             and not code.co_flags & _BAD_FLAGS)
-    ops = list(dis.get_instructions(code))
+    ops = _get_instructions(code)
     require(ops[0].opname == "RESUME")
     if allow_exc_len == 0:
         require(ops[-1].opname == "RETURN_VALUE")
@@ -209,7 +208,7 @@ class Plan:
                 and (gcode.co_flags & _CO_GENERATOR)
                 and not (gcode.co_flags & (_CO_VARARGS | _CO_VARKEYWORDS | _CO_COROUTINE | _CO_ASYNC_GENERATOR))
                 and len(gcode.co_code) <= 256)
-        gops = list(dis.get_instructions(gcode))
+        gops = _get_instructions(gcode)
         require(len(gops) >= 12 and gops[0].opname == "RETURN_GENERATOR"
                 and gops[1].opname == "POP_TOP" and gops[2].opname == "RESUME"
                 and gops[3].opname == "LOAD_FAST" and gops[3].arg == 0

@@ -692,6 +692,18 @@ static int is_excluded_module(PyObject *mod_obj) {
     return 0;
 }
 
+static inline int is_frozen_code(PyCodeObject *code) {
+    PyObject *fn = code ? code->co_filename : NULL;
+    if (fn != NULL && PyUnicode_CheckExact(fn) && PyUnicode_IS_ASCII(fn) &&
+        PyUnicode_GET_LENGTH(fn) >= 8 &&
+        memcmp(PyUnicode_1BYTE_DATA(fn), "<frozen ", 8) == 0) {
+        return 1;
+    }
+    return 0;
+}
+
+static PyObject *za_func_vectorcall(PyObject *callable, PyObject *const *args, size_t nargsf, PyObject *kwnames);
+
 #include "partial_312.h"
 #include "record_loop.h"
 static void ensure_watchers(void);
@@ -701,7 +713,8 @@ static void ensure_watchers(void);
 
 static inline int object_vm_candidate(PyCodeObject *code) {
 #if EPONA_PY_312
-    if (!g_object_vm || code->co_argcount > 8 || code->co_kwonlyargcount ||
+    if (!g_object_vm || is_frozen_code(code) ||
+        code->co_argcount > 8 || code->co_kwonlyargcount ||
         code->co_ncellvars || code->co_nfreevars > 16 || code->co_nlocals > 28 ||
         Py_SIZE(code) < 4 || Py_SIZE(code) > 1024 ||
         PyBytes_GET_SIZE(code->co_exceptiontable) ||
@@ -714,16 +727,19 @@ static inline int object_vm_candidate(PyCodeObject *code) {
         return 0;
     const _Py_CODEUNIT *units = _PyCode_CODE(code);
     Py_ssize_t n = Py_SIZE(code);
-    int has_attr_or_loop = 0;
+    int has_loop = 0;
+    int has_attr = 0;
     for (Py_ssize_t i = 0; i < n;) {
         int op = _PyOpcode_Deopt[units[i].op.code];
         switch (op) {
-            case LOAD_ATTR:
-            case STORE_ATTR:
             case FOR_ITER:
             case JUMP_BACKWARD:
             case JUMP_BACKWARD_NO_INTERRUPT:
-                has_attr_or_loop = 1;
+                has_loop = 1;
+                break;
+            case LOAD_ATTR:
+            case STORE_ATTR:
+                has_attr = 1;
                 break;
             case RESUME: case NOP: case EXTENDED_ARG:
             case COPY_FREE_VARS: case LOAD_DEREF:
@@ -747,7 +763,11 @@ static inline int object_vm_candidate(PyCodeObject *code) {
         }
         i += 1 + _PyOpcode_Caches[op];
     }
-    return has_attr_or_loop;
+    /* Non-loop callees called from an active Object VM loop are compiled on
+     * demand inside ovm_get_or_compile_plan without crossing CPython->C on
+     * every call. Top-level entry from CPython requires a loop (or explicit
+     * low hot_threshold for unit tests) to amortize vectorcall entry cost. */
+    return has_loop || (g_hot_threshold < 16 && has_attr);
 #else
     (void)code;
     return 0;
@@ -2054,7 +2074,7 @@ static int screen_and_maybe_hook_function(PyFunctionObject *func, PyCodeObject *
         return 0;
     }
     mark_admission(code, ADMISSION_SCREENED);
-    if (is_excluded_module(func->func_module)) {
+    if (is_excluded_module(func->func_module) || is_frozen_code(code)) {
         mark_admission(code, ADMISSION_EXCLUDED);
         return 0;
     }
@@ -2160,6 +2180,33 @@ static int func_watch_callback(PyFunction_WatchEvent event, PyFunctionObject *fu
 }
 
 static void scan_existing_functions(PyCodeObject *only_code) {
+#if EPONA_PY_312
+    PyInterpreterState *interp = PyInterpreterState_Get();
+    struct _gc_runtime_state *gc = &interp->gc;
+    PyGC_Head *heads[NUM_GENERATIONS + 1];
+    for (int g = 0; g < NUM_GENERATIONS; g++) {
+        heads[g] = &gc->generations[g].head;
+    }
+    heads[NUM_GENERATIONS] = &gc->permanent_generation.head;
+    for (int g = 0; g <= NUM_GENERATIONS; g++) {
+        PyGC_Head *head = heads[g];
+        for (PyGC_Head *node = _PyGCHead_NEXT(head); node != head; node = _PyGCHead_NEXT(node)) {
+            PyObject *o = (PyObject *)(node + 1);
+            if (Py_TYPE(o) != &PyFunction_Type) continue;
+            PyFunctionObject *f = (PyFunctionObject *)o;
+            PyObject *co = f->func_code;
+            if (co == NULL || !PyCode_Check(co)) continue;
+            if (only_code != NULL) {
+                if ((PyCodeObject *)co == only_code) {
+                    hook_function(f);
+                }
+            } else {
+                screen_and_maybe_hook_function(f, (PyCodeObject *)co);
+            }
+        }
+    }
+    return;
+#else
     if (g_gc_get_objects == NULL) {
         PyObject *gc_mod = PyImport_ImportModule("gc");
         if (!gc_mod) {
@@ -2200,6 +2247,7 @@ static void scan_existing_functions(PyCodeObject *only_code) {
         }
     }
     Py_DECREF(objs);
+#endif
 }
 
 static EPONA_COLD PyObject *za_trigger_compile_vc(
@@ -2666,12 +2714,17 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
         if (EPONA_LIKELY(nargs == oplan->nargs && oplan->generation == g_runtime_generation)) {
             PyObject *lib = Py_NewRef(mono->library);
             PyObject *res = ovm_exec_top(oplan, tstate, args, nargs, func->func_globals, func->func_closure);
+            int drop_unprofitable = oplan->unprofitable;
             Py_DECREF(lib);
             if (EPONA_LIKELY(res != NULL)) {
                 if (EPONA_LIKELY(meta->spec == spec)) {
                     mono->entry_hits++;
                     if (g_telemetry_level >= TELEMETRY_COUNTERS) {
                         spec->hits++;
+                    }
+                    if (EPONA_UNLIKELY(drop_unprofitable)) {
+                        meta->state = STATE_BLACKLISTED;
+                        unhook_function(func);
                     }
                 }
                 if (g_telemetry_level >= TELEMETRY_COUNTERS) {

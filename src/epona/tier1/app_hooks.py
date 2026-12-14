@@ -9,11 +9,29 @@ fallback semantics.
 from __future__ import annotations
 
 import builtins
-import functools
 import sys
 
 from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, HOOK_AVAILABLE, core, hook
 from epona.tier1.registry import KernelRegistry
+
+
+def _wraps(orig: Any) -> Any:
+    def _dec(fn: Any) -> Any:
+        for attr in ("__module__", "__name__", "__qualname__", "__doc__", "__annotations__"):
+            try:
+                val = getattr(orig, attr)
+            except AttributeError:
+                continue
+            try:
+                setattr(fn, attr, val)
+            except (AttributeError, TypeError):
+                pass
+        try:
+            fn.__wrapped__ = orig
+        except (AttributeError, TypeError):
+            pass
+        return fn
+    return _dec
 
 
 def register_app_hooks(registry: KernelRegistry) -> None:
@@ -187,7 +205,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             return
         from networkx.utils.misc import create_py_random_state
 
-        @functools.wraps(orig_bc)
+        @_wraps(orig_bc)
         def _bc_fast(
             G: Any,
             k: Any = None,
@@ -238,7 +256,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         if orig_tri is None or getattr(orig_tri, "__epona_app_patched__", False):
             return
 
-        @functools.wraps(orig_tri)
+        @_wraps(orig_tri)
         def _triangles_fast(G: Any, nodes: Any = None, *, backend: Any = None,
                             **backend_kwargs: Any) -> Any:
             if backend is not None or backend_kwargs:
@@ -262,7 +280,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         if orig_dijk is None or getattr(orig_dijk, "__epona_app_patched__", False):
             return
 
-        @functools.wraps(orig_dijk)
+        @_wraps(orig_dijk)
         def _dijkstra_len_fast(
             G: Any,
             source: Any,
@@ -306,7 +324,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             metric_name = f"networkx.{fname}"
 
             def _make_lp_wrapper(orig: Any, k: int, mname: str) -> Any:
-                @functools.wraps(orig)
+                @_wraps(orig)
                 def _lp_fast(
                     G: Any,
                     ebunch: Any = None,
@@ -398,7 +416,8 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             return
         if hook._install_dc_asdict(asdict_fn, inner_fn, field_cls, field_marker, builtins.__dict__):
             dc_state["installed"] = True
-            providers.append(("dataclasses.asdict", _DcStatsProvider()))
+            if not any(n == "dataclasses.asdict" for n, _ in providers):
+                providers.append(("dataclasses.asdict", _DcStatsProvider()))
 
     # ------------------------------------------------------------------
     # 5. Guarded csv.DictReader.__next__ (CPython 3.12 vectorcall fast path)
@@ -422,7 +441,8 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             return
         if hook._install_csv_dictreader(dr_cls, next_fn, builtins.__dict__):
             csv_state["installed"] = True
-            providers.append(("csv.DictReader.__next__", _CsvStatsProvider()))
+            if not any(n == "csv.DictReader.__next__" for n, _ in providers):
+                providers.append(("csv.DictReader.__next__", _CsvStatsProvider()))
 
     # ------------------------------------------------------------------
     # 6. Exact dyadic u256 statistics._ss (accelerates stdev/variance/pstdev/pvariance)
@@ -437,7 +457,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         if orig_ss is None or Fraction is None or getattr(orig_ss, "__epona_app_patched__", False):
             return
 
-        @functools.wraps(orig_ss)
+        @_wraps(orig_ss)
         def _ss_fast(data: Any, c: Any = None) -> Any:
             if c is None and (type(data) is list or type(data) is tuple):
                 res = try_exact_ss(data)
