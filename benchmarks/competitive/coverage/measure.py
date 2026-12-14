@@ -81,6 +81,7 @@ def main():
     parser.add_argument("--worker", nargs=2)
     parser.add_argument("--diagnostic", action="store_true")
     parser.add_argument("--blocks", type=int, default=3)
+    parser.add_argument("--seed", type=int, default=3024)
     parser.add_argument("--main")
     parser.add_argument("--wheel")
     parser.add_argument("--candidate")
@@ -93,7 +94,7 @@ def main():
     if p.worker:
         print(json.dumps(worker(*p.worker, p.diagnostic)))
         return
-    rng = random.Random(3024)
+    rng = random.Random(p.seed)
     engines = {"stock": (sys.executable, "")}
     for mode, path in (("main", p.main), ("wheel", p.wheel), ("off", p.candidate), ("on", p.candidate)):
         if path:
