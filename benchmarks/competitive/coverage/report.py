@@ -25,8 +25,15 @@ def summarize(rows, cases, engines, diagnostics=()):
             base = "stock314" if mode == "cinder" else "stock"
             a = [samples[case, base, i] for i in blocks]
             b = [samples[case, mode, i] for i in blocks]
-            row = dict(case=case, mode=mode, base=base,
-                       parity=len({r[k] for r in a+b for k in ("digest", "first_digest")}) == 1)
+            if case == "polars" and all("semantic_parity" in r for r in a + b):
+                all_vals = [r[k] for r in a + b for k in ("polars_first", "polars_last")]
+                parity = (all(r["semantic_parity"] and r["polars_max_err"] <= 1e-12 for r in a + b)
+                          and all(len(v) == 40 for v in all_vals)
+                          and max(abs(x - y) for v in all_vals for x, y in zip(all_vals[0], v)) <= 1e-11)
+            else:
+                parity = all(len({r[k] for r in (x, y) for k in ("digest", "first_digest")}) == 1
+                             for x, y in zip(a, b))
+            row = dict(case=case, mode=mode, base=base, parity=parity)
             for key in ("process_ns", "warm_ns", "cpu_ns", "first_ns", "rss_kib", "install_ns"):
                 row[key] = round(median(r[key] for r in b), 2)
                 if key != "install_ns":
@@ -57,13 +64,19 @@ def tables(rows, cases, modes):
 
 
 if __name__ == "__main__":
+    import sys
+    sources = sys.argv[1:] or (["repeat"] if (HERE / "repeat.jsonl.gz").exists() else ["pairs"])
     modes = ("stock", "wheel", "main", "off", "on")
-    paired = load("pairs")
-    paired.extend(dict(r, block=r["block"] + 3) for r in load("repeat"))
+    paired = []
+    offset = 0
+    for src in sources:
+        chunk = load(src)
+        paired.extend(dict(r, block=r["block"] + offset) for r in chunk)
+        offset += 1 + max(r["block"] for r in chunk)
     rows = list(summarize(paired, PYTHON + LIBRARIES + CONTROLS, modes, load("diagnostics")))
     save("paired.csv", rows)
     print("mode, count, warm/process/first/CPU/RSS ratios")
-    for cases in (PYTHON, LIBRARIES, CONTROLS):
+    for cases in (PYTHON + LIBRARIES, PYTHON, LIBRARIES, CONTROLS):
         tables(rows, cases, modes)
     unsupported = [r["case"] for r in rows if r["mode"] == "on" and not r["warm_hits"]]
     tables(rows, unsupported, modes)

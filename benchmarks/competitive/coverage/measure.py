@@ -73,7 +73,35 @@ def worker(case, mode, diagnostic):
         result.update(compiled=len(cinderx.jit.get_compiled_functions()))
     digest = lambda v: hashlib.sha256(repr(v).encode()).hexdigest()
     result.update(first_digest=digest(first), digest=digest(last))
+    if case == "polars":
+        result.update(_polars_semantic(first, last))
     return result
+
+
+def _polars_semantic(first, last):
+    import math
+    samples = [[] for _ in range(40)]
+    rng = random.Random(3024)
+    for _ in range(12000):
+        samples[rng.randrange(40)].append(rng.random() * 80)
+    ref = [math.fsum(xs) / len(xs) for xs in samples]
+
+    def check(data):
+        ok = (isinstance(data, list) and len(data) == 40
+              and all(isinstance(r, dict) and tuple(r.keys()) == ("hours", "rate")
+                      and r["hours"] == i and isinstance(r["rate"], float)
+                      for i, r in enumerate(data)))
+        if not ok:
+            return False, float("inf"), []
+        vals = [r["rate"] for r in data]
+        err = max(abs(v - ref[i]) for i, v in enumerate(vals))
+        return err <= 1e-12, err, vals
+
+    ok1, err1, v1 = check(first)
+    ok2, err2, v2 = check(last)
+    return dict(semantic_parity=bool(ok1 and ok2),
+                polars_max_err=max(err1, err2),
+                polars_first=v1, polars_last=v2)
 
 
 def main():
