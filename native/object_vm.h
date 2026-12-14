@@ -2,8 +2,7 @@
  *
  * Accelerates general object-oriented Python functions and methods:
  * - Guarded slot and shared-dict attribute loads and stores (4-entry MTF PIC,
- *   monomorphic-first 1-compare tp_version_tag check, direct scalar unboxing,
- *   and sole-owner PyFloat in-place reuse)
+ *   monomorphic-first tp_version_tag check, identity-preserving values)
  * - Fused global+class-const loads (`OVM_LOAD_GLOBAL_ATTR`) with zero refcount traffic
  * - Guarded speculative method inlining (`OVM_GUARD_METHOD`) supporting polymorphic
  *   inherited-method guards (4-entry MTF) with exact fallback to `OVM_CALL_METHOD`
@@ -377,6 +376,40 @@ static inline void ov_set_i64(ObjVal *slot, int64_t x) {
         slot->bits = (uint64_t)x;
         slot->tag = OV_I64;
     }
+}
+
+/* An unboxed number cannot acquire two independent Python identities.
+ * Retain scalar temporaries only for a single immediate use that kills the
+ * register. Otherwise materialize at the producer, before a copy or escape.
+ * CPython 3.12 also interns -5..256, so those integers can never split. */
+static inline int ov_single_use(const ObjOp *next, const ObjOp *end, uint8_t dst) {
+    return next < end && next->dst == dst &&
+           (next->op == OVM_BINOP || next->op == OVM_CMP) &&
+           ((next->a == dst) != (next->b == dst));
+}
+
+static inline int ov_publish_i64(ObjVal *regs, uint8_t dst, const ObjOp *next,
+                                 const ObjOp *end, int64_t value) {
+    if ((value >= -5 && value <= 256) || ov_single_use(next, end, dst)) {
+        ov_set_i64(&regs[dst], value);
+    } else {
+        PyObject *obj = PyLong_FromLongLong(value);
+        if (!obj) return 0;
+        ov_set_obj_steal(&regs[dst], obj);
+    }
+    return 1;
+}
+
+static inline int ov_publish_f64(ObjVal *regs, uint8_t dst, const ObjOp *next,
+                                 const ObjOp *end, double value) {
+    if (ov_single_use(next, end, dst)) {
+        ov_set_f64(&regs[dst], value);
+    } else {
+        PyObject *obj = PyFloat_FromDouble(value);
+        if (!obj) return 0;
+        ov_set_obj_steal(&regs[dst], obj);
+    }
+    return 1;
 }
 
 static inline void ov_set_bool(ObjVal *slot, int b) {
@@ -838,10 +871,6 @@ static inline int ovm_store_into_slot(PyObject **slot, const ObjVal *val_v) {
         case OV_F64: {
             double d;
             memcpy(&d, &val_v->bits, sizeof(d));
-            if (EPONA_LIKELY(old != NULL && PyFloat_CheckExact(old) && Py_REFCNT(old) == 1)) {
-                ((PyFloatObject *)old)->ob_fval = d;
-                return 1;
-            }
             PyObject *nf = PyFloat_FromDouble(d);
             if (EPONA_UNLIKELY(!nf)) return 0;
             *slot = nf;
@@ -2313,7 +2342,7 @@ ovm_next:
                         if (idx < 0) idx += sz;
                         if (EPONA_LIKELY(idx >= 0 && idx < sz)) {
                             uint8_t byte_val = (uint8_t)PyBytes_AS_STRING(cont)[idx];
-                            ov_set_i64(&regs[ins.dst], (int64_t)byte_val);
+                            if (!ov_publish_i64(regs, ins.dst, ip, end, (int64_t)byte_val)) goto error;
                             OVM_NEXT();
                         }
                     }
@@ -2376,7 +2405,7 @@ ovm_next:
                         case OVM_DIV: if (EPONA_UNLIKELY(fb == 0.0)) ok = 0; else out = fa / fb; break;
                         default: ok = 0; break;
                     }
-                    if (EPONA_LIKELY(ok)) { ov_set_f64(&regs[ins.dst], out); OVM_NEXT(); }
+                    if (EPONA_LIKELY(ok)) { if (!ov_publish_f64(regs, ins.dst, ip, end, out)) goto error; OVM_NEXT(); }
                 }
             } else {
                 int64_t ia, ib, ir = 0;
@@ -2406,7 +2435,7 @@ ovm_next:
                             break;
                         default: ok = 0; break;
                     }
-                    if (EPONA_LIKELY(ok)) { ov_set_i64(&regs[ins.dst], ir); OVM_NEXT(); }
+                    if (EPONA_LIKELY(ok)) { if (!ov_publish_i64(regs, ins.dst, ip, end, ir)) goto error; OVM_NEXT(); }
                 }
             }
             if (!ovm_binop_slow(sub, (uint8_t)ins.extra, av, bv, &regs[ins.dst])) goto error;
@@ -2423,14 +2452,14 @@ ovm_next:
             if (ins.aux == OVM_NEG) {
                 if (ov_is_exact_float(sv)) {
                     double d;
-                    if (ov_as_f64(sv, &d)) { ov_set_f64(&regs[ins.dst], -d); OVM_NEXT(); }
+                    if (ov_as_f64(sv, &d)) { if (!ov_publish_f64(regs, ins.dst, ip, end, -d)) goto error; OVM_NEXT(); }
                 } else {
                     int64_t iv;
-                    if (ov_as_i64(sv, &iv) && iv != INT64_MIN) { ov_set_i64(&regs[ins.dst], -iv); OVM_NEXT(); }
+                    if (ov_as_i64(sv, &iv) && iv != INT64_MIN) { if (!ov_publish_i64(regs, ins.dst, ip, end, -iv)) goto error; OVM_NEXT(); }
                 }
             } else if (ins.aux == OVM_INVERT) {
                 int64_t iv;
-                if (ov_as_i64(sv, &iv)) { ov_set_i64(&regs[ins.dst], ~iv); OVM_NEXT(); }
+                if (ov_as_i64(sv, &iv)) { if (!ov_publish_i64(regs, ins.dst, ip, end, ~iv)) goto error; OVM_NEXT(); }
             }
             PyObject *o = ov_to_new_ref(sv);
             if (!o) goto error;
@@ -2602,12 +2631,12 @@ ovm_next:
                     fn == ic->target_ptr && argc == 1) {
                     double x;
                     if (EPONA_LIKELY(ov_as_f64(&regs[ins.b], &x))) {
-                        if (ic->kind != OVM_CALL_MATH_SQRT || x >= 0.0) {
+                        if (isfinite(x) && (ic->kind != OVM_CALL_MATH_SQRT || x >= 0.0)) {
                             double y = (ic->kind == OVM_CALL_MATH_SIN) ? sin(x)
                                      : (ic->kind == OVM_CALL_MATH_COS) ? cos(x)
                                      : (ic->kind == OVM_CALL_MATH_SQRT) ? sqrt(x)
                                      : fabs(x);
-                            if (ins.dst != 255) ov_set_f64(&regs[ins.dst], y);
+                            if (ins.dst != 255 && !ov_publish_f64(regs, ins.dst, ip, end, y)) goto error;
                             OVM_NEXT();
                         }
                     }
@@ -2625,7 +2654,7 @@ ovm_next:
                     else if (PyUnicode_CheckExact(x)) sz = PyUnicode_GET_LENGTH(x);
                     else if (PyBytes_CheckExact(x)) sz = PyBytes_GET_SIZE(x);
                     if (sz >= 0) {
-                        if (ins.dst != 255) ov_set_i64(&regs[ins.dst], (int64_t)sz);
+                        if (ins.dst != 255 && !ov_publish_i64(regs, ins.dst, ip, end, (int64_t)sz)) goto error;
                         OVM_NEXT();
                     }
                 }
@@ -2648,7 +2677,7 @@ ovm_next:
                     } else {
                         int64_t iv;
                         if (ov_as_i64(&regs[ins.b], &iv)) {
-                            if (ins.dst != 255) ov_set_i64(&regs[ins.dst], iv);
+                            if (ins.dst != 255 && !ov_publish_i64(regs, ins.dst, ip, end, iv)) goto error;
                             OVM_NEXT();
                         }
                     }
@@ -2764,7 +2793,7 @@ ovm_next:
                 }
             } else if (it->kind == 3) {
                 if (EPONA_LIKELY(it->step > 0 ? (it->cur < it->stop) : (it->cur > it->stop))) {
-                    ov_set_i64(&regs[ins.dst], it->cur);
+                    if (!ov_publish_i64(regs, ins.dst, ip, end, it->cur)) goto error;
                     it->cur += it->step;
                 } else {
                     it->kind = 0;

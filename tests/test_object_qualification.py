@@ -233,3 +233,33 @@ def test_bitwise_boolean_results_and_overflow(runtime):
         assert both is (a & b) and either is (a | b) and one is (a ^ b)
         assert values == [x + 1, x * 3, x - 1]
     assert hits(compute)
+
+
+def test_arithmetic_alias_survives_store_copy_and_return(runtime):
+    def compute(obj, v):
+        a = obj.x + v
+        obj.x = a
+        b = a
+        return a, b, a is obj.x, a is b
+
+    for x in (1.5, 10000, 2**90, float("nan")):
+        before = hits(compute)
+        for _ in range(300):
+            obj = Box(x)
+            a, b, stored, copied = compute(obj, 3)
+            assert a is b is obj.x and stored and copied
+        assert hits(compute) > before
+
+
+def test_nonfinite_math_exception_after_mutation(runtime):
+    def sine(obj):
+        obj.x += 1
+        return math.sin(obj.x)
+
+    for _ in range(5):
+        assert sine(Box(0.0)) == math.sin(1.0)
+    assert hits(sine)
+    for _ in range(10):
+        with pytest.raises(ValueError) as exc:
+            sine(Box(math.inf))
+        assert exc.value.args == ("math domain error",)

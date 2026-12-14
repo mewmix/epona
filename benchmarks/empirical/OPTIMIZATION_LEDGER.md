@@ -910,3 +910,7 @@ All 570 frozen, 108 object and 270 holdout timings and 162 diagnostic workers ma
 ### Portable dispatch
 
 The conditional C switch backend had relied on GNU checked-arithmetic intrinsics and could break out of an inner switch, converting boolean bitwise results to integers. Use a shared next-instruction label and delegate arithmetic lacking overflow checks to the per-operation Python path. Forced portable dispatch on GCC passed 26 tests including signed boundaries and boolean identity. This does not verify an MSVC build.
+
+### Identity after arithmetic
+
+A new reproducer showed that storing and returning an arithmetic result twice materialized distinct floats on native calls (including on 12844c5). Materialize once at the producer unless the immediately following binary/comparison instruction consumes and overwrites the register exactly once or the value is a CPython cached small integer. Remove float object mutation and delegate nonfinite math calls to CPython to preserve domain exceptions. All 28 Object VM and pipeline tests passed. Prior timing archives remain historical evidence and require a new frontier measurement.
