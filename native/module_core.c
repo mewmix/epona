@@ -7,6 +7,11 @@
 #include "set_batch.h"
 #include "aggregate.h"
 
+extern int za_record_step(void *, const void *, size_t);
+static PyObject *py_record_step(PyObject *module, PyObject *unused) {
+    return PyCapsule_New((void *)za_record_step, "epona.record_step.v1", NULL);
+}
+
 extern void za_fold_column(EponaAggregate *, size_t);
 extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int, const int64_t *);
 extern int za_convolve_i64_fast(const int64_t *a, size_t na, const int64_t *b, size_t nb,
@@ -3734,6 +3739,7 @@ static PyMethodDef module_methods[] = {
     {"_set_pairs", py_set_pairs, METH_VARARGS, NULL},
     {"_set_batch", py_set_batch, METH_VARARGS, NULL},
     {"_set_choice", py_set_choice, METH_VARARGS, NULL},
+    {"_record_step", py_record_step, METH_NOARGS, NULL},
     {"_aggregate_region", py_aggregate_region, METH_VARARGS, NULL},
     {"_set_region", py_set_region, METH_VARARGS, NULL},
     {"prepared_counts", py_prepared_counts, METH_NOARGS, NULL},

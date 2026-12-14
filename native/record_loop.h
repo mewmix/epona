@@ -1,0 +1,217 @@
+/* CPython 3.12 storage adapter for bounded complete loops. No Python objects
+ * cross into the Zig scalar program. Names and constants are immutable. */
+#if EPONA_PY_312
+typedef struct { uint64_t bits, integer; } RecordValue;
+typedef struct { uint8_t op, dst, lhs, rhs; } RecordOp;
+typedef int (*RecordStep)(void *, const void *, size_t);
+typedef struct {
+    ZaCtxKernel kernel;
+    RecordStep step;
+    RecordValue initial[32];
+    RecordOp program[48];
+    LookupField fields[8];
+    PyObject *keys, *receiver, *method, *method_code, *method_name;
+    const PyDictKeysObject *method_keys;
+    Py_ssize_t entries, shadow_index;
+    unsigned int version;
+    Py_ssize_t width, count, body, length, result;
+    int kind; /* 0 instance, 1 exact dict, 2 exact tuple */
+} RecordPlan;
+
+static int record_number(PyObject *value, RecordValue *out) {
+    if (!value) return 0;
+    if (PyFloat_CheckExact(value)) {
+        double n = PyFloat_AS_DOUBLE(value);
+        memcpy(&out->bits, &n, sizeof(n));
+        out->integer = 0;
+    } else if (PyLong_CheckExact(value) && _PyLong_IsCompact((PyLongObject *)value)) {
+        out->bits = (uint64_t)_PyLong_CompactValue((PyLongObject *)value);
+        out->integer = 1;
+    } else if (PyBool_Check(value)) {
+        out->bits = value == Py_True;
+        out->integer = 1;
+    } else return 0;
+    return 1;
+}
+
+/* A Python function is a non-data descriptor. Prove absence of an instance
+ * override even if another row has grown the class's shared keys. */
+static int record_unshadowed(PyObject *row, const RecordPlan *plan) {
+    PyTypeObject *type = Py_TYPE(row);
+    if (!type->tp_dictoffset) return 1;
+    if (!lookup_has_shared_values(type)) return 0;
+    PyDictOrValues storage = *_PyObject_DictOrValuesPointer(row);
+    if (!_PyDictOrValues_IsValues(storage)) {
+        PyObject *dict = _PyDictOrValues_GetDict(storage);
+        return lookup_is_unicode_dict(dict) && !PyDict_GetItemWithError(dict, plan->method_name) && !PyErr_Occurred();
+    }
+    PyDictKeysObject *keys = ((PyHeapTypeObject *)type)->ht_cached_keys;
+    if (!keys || keys != plan->method_keys || keys->dk_nentries != plan->entries) return 0;
+    return plan->shadow_index < 0 || !_PyDictOrValues_GetValues(storage)->values[plan->shadow_index];
+}
+
+static PyObject *run_record_loop(const void *context, PyObject *const *args, Py_ssize_t nargs,
+                                 PyObject *globals, int *guard_failed) {
+    const RecordPlan *plan = context;
+    Py_ssize_t n = nargs == 1 ? exact_sequence_size(args[0]) : -1;
+    if (n < EPONA_MIN_RECORD_ROWS || n > EPONA_MAX_RECORD_ROWS) goto miss;
+    PyThreadState *ts = PyThreadState_Get();
+    struct _gc_runtime_state *gc = &ts->interp->gc;
+    if ((gc->callbacks && PyList_GET_SIZE(gc->callbacks)) || !epona_c_stack_has_headroom(ts)) goto miss;
+    int list = PyList_CheckExact(args[0]);
+    PyTypeObject *type = Py_TYPE(set_row_at(args[0], list, 0));
+    if (!plan->kind && ((PyObject *)type != PyWeakref_GET_OBJECT(plan->receiver) ||
+                        type->tp_version_tag != plan->version)) goto miss;
+    if (plan->method) {
+        PyObject *method = PyWeakref_GET_OBJECT(plan->method);
+        PyObject *code = PyWeakref_GET_OBJECT(plan->method_code);
+        if (!PyFunction_Check(method) || PyFunction_GET_CODE(method) != code ||
+            ((PyFunctionObject *)method)->vectorcall != g_default_func_vectorcall ||
+            epona_monitoring_active(PyThreadState_Get(), (PyCodeObject *)code)) goto miss;
+    }
+    RecordValue regs[32];
+    memcpy(regs, plan->initial, sizeof(regs));
+    for (Py_ssize_t i = 0; i < n; ++i) {
+        PyObject *row = set_row_at(args[0], list, i);
+        if (plan->kind == 1) {
+            if (!lookup_is_unicode_dict(row)) goto miss;
+        } else if (plan->kind == 2) {
+            if (!PyTuple_CheckExact(row) || PyTuple_GET_SIZE(row) != plan->width) goto miss;
+        } else if (Py_TYPE(row) != type ||
+                   (plan->method && !record_unshadowed(row, plan))) goto miss;
+        for (Py_ssize_t j = 0; j < plan->count; ++j) {
+            const LookupField *field = &plan->fields[j];
+            PyObject *v;
+            if (plan->kind == 1) {
+                PyDictObject *d = (PyDictObject *)row;
+                PyDictUnicodeEntry *items = DK_UNICODE_ENTRIES(d->ma_keys);
+                Py_ssize_t k = field->index;
+                if (!d->ma_values && k >= 0 && k < d->ma_keys->dk_nentries && items[k].me_key == field->name)
+                    v = items[k].me_value;
+                else v = PyDict_GetItemWithError(row, field->name);
+            }
+            else if (plan->kind == 2) v = PyTuple_GET_ITEM(row, j);
+            else v = lookup_instance_field(field, row);
+            if (!record_number(v, &regs[j])) goto miss;
+        }
+        if (!plan->step(regs, plan->program, plan->body)) goto miss;
+    }
+    if (!plan->step(regs, plan->program + plan->body, plan->length - plan->body)) goto miss;
+    RecordValue result = regs[plan->result];
+    /* An untouched accumulator may be the original constant object. */
+    if (result.integer || (!plan->initial[plan->result].integer &&
+                           result.bits == plan->initial[plan->result].bits)) goto miss;
+    double number;
+    memcpy(&number, &result.bits, sizeof(number));
+    return PyFloat_FromDouble(number);
+miss:
+    PyErr_Clear();
+    *guard_failed = 1;
+    return NULL;
+}
+
+static void release_record_plan(RecordPlan *plan) {
+    Py_XDECREF(plan->keys);
+    Py_XDECREF(plan->receiver);
+    Py_XDECREF(plan->method);
+    Py_XDECREF(plan->method_name);
+    Py_XDECREF(plan->method_code);
+    PyMem_Free(plan);
+}
+
+static void free_record_loop(PyObject *capsule) {
+    RecordPlan *plan = PyCapsule_GetPointer(capsule, "epona.ctx_native_fn");
+    if (plan) release_record_plan(plan);
+}
+
+static PyObject *py_record_method(PyObject *self, PyObject *args) {
+    PyObject *row, *name;
+    if (!PyArg_ParseTuple(args, "OO", &row, &name)) return NULL;
+    PyTypeObject *type = Py_TYPE(row);
+    if (!PyUnicode_CheckExact(name) || type->tp_getattro != PyObject_GenericGetAttr ||
+        !lookup_safe_mro(type)) Py_RETURN_NONE;
+    PyObject *fn = _PyType_Lookup(type, name);
+    if (!fn || !PyFunction_Check(fn)) Py_RETURN_NONE;
+    return Py_NewRef(fn);
+}
+
+static PyObject *py_record_loop(PyObject *self, PyObject *args) {
+    PyObject *step, *row, *keys, *initial, *ops, *name, *fn, *code;
+    Py_ssize_t body, result;
+    int kind;
+    if (!PyArg_ParseTuple(args, "OOiOOOnnOOO", &step, &row, &kind, &keys, &initial, &ops,
+                          &body, &result, &name, &fn, &code)) return NULL;
+    if (!PyCapsule_IsValid(step, "epona.record_step.v1") || kind < 0 || kind > 2 ||
+        !PyTuple_CheckExact(keys) || !PyTuple_CheckExact(initial) || !PyBytes_CheckExact(ops) ||
+        PyTuple_GET_SIZE(initial) != 32 || !PyTuple_GET_SIZE(keys) || PyTuple_GET_SIZE(keys) > 8 ||
+        PyBytes_GET_SIZE(ops) > 48 * 4 || PyBytes_GET_SIZE(ops) % 4 ||
+        body <= 0 || body > PyBytes_GET_SIZE(ops)/4 || result < 0 || result >= 32) Py_RETURN_NONE;
+    RecordPlan *p = PyMem_Calloc(1, sizeof(*p));
+    if (!p) return PyErr_NoMemory();
+    p->step = (RecordStep)PyCapsule_GetPointer(step, "epona.record_step.v1");
+    p->count = p->width = PyTuple_GET_SIZE(keys);
+    p->keys = Py_NewRef(keys);
+    p->result = result;
+    p->kind = kind;
+    p->body = body;
+    p->length = PyBytes_GET_SIZE(ops)/4;
+    memcpy(p->program, PyBytes_AS_STRING(ops), PyBytes_GET_SIZE(ops));
+    for (int j = 0; j < 32; ++j)
+        if (!record_number(PyTuple_GET_ITEM(initial, j), &p->initial[j])) goto fail;
+    for (int j = 0; j < p->length; ++j) {
+        RecordOp op = p->program[j];
+        if (op.op > 6 || op.lhs >= 32 || op.rhs >= 32) goto fail;
+        if (op.op == 4 || op.op == 5) {
+            if (op.dst <= j || op.dst > body) goto fail;
+        } else if (op.dst < 8 || op.dst >= 32) goto fail;
+    }
+    PyTypeObject *type = Py_TYPE(row);
+    if (!kind) {
+        if (type->tp_getattro != PyObject_GenericGetAttr || !lookup_safe_mro(type)) goto fail;
+        p->receiver = PyWeakref_NewRef((PyObject *)type, NULL);
+        if (!p->receiver) goto fail;
+        if (name != Py_None) {
+            if (!PyUnicode_CheckExact(name) || !PyFunction_Check(fn) || !PyCode_Check(code) ||
+                PyFunction_GET_CODE(fn) != code || _PyType_Lookup(type, name) != fn) goto fail;
+            p->method = PyWeakref_NewRef(fn, NULL);
+            p->method_code = PyWeakref_NewRef(code, NULL);
+            p->method_name = Py_NewRef(name);
+            if (!p->method || !p->method_code || _PyType_Lookup(type, name) != fn) goto fail;
+            if (lookup_has_shared_values(type)) {
+                PyDictKeysObject *keys = ((PyHeapTypeObject *)type)->ht_cached_keys;
+                if (!keys || !DK_IS_UNICODE(keys)) goto fail;
+                p->method_keys = keys;
+                p->entries = keys->dk_nentries;
+                p->shadow_index = -1;
+                PyDictUnicodeEntry *entries = DK_UNICODE_ENTRIES(keys);
+                for (Py_ssize_t j = 0; j < p->entries; ++j) {
+                    PyObject *key = entries[j].me_key;
+                    if (key && PyUnicode_Compare(key, name) == 0) p->shadow_index = j;
+                }
+            }
+        }
+    }
+    for (int j = 0; j < p->count; ++j) {
+        PyObject *key = PyTuple_GET_ITEM(keys, j);
+        if (!PyUnicode_CheckExact(key)) goto fail;
+        p->fields[j].name = key;
+        if (kind == 1) {
+            if (!lookup_is_unicode_dict(row)) goto fail;
+            PyDictKeysObject *table = ((PyDictObject *)row)->ma_keys;
+            p->fields[j].index = -1;
+            for (Py_ssize_t k = 0; k < table->dk_nentries && k < 32; ++k)
+                if (DK_UNICODE_ENTRIES(table)[k].me_key == key) p->fields[j].index = k;
+        }
+        if (!kind && !plan_lookup_field(&p->fields[j], type, key)) goto fail;
+    }
+    p->version = type->tp_version_tag;
+    if (!kind && (!p->version || type->tp_getattro != PyObject_GenericGetAttr)) goto fail;
+    p->kernel = (ZaCtxKernel){run_record_loop, p};
+    PyObject *capsule = PyCapsule_New(p, "epona.ctx_native_fn", free_record_loop);
+    if (capsule) return capsule;
+fail:
+    release_record_plan(p);
+    if (PyErr_Occurred()) return NULL;
+    Py_RETURN_NONE;
+}
+#endif

@@ -151,6 +151,12 @@ class Tier3Pipeline:
         if math_only:
             return
 
+        if (self.config.enable_record_loops and hasattr(hook, "_record_loop") and
+                len(sample_args) == 1 and (type(sample_args[0]) is list or type(sample_args[0]) is tuple) and
+                128 <= len(sample_args[0]) <= 262144 and
+                self._attach_record_loop(code, sample_args[0], f_globals, f_builtins, full_name)):
+            return
+
         if (self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate")
                 and hook._guarded_lookup_candidate(code)
                 and self._attach_guarded_lookup(code, sample_args, f_globals, f_builtins, full_name)):
@@ -804,6 +810,25 @@ class Tier3Pipeline:
         ))
         return True
 
+    def _attach_record_loop(self, code, rows, namespace, builtins, full_name):
+        started = time.perf_counter()
+        from epona.tier3.record_loop import prepare
+
+        capsule = prepare(code, rows[0])
+        if capsule is None:
+            return False
+        hook.attach_native_capsule(code, capsule, namespace, builtins, arg_types=(type(rows),))
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_kernel_matches += 1
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=("records",), compile_ms=elapsed,
+            optimizations=("kernel:core.record_loop",),
+            reason="Guarded record projection with ordered scalar updates"))
+        return True
+
     def _attach_guarded_lookup(self, code, args, namespace, builtin_namespace, full_name):
         from epona.tier3.lifter import lift_guarded_lookup
 
@@ -896,6 +921,8 @@ class Tier3Pipeline:
                if hasattr(hook, "_set_provider") else {}),
             **({"guarded_objects": True}
                if self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate") else {}),
+            **({"record_loops": True}
+               if self.config.enable_record_loops and hasattr(hook, "_record_loop") else {}),
             **({"partial_execution": True} if self._partial_enabled() else {}),
             **({"admission_diagnostics": True} if audited else {}),
         )

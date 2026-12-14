@@ -90,7 +90,11 @@ static int plan_lookup_field(LookupField *field, PyTypeObject *type, PyObject *n
     PyObject *attribute = _PyType_Lookup(type, name);
     field->name = name;
     field->index = -1;
-    if (attribute) {
+    /* Dataclass defaults can also be inert class attributes. Require an
+     * instance value on every execution, never substitute the default. */
+    if (attribute && attribute != Py_None && !PyBool_Check(attribute) &&
+        !PyFloat_CheckExact(attribute) && !PyLong_CheckExact(attribute) &&
+        !PyUnicode_CheckExact(attribute)) {
         if (Py_TYPE(attribute) != &PyMemberDescr_Type) return 0;
         const PyMemberDef *member = ((PyMemberDescrObject *)attribute)->d_member;
         if (!PyType_IsSubtype(type, PyDescr_TYPE(attribute)) || member->flags ||
