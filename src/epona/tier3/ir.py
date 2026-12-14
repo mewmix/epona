@@ -89,6 +89,7 @@ class IRFunction:
         "lift_assumptions", "stream_inputs", "inlined_calls", "uses_builtins",
         "has_loop", "is_recursive", "can_release_gil", "optimizations_applied",
         "reg_types", "next_reg", "virtual_objects", "record_layout", "record_keys",
+        "semantic",
     )
 
     def __init__(
@@ -136,6 +137,7 @@ class IRFunction:
         self.record_layout = ()
         self.record_keys = ()
         self.virtual_objects: set[str] = set()
+        self.semantic = None
         self.next_reg = next_reg
 
     def new_reg(self, ty: TypeKind) -> int:

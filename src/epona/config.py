@@ -83,6 +83,9 @@ class AccelConfig:
         "enable_object_vm",
         "enable_normalized_convolution",
         "enable_partial_execution",
+        "enable_semantic_ir",
+        "enable_semantic_rewrites",
+        "enable_incremental",
         "enable_gil_release",
         "gil_release_min_work",
         "measure_native_time",
@@ -123,6 +126,9 @@ class AccelConfig:
         enable_object_vm=False,
         enable_normalized_convolution=False,
         enable_partial_execution=False,
+        enable_semantic_ir=True,
+        enable_semantic_rewrites=True,
+        enable_incremental=False,
         enable_gil_release=True,
         gil_release_min_work=2048,
         measure_native_time=False,
@@ -161,6 +167,9 @@ class AccelConfig:
         self.enable_object_vm = enable_object_vm
         self.enable_normalized_convolution = enable_normalized_convolution
         self.enable_partial_execution = enable_partial_execution
+        self.enable_semantic_ir = enable_semantic_ir
+        self.enable_semantic_rewrites = enable_semantic_rewrites
+        self.enable_incremental = enable_incremental
         self.enable_gil_release = enable_gil_release
         self.gil_release_min_work = gil_release_min_work
         self.measure_native_time = measure_native_time

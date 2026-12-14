@@ -4064,6 +4064,57 @@ static PyObject *py_try_exact_float_ss(PyObject *m, PyObject *data) {
     return out;
 }
 
+extern PyObject *za_sliding_window_i64(PyObject *module, PyObject *seq_obj, PyObject *k_obj, int op);
+extern PyObject *za_sliding_window_f64(PyObject *module, PyObject *seq_obj, PyObject *k_obj, int op);
+extern PyObject *za_spatial_range_count_2d_i64(PyObject *module, PyObject *pts_obj, PyObject *qs_obj, PyObject *r2_obj);
+extern PyObject *za_subset_zeta_i64(PyObject *module, PyObject *seq_obj);
+extern PyObject *za_hamming_bytes(PyObject *module, PyObject *a_obj, PyObject *b_obj);
+extern PyObject *za_edit_distance_bytes(PyObject *module, PyObject *a_obj, PyObject *b_obj);
+extern void za_hardware_caps(int *out_arch, int *out_vec_u8, int *out_vec_i64, int *out_l1_kib);
+
+static PyObject *py_sliding_window_i64(PyObject *module, PyObject *args) {
+    PyObject *seq = NULL, *k_obj = NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "OOi", &seq, &k_obj, &op)) return NULL;
+    return za_sliding_window_i64(module, seq, k_obj, op);
+}
+
+static PyObject *py_sliding_window_f64(PyObject *module, PyObject *args) {
+    PyObject *seq = NULL, *k_obj = NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "OOi", &seq, &k_obj, &op)) return NULL;
+    return za_sliding_window_f64(module, seq, k_obj, op);
+}
+
+static PyObject *py_spatial_range_count_2d_i64(PyObject *module, PyObject *args) {
+    PyObject *pts = NULL, *qs = NULL, *r2 = NULL;
+    if (!PyArg_ParseTuple(args, "OOO", &pts, &qs, &r2)) return NULL;
+    return za_spatial_range_count_2d_i64(module, pts, qs, r2);
+}
+
+static PyObject *py_subset_zeta_i64(PyObject *module, PyObject *arg) {
+    return za_subset_zeta_i64(module, arg);
+}
+
+static PyObject *py_hamming_bytes(PyObject *module, PyObject *args) {
+    PyObject *a = NULL, *b = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
+    return za_hamming_bytes(module, a, b);
+}
+
+static PyObject *py_edit_distance_bytes(PyObject *module, PyObject *args) {
+    PyObject *a = NULL, *b = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
+    return za_edit_distance_bytes(module, a, b);
+}
+
+static PyObject *py_hardware_caps(PyObject *module, PyObject *Py_UNUSED(ignored)) {
+    (void)module;
+    int arch = 0, vec_u8 = 16, vec_i64 = 2, l1_kib = 32;
+    za_hardware_caps(&arch, &vec_u8, &vec_i64, &l1_kib);
+    return Py_BuildValue("(iiii)", arch, vec_u8, vec_i64, l1_kib);
+}
+
 static PyMethodDef module_methods[] = {
     {"compile_schema", py_compile_schema, METH_VARARGS, "Compile recursive runtime schema descriptor."},
     {"compile_binary_schema", py_compile_binary_schema, METH_VARARGS, "Compile generalized binary layout descriptor."},
@@ -4098,6 +4149,13 @@ static PyMethodDef module_methods[] = {
     {"_groupby_i64", py_groupby_i64, METH_VARARGS, NULL},
     {"_fused_filter_map_i64", py_fused_filter_map_i64, METH_VARARGS, NULL},
     {"_fused_zip_affine_i64", py_fused_zip_affine_i64, METH_VARARGS, NULL},
+    {"_sliding_window_i64", py_sliding_window_i64, METH_VARARGS, "O(n) monotone-deque sliding window sum/max/min over exact i64 sequence."},
+    {"_sliding_window_f64", py_sliding_window_f64, METH_VARARGS, "O(n) monotone-deque sliding window max/min over finite f64 sequence."},
+    {"_spatial_range_count_2d_i64", py_spatial_range_count_2d_i64, METH_VARARGS, "2D spatial grid radius range count over exact i64 points."},
+    {"_subset_zeta_i64", py_subset_zeta_i64, METH_O, "Exact i64 subset zeta (SOS DP) butterfly transform."},
+    {"_hamming_bytes", py_hamming_bytes, METH_VARARGS, "Bit-parallel SIMD Hamming distance over bytes/bytearray/ASCII str."},
+    {"_edit_distance_bytes", py_edit_distance_bytes, METH_VARARGS, "Myers bit-parallel Levenshtein edit distance over bytes/ASCII str."},
+    {"hardware_caps", py_hardware_caps, METH_NOARGS, "Return (arch, simd_u8_lanes, simd_i64_lanes, l1_kib) hardware profile."},
     {"try_parse_decimal", py_try_parse_decimal, METH_O, NULL},
     {"try_format_decimal", py_try_format_decimal, METH_O, NULL},
     {"json_parse_decimal", py_json_parse_decimal, METH_O, NULL},

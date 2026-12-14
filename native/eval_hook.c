@@ -887,13 +887,15 @@ static int args_can_be_observed(PyCodeObject *code, PyObject *const *args, int n
     if (json_candidate(code) && nargs == code->co_argcount) return json_profitable(args,nargs);
     if (nargs == 1 && args[0] && exact_sequence_size(args[0]) >= 0 && epona_two_iterators(code))
         return 1;
-    if (nargs == 1 && args[0] && epona_scan_relational_candidate(code) && is_i64_pair_seq(args[0]))
+    if (nargs == 1 && args[0] &&
+        (epona_scan_relational_candidate(code) || epona_groupby_candidate(code)) &&
+        is_i64_pair_seq(args[0]))
         return 1;
     if (nargs == 3 && args[0] && args[1] && args[2] &&
         exact_sequence_size(args[0]) >= 0 && exact_sequence_size(args[1]) >= 0 &&
         ((exact_sequence_size(args[2]) >= 0 && epona_sum_generator(code)) ||
-         (PyLong_CheckExact(args[2]) && epona_two_iterators(code)))) return 1;
-    if ((nargs == 1 || (nargs == 2 && args[0] && PyType_Check(args[0]))) && args[nargs-1] &&
+         (PyLong_CheckExact(args[2]) && (epona_two_iterators(code) || epona_sum_generator(code))))) return 1;
+    if ((nargs == 1 || (nargs == 2 && args[0])) && args[nargs-1] &&
         single_size(args[nargs-1]) >= 0 && epona_sum_generator(code)) return 1;
     if (nargs == 2 && guarded_object_candidate(code)) return 1;
     if (nargs == 2 && args[0] && args[1] &&
@@ -1247,12 +1249,16 @@ static MathAdmission math_admission(PyCodeObject *code, CodeMeta *meta, PyObject
         }
         return large ? MATH_NOW : MATH_NORMAL;
     }
-    if (!record_candidate(code) && (code->co_argcount == 1 || (code->co_argcount == 2 && args[1] &&
-         exact_sequence_size(args[0]) < 0)) && (meta->flags & META_FLAG_HAS_LOOP) &&
-         epona_sum_generator(code)) {
-        Py_ssize_t n = single_size(args[code->co_argcount-1]);
+    if (!record_candidate(code) &&
+        (code->co_argcount == 1 ||
+         (code->co_argcount == 2 && args[1] &&
+          (exact_sequence_size(args[0]) < 0 || exact_sequence_size(args[1]) < 0))) &&
+        (meta->flags & META_FLAG_HAS_LOOP) && epona_sum_generator(code)) {
+        Py_ssize_t n = code->co_argcount == 1 ? single_size(args[0])
+                       : (exact_sequence_size(args[0]) < 0 ? single_size(args[1]) : single_size(args[0]));
         if (n < 0) return MATH_NORMAL;
         if (n >= 512 && n <= 262144) return MATH_NOW;
+        if (meta->call_count >= g_loop_threshold && n >= 32 && n <= 262144) return MATH_NORMAL;
         meta->flags |= META_FLAG_SMALL_BATCH;
         return MATH_WAIT;
     }
@@ -3692,7 +3698,7 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     static char *kwlist[] = {
         "code", "callable", "globals_dict", "builtins_dict",
         "arg_types", "watched_global_keys", "watch_builtins", "watched_types",
-        "elem_kinds", "batch_guard", NULL
+        "elem_kinds", "batch_guard", "closure_func", NULL
     };
     PyObject *code_obj = NULL;
     PyObject *callable = NULL;
@@ -3703,12 +3709,13 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
     int watch_builtins = 0, batch_guard = 0;
     PyObject *watched_types = Py_None;
     PyObject *elem_kinds_obj = Py_None;
+    PyObject *closure_func = Py_None;
 
     if (!PyArg_ParseTupleAndKeywords(
-            args, kwargs, "O!OOO|OOpOOi", kwlist,
+            args, kwargs, "O!OOO|OOpOOiO", kwlist,
             &PyCode_Type, &code_obj, &callable,
             &globals_dict, &builtins_dict,
-            &arg_types, &watched_global_keys, &watch_builtins, &watched_types, &elem_kinds_obj, &batch_guard)) {
+            &arg_types, &watched_global_keys, &watch_builtins, &watched_types, &elem_kinds_obj, &batch_guard, &closure_func)) {
         return NULL;
     }
 
@@ -3741,6 +3748,22 @@ static PyObject *py_attach_callable(PyObject *self, PyObject *args, PyObject *kw
         if (!meta->spec) return PyErr_NoMemory();
     }
     SpecState *spec = meta->spec;
+
+    if (closure_func != Py_None && PyFunction_Check(closure_func)) {
+        PyObject *closure = PyFunction_GetClosure(closure_func);
+        if (closure && PyTuple_Check(closure)) {
+            Py_ssize_t nc = PyTuple_GET_SIZE(closure);
+            if (nc > 0 && nc <= MAX_CLOSURE_GUARDS) {
+                spec->expected_funcobj = closure_func;
+                spec->closure_guard_count = (uint8_t)nc;
+                for (Py_ssize_t i = 0; i < nc; i++) {
+                    PyObject *cell = PyTuple_GET_ITEM(closure, i);
+                    spec->expected_cell_vals[i] = PyCell_Check(cell) ? PyCell_GET(cell) : NULL;
+                }
+                mask |= GUARD_BIT_CLOSURE;
+            }
+        }
+    }
 
     int nargs = ((PyCodeObject *)code_obj)->co_argcount;
     PicEntry *ent = find_or_alloc_pic_slot(spec, nargs, arg_types, parsed_ek, check_ek);

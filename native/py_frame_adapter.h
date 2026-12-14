@@ -1003,7 +1003,7 @@ static inline int epona_code_has_sum_name(PyCodeObject *code) {
 static inline int epona_sum_generator(PyCodeObject *code) {
 #if EPONA_HAS_FUNC_WATCHERS
     if (code->co_argcount > 8 || code->co_kwonlyargcount ||
-        code->co_nfreevars || Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 4 ||
+        code->co_nfreevars > 4 || Py_SIZE(code) > 256 || PyTuple_GET_SIZE(code->co_names) > 4 ||
         code->co_flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR | CO_ITERABLE_COROUTINE |
                           CO_VARARGS | CO_VARKEYWORDS) ||
         PyTuple_GET_SIZE(code->co_consts) < 1 || PyTuple_GET_SIZE(code->co_consts) > 8) return 0;
@@ -1090,13 +1090,18 @@ static inline int epona_groupby_candidate(PyCodeObject *code) {
     }
     PyObject *names = code->co_names;
     Py_ssize_t nnames = (names && PyTuple_Check(names)) ? PyTuple_GET_SIZE(names) : 0;
-    if (nnames > 1) return 0;
-    if (nnames == 1) {
-        PyObject *nm = PyTuple_GET_ITEM(names, 0);
-        if (!nm || !PyUnicode_CheckExact(nm) || !PyUnicode_IS_ASCII(nm) ||
-            PyUnicode_GET_LENGTH(nm) != 3 || memcmp(PyUnicode_1BYTE_DATA(nm), "get", 3) != 0) {
-            return 0;
+    if (nnames > 2) return 0;
+    if (nnames >= 1) {
+        int has_get = 0;
+        for (Py_ssize_t i = 0; i < nnames; i++) {
+            PyObject *nm = PyTuple_GET_ITEM(names, i);
+            if (nm && PyUnicode_CheckExact(nm) && PyUnicode_IS_ASCII(nm) &&
+                PyUnicode_GET_LENGTH(nm) == 3 && memcmp(PyUnicode_1BYTE_DATA(nm), "get", 3) == 0) {
+                has_get = 1;
+                break;
+            }
         }
+        if (!has_get) return 0;
     }
     const _Py_CODEUNIT *units = _PyCode_CODE(code);
     Py_ssize_t n = Py_SIZE(code);
