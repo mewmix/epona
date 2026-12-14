@@ -36,7 +36,7 @@ def compare(name, cases, diag=None):
         results = [p for p in pairs if p["mode"] == mode]
         failures = [p["case"] for p in results if not p["parity"]]
         if failures:
-            print("parity failure", mode, failures)
+            raise ValueError((name, mode, failures))
         groups = (INDEPENDENT, CONTROLS[:3], CONTROLS[3:]) if cases == FROZEN else (cases,)
         values = []
         for subset in groups:
@@ -64,7 +64,7 @@ def ablate(rows):
     save("ablation.csv", values)
 
 
-def object_metrics(pairs, diag):
+def object_metrics(pairs, diag, filename="vm-metrics.csv"):
     by_key = {(p["case"], p["mode"]): p for p in pairs}
     values = []
     for d in load(diag):
@@ -81,7 +81,7 @@ def object_metrics(pairs, diag):
                            compile_ms=d["total"]["total_compile_ms"],
                            **{k: w[k] for k in ("attr_misses", "store_misses", "method_misses",
                                                 "call_slow", "binop_slow", "cmp_slow", "ovm_skipped")}))
-    save("vm-metrics.csv", values)
+    save(filename, values)
 
 
 def startup():
@@ -103,6 +103,9 @@ if __name__ == "__main__":
     object_metrics(objects, "objects-diagnostic")
     compare("holdout-final", HOLDOUT, "holdout-diagnostic")
     if (HERE / "qualified.jsonl.gz").exists():
-        compare("qualified", FROZEN, "frozen-diagnostic")
+        compare("qualified", FROZEN, "qualified-frozen-diag")
+        _, objects = compare("qualified-objects", OBJECTS, "qualified-objects-diag")
+        object_metrics(objects, "qualified-objects-diag", "qualified-vm-metrics.csv")
+        compare("qualified-holdout", HOLDOUT, "qualified-holdout-diag")
     if (HERE / "startup.jsonl.gz").exists():
         startup()
