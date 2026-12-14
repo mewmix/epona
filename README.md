@@ -4,25 +4,40 @@
 
 Epona is a drop-in semantic optimizing runtime for CPython, powered by Zig. It automatically replaces eligible Python computations with native kernels or more efficient algorithms. No decorators, annotations or replacement interpreter. Unsupported code falls back to CPython.
 
-## Quickstart
+## Install & run
 
-Download the matching wheel from [GitHub Releases](https://github.com/mewmix/epona/releases). Example for CPython 3.12 on Windows x64; substitute your downloaded filename.
+Requires [uv](https://docs.astral.sh/uv/). No Zig or compiler needed.
+
+From your project directory (Windows x64, Python 3.12 example):
 
 ```bash
-uv add ./epona-0.1.0.dev32-cp312-cp312-win_amd64.whl
+uv add "https://github.com/mewmix/epona/releases/download/v0.1.0.dev32/epona-0.1.0.dev32-cp312-cp312-win_amd64.whl"
 uv run epona app.py
 ```
 
-Or install the matching wheel with pip and run `epona app.py`.
+For Linux, macOS, ARM64 or other Python versions, copy the matching wheel URL from [Releases](https://github.com/mewmix/epona/releases). Release notes include ready-to-run commands. Use `uv init` first if starting a new project, or `python -m pip install <wheel-url>` in an existing environment without uv.
 
-Use Epona directly in Python:
+Programmatic activation:
 
 ```python
 import epona
 epona.install()
 ```
 
-**No Zig required** for precompiled kernels. Install `ziglang==0.14.1` only if you want new JIT specializations.
+## Quick benchmark
+
+Save as `bench.py`:
+
+```python
+def squares(n):
+    return sum(i * i for i in range(n))
+```
+
+```bash
+uv run epona lab bench.py:squares --args "[100000]" --calls 20
+```
+
+Compares stock CPython against Epona in three fresh process pairs, checks output digests, and reports first-call and warm timings, speedup and native hits. No Zig required. Replace the file, function and JSON arguments with your own repeatable workload.
 
 ## Performance
 
@@ -62,7 +77,7 @@ uv run python -m pytest
 uv run python benchmarks/run_benchmarks.py
 ```
 
-Source builds require Zig 0.14.1 and platform C/C++ build tools. Main CI runs regression tests and publishes versioned GitHub prereleases; PyPI publishing is not enabled.
+Source builds require Zig 0.14.1 and platform C/C++ build tools. Add `--zig-jit` to the lab command with Zig installed to benchmark optional JIT compilation. Main CI runs regression tests and publishes versioned GitHub prereleases; PyPI publishing is not enabled.
 
 ## Documentation
 
