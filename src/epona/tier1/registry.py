@@ -140,8 +140,13 @@ class _WrappingLoader:
         return None
 
     def exec_module(self, module: Any) -> None:
+        if module.__spec__.loader is self:
+            module.__spec__.loader = self._inner
+        if module.__loader__ is self:
+            module.__loader__ = self._inner
         self._inner.exec_module(module)
-        self._registry.activate_for_module(self._fullname, module)
+        if self._registry._installed:
+            self._registry.activate_for_module(self._fullname, module)
 
 
 def _check_version_compatible(spec: KernelSpec) -> bool:
@@ -325,7 +330,8 @@ class KernelRegistry:
                 pass
         for target in list(self._patched.values()):
             try:
-                setattr(target.owner, target.attr, target.original)
+                if getattr(target.owner, target.attr, None) is target.wrapper:
+                    setattr(target.owner, target.attr, target.original)
             except (AttributeError, TypeError):
                 pass
         self._patched.clear()

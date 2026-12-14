@@ -97,8 +97,14 @@ def test_recursion_error_parity():
     with epona.install(hot_threshold=2, loop_threshold=2):
         for _ in range(5):
             assert countdown(20) == 20
-        with pytest.raises(RecursionError):
-            countdown(2000)
+        # Importing py_ecc (e.g. via an auto-loaded plugin) raises this to 100000.
+        original_limit = sys.getrecursionlimit()
+        try:
+            sys.setrecursionlimit(1000)
+            with pytest.raises(RecursionError):
+                countdown(2000)
+        finally:
+            sys.setrecursionlimit(original_limit)
 
 
 def test_no_reexecution_after_external_mutation():

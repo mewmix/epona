@@ -11,9 +11,23 @@ import types
 from epona.config import AccelConfig
 from epona.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
 from epona.telemetry import CompilationRecord, Telemetry
-from functools import cached_property
 
 _PKG_ROOT_PREFIX = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
+
+
+class _cached_property:
+    __slots__ = ("func", "attrname")
+
+    def __init__(self, func):
+        self.func = func
+        self.attrname = func.__name__
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            return self
+        val = self.func(instance)
+        instance.__dict__[self.attrname] = val
+        return val
 
 
 def _select_precompiled(ir, *, allow_kernel, try_evolution):
@@ -41,6 +55,50 @@ def _kernel_reason(name):
     return "Complete structural kernel runs without loop lowering or runtime compilation"
 
 
+def _qualified_semantic(code, args, namespace, builtin_namespace):
+    """Require complete witnesses before loading the experimental recognizers."""
+    if (sys.version_info[:2] != (3, 12) or code.co_freevars or code.co_kwonlyargcount
+            or code.co_flags & 0x3ac or len(args) != code.co_argcount
+            or type(namespace) is not dict or type(builtin_namespace) is not dict):
+        return False
+    names = code.co_names
+    if len(args) == 2 and type(args[0]) is type(args[1]) and (
+            type(args[0]) is bytes or type(args[0]) is str or type(args[0]) is bytearray):
+        if names == ("sum", "zip"):
+            if min(map(len, args)) < 512:
+                return False
+            body = "return sum(x != y for x, y in zip(a, b))"
+        elif "min" in names and "list" in names and "range" in names:
+            # The edit-distance lifter already requires a complete witness.
+            if len(args[0]) * len(args[1]) < 8192:
+                return False
+            body = None
+        else:
+            return False
+    elif (len(args) == 2 and (type(args[0]) is list or type(args[0]) is tuple)
+          and type(args[1]) is int and 1 < args[1] <= len(args[0])
+          and len(args[0]) >= 512 and len(names) == 3 and names[:2] == ("range", "len")
+          and names[2] in ("max", "min", "sum")):
+        body = f"return [{names[2]}(a[i:i+b]) for i in range(len(a)-b+1)]"
+    elif (len(args) == 3 and names == ("sum",) and type(args[2]) is int
+          and (type(args[0]) is list or type(args[0]) is tuple)
+          and (type(args[1]) is list or type(args[1]) is tuple)
+          and len(args[0]) * len(args[1]) >= 8192):
+        body = "return [sum((x-p)**2 + (y-q)**2 <= r for x,y in a) for p,q in b]"
+    else:
+        return False
+    from epona.tier3.reductions import _safe_constants, bindings_valid, verify
+
+    if body is None:
+        if any(v is not None and type(v) is not int for v in code.co_consts):
+            return False
+    elif not _safe_constants(code, True):
+        return False
+    if not bindings_valid(code, namespace, builtin_namespace):
+        return False
+    return body is None or verify(code, "a,b,r" if len(args) == 3 else "a,b", "    " + body)
+
+
 class Tier3Pipeline:
     """Manages PEP 523 hot-path profiling, lifting, optimization, Zig codegen, and guarded dispatch."""
 
@@ -55,7 +113,7 @@ class Tier3Pipeline:
         # tracing or any timing in the attached execution path.
         self._json_admission_profiles = [] if os.getenv("EPONA_JSON_PROFILE") == "1" else None
 
-    @cached_property
+    @_cached_property
     def compiler(self):
         from epona.tier3.compiler import ZigNativeCompiler
         return ZigNativeCompiler(self.config)
@@ -65,7 +123,7 @@ class Tier3Pipeline:
         if any(mod_name == p or mod_name.startswith(p + ".") for p in self.config.excluded_module_prefixes):
             return True
         fn = code.co_filename or ""
-        if fn.startswith(_PKG_ROOT_PREFIX):
+        if fn.startswith(_PKG_ROOT_PREFIX) or fn.startswith("<frozen "):
             return True
         return False
 
@@ -149,6 +207,15 @@ class Tier3Pipeline:
             if self._attach_range(code, sample_args, f_globals, f_builtins, full_name):
                 return
         if math_only:
+            if (self.config.enable_semantic_ir
+                    and len(sample_args) in (1, 2, 3) and len(code.co_code) <= 768):
+                self._attach_semantic(code, sample_args, f_globals, f_builtins, funcobj, full_name)
+            return
+
+        if (self.config.enable_record_loops and hasattr(hook, "_record_loop") and
+                len(sample_args) == 1 and (type(sample_args[0]) is list or type(sample_args[0]) is tuple) and
+                128 <= len(sample_args[0]) <= 262144 and
+                self._attach_record_loop(code, sample_args[0], f_globals, f_builtins, full_name)):
             return
 
         if (self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate")
@@ -161,10 +228,23 @@ class Tier3Pipeline:
                 and self._attach_prefix(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
+        if (self.config.enable_object_vm and hasattr(hook, "_make_object_vm")
+                and any(type(a) not in (int, float, bool, str, bytes, bytearray, list, tuple, set, frozenset, dict, range)
+                        for a in sample_args)
+                and self._attach_object_vm(code, f_globals, f_builtins, full_name, sample_args)):
+            return
+
         from epona.tier3.bytecode_frontend import check_code_static_eligibility
 
         static_reject = check_code_static_eligibility(code)
         if static_reject is not None:
+            if (self.config.enable_semantic_ir
+                    and len(sample_args) in (1, 2, 3) and len(code.co_code) <= 768
+                    and self._attach_semantic(code, sample_args, f_globals, f_builtins, funcobj, full_name)):
+                return
+            if (self.config.enable_object_vm and hasattr(hook, "_make_object_vm")
+                    and self._attach_object_vm(code, f_globals, f_builtins, full_name, sample_args)):
+                return
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -190,6 +270,13 @@ class Tier3Pipeline:
         arg_type_names = tuple(t.value for t in observed)
 
         if any(t == TypeKind.UNKNOWN for t in observed):
+            if (self.config.enable_semantic_ir
+                    and len(sample_args) in (1, 2, 3) and len(code.co_code) <= 768
+                    and self._attach_semantic(code, sample_args, f_globals, f_builtins, funcobj, full_name)):
+                return
+            if (self.config.enable_object_vm and hasattr(hook, "_make_object_vm")
+                    and self._attach_object_vm(code, f_globals, f_builtins, full_name, sample_args)):
+                return
             self.telemetry.tier3_rejected += 1
             self.telemetry.tier3_compilations.append(
                 CompilationRecord(
@@ -234,6 +321,11 @@ class Tier3Pipeline:
 
         if cached is not None:
             if "rejection" in cached:
+                # The manifest records scalar lifting failures, not semantic decisions.
+                if (self.config.enable_semantic_ir and not self.config.enable_experimental_semantics
+                        and len(code.co_code) <= 768 and len(sample_args) in (1, 2, 3)
+                        and self._attach_semantic(code, sample_args, f_globals, f_builtins, funcobj, full_name)):
+                    return
                 self.telemetry.tier3_rejected += 1
                 self.telemetry.tier3_compilations.append(CompilationRecord(
                     qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
@@ -262,7 +354,18 @@ class Tier3Pipeline:
             optimize_ir(ir)
             matched = _select_precompiled(ir, allow_kernel=not code.co_freevars,
                                           try_evolution=try_evolution)
+            if (not matched and not self.config.enable_zig_jit and self.config.enable_semantic_ir
+                    and len(sample_args) in (1, 2, 3) and len(code.co_code) <= 768
+                    and self._attach_semantic(code, sample_args, f_globals, f_builtins, funcobj, full_name)):
+                return
         except LiftError as err:
+            if (self.config.enable_semantic_ir
+                    and len(sample_args) in (1, 2, 3) and len(code.co_code) <= 768
+                    and self._attach_semantic(code, sample_args, f_globals, f_builtins, funcobj, full_name)):
+                return
+            if (self.config.enable_object_vm and hasattr(hook, "_make_object_vm")
+                    and self._attach_object_vm(code, f_globals, f_builtins, full_name, sample_args)):
+                return
             if getattr(err, "stable", True) and manifest is not None:
                 try:
                     self.compiler.save_rejection(manifest, str(err))
@@ -696,7 +799,8 @@ class Tier3Pipeline:
         from epona.tier3.convolution import make_convolution_capsule, match_convolution
 
         started = time.perf_counter()
-        plan = match_convolution(code, args, namespace, builtin_namespace)
+        plan = match_convolution(code, args, namespace, builtin_namespace,
+                                 normalized=self.config.enable_normalized_convolution)
         if plan is None:
             return False
         cap = make_convolution_capsule(plan)
@@ -721,9 +825,9 @@ class Tier3Pipeline:
         return True
 
     def _attach_aggregate(self, code, args, namespace, builtin_namespace, full_name):
-        import dis
+        import opcode
 
-        if "sum" not in code.co_names and code.co_code[::2].count(dis.opmap["FOR_ITER"]) != 2:
+        if "sum" not in code.co_names and code.co_code[::2].count(opcode.opmap["FOR_ITER"]) != 2:
             return False
         from epona.tier3.aggregation import aggregate_runner, match_aggregate
 
@@ -802,6 +906,139 @@ class Tier3Pipeline:
             tier="tier3-kernel", arg_types=("set rows", "index pairs"), compile_ms=elapsed,
             optimizations=("set:prepared-batch",), reason="Complete prepared set-algebra region",
         ))
+        return True
+
+    def _attach_semantic(self, code, sample_args, namespace, builtin_namespace, funcobj, full_name):
+        if (self._cold_compiles >= self.config.max_compiled_per_process
+                or self.telemetry.tier3_total_compile_ms >= self.config.max_compile_time_ms):
+            return False
+        if not self.config.enable_experimental_semantics and not _qualified_semantic(
+                code, sample_args, namespace, builtin_namespace):
+            return False
+        started = time.perf_counter()
+        fg = namespace if isinstance(namespace, dict) else {}
+        fb = builtin_namespace if isinstance(builtin_namespace, dict) else builtins.__dict__
+        self._cold_compiles += 1
+        try:
+            return self._compile_semantic(code, sample_args, fg, fb, funcobj, full_name, started)
+        finally:
+            # Charge rejected attempts too, including cold imports.
+            self.telemetry.tier3_total_compile_ms += (time.perf_counter() - started) * 1000.0
+
+    def _compile_semantic(self, code, sample_args, fg, fb, funcobj, full_name, started):
+        from epona.tier3.semantic import optimize_semantic
+
+        result = optimize_semantic(
+            code,
+            sample_args,
+            fg,
+            fb,
+            funcobj=funcobj if type(funcobj) is types.FunctionType else None,
+            enable_rewrites=self.config.enable_semantic_rewrites,
+            enable_incremental=self.config.enable_incremental,
+        )
+        if result is None:
+            return False
+        sem_fn, plan = result
+        if self.config.enable_profitability_model and plan.expected_speedup <= 1:
+            return False
+        if not plan.guards.is_valid():
+            return False
+        watched_globals = plan.guards.watched_global_keys_for(fg) or None
+        watch_builtins = bool(plan.guards.builtin_names)
+        watched_types = tuple(plan.guards.watched_types) if plan.guards.watched_types else None
+        arg_types = plan.guards.arg_types or None
+        if plan.is_capsule and hasattr(hook, "attach_native_capsule"):
+            deps = plan.guards.to_c_dependencies(fg, fb) or None
+            hook.attach_native_capsule(
+                code,
+                plan.runner,
+                fg,
+                fb,
+                arg_types=arg_types,
+                watched_global_keys=watched_globals,
+                watch_builtins=watch_builtins,
+                watched_types=watched_types,
+                closure_func=funcobj if code.co_freevars else None,
+                dependencies=deps,
+            )
+        else:
+            hook.attach_callable(
+                code,
+                plan.runner,
+                fg,
+                fb,
+                arg_types=arg_types,
+                watched_global_keys=watched_globals,
+                watch_builtins=watch_builtins,
+                watched_types=watched_types,
+                closure_func=funcobj if code.co_freevars else None,
+            )
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000.0
+        self.telemetry.tier3_kernel_matches += 1
+        opts = [f"semantic:{plan.strategy}"]
+        opts.extend(f"inline:{fn_name}" for fn_name in plan.inlined_functions)
+        opts.extend(f"rewrite:{r}" for r in plan.rewrites_applied)
+        self.telemetry.tier3_compilations.append(
+            CompilationRecord(
+                qualname=full_name,
+                filename=code.co_filename,
+                lineno=code.co_firstlineno,
+                tier="tier3-semantic",
+                arg_types=tuple(type(a).__name__ for a in sample_args),
+                compile_ms=elapsed,
+                cache_hit=True,
+                optimizations=tuple(opts),
+                reason=plan.reason,
+            )
+        )
+        return True
+
+    def _attach_record_loop(self, code, rows, namespace, builtins, full_name):
+        started = time.perf_counter()
+        from epona.tier3.record_loop import prepare
+
+        capsule = prepare(code, rows[0], builtins, generator_fusion=self.config.enable_generator_fusion)
+        if capsule is None:
+            return False
+        bindings = tuple(name for name in ("len", "sum") if name in code.co_names)
+        hook.attach_native_capsule(code, capsule, namespace, builtins, arg_types=(type(rows),),
+                                   watched_global_keys=bindings, watch_builtins=bool(bindings))
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_kernel_matches += 1
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=("records",), compile_ms=elapsed,
+            optimizations=("kernel:core.record_loop",),
+            reason="Guarded record projection with ordered scalar updates"))
+        return True
+
+    def _attach_object_vm(self, code, namespace, builtin_namespace, full_name, sample_args=None):
+        if (self._cold_compiles >= self.config.max_compiled_per_process
+                or self.telemetry.tier3_total_compile_ms >= self.config.max_compile_time_ms):
+            return False
+        started = time.perf_counter()
+        from epona.tier3.object_vm import compile_object_vm
+
+        gdict = namespace if isinstance(namespace, dict) else {}
+        bdict = builtin_namespace if isinstance(builtin_namespace, dict) else builtins.__dict__
+        capsule = compile_object_vm(code, gdict, bdict, sample_args=sample_args)
+        if capsule is None:
+            return False
+        hook.attach_native_capsule(code, capsule, gdict, bdict)
+        self._cold_compiles += 1
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_kernel_matches += 1
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-vm", arg_types=("object",), compile_ms=elapsed,
+            optimizations=("vm:object_vm",),
+            reason="Guarded polymorphic object-method register VM"))
         return True
 
     def _attach_guarded_lookup(self, code, args, namespace, builtin_namespace, full_name):
@@ -896,6 +1133,11 @@ class Tier3Pipeline:
                if hasattr(hook, "_set_provider") else {}),
             **({"guarded_objects": True}
                if self.config.enable_guarded_objects and hasattr(hook, "_guarded_lookup_candidate") else {}),
+            **({"record_loops": True}
+               if self.config.enable_record_loops and hasattr(hook, "_record_loop") else {}),
+            **({"experimental_semantics": True} if self.config.enable_experimental_semantics else {}),
+            **({"object_vm": True}
+               if self.config.enable_object_vm and hasattr(hook, "_make_object_vm") else {}),
             **({"partial_execution": True} if self._partial_enabled() else {}),
             **({"admission_diagnostics": True} if audited else {}),
         )
@@ -960,6 +1202,33 @@ class Tier3Pipeline:
                         "resume_byte": offset, "materialized_locals": outputs,
                         "reason": "Scalar entry block with CPython call continuation"}
         observed = tuple(observe_value_type(a) for a in sample_args)
+
+        def _try_semantic_report() -> dict | None:
+            if not (self.config.enable_semantic_ir and type(fn) is types.FunctionType and len(sample_args) in (1, 2, 3)):
+                return None
+            if not self.config.enable_experimental_semantics and not _qualified_semantic(
+                    code, sample_args, fn.__globals__, fn.__builtins__):
+                return None
+            from epona.tier3.semantic import optimize_semantic
+
+            sem_res = optimize_semantic(
+                code, sample_args, fn.__globals__, fn.__builtins__,
+                funcobj=fn,
+                enable_rewrites=self.config.enable_semantic_rewrites,
+                enable_incremental=self.config.enable_incremental,
+            )
+            if sem_res is None:
+                return None
+            sem_fn, plan = sem_res
+            return {
+                "eligible": True,
+                "qualname": code.co_qualname,
+                "dispatch_mode": f"semantic:{plan.strategy}",
+                "semantic": sem_fn.describe(),
+                "plan": plan.describe(),
+                "reason": plan.reason,
+            }
+
         try:
             ir = lift_code_to_ir(
                 code,
@@ -976,19 +1245,24 @@ class Tier3Pipeline:
             if matched:
                 backend = f"precompiled:{matched[0]}"
                 reason = _kernel_reason(matched[0])
-            elif self._can_try_vm(ir, evolved):
-                from epona.tier3.vm_compiler import compile_ir_to_vm_capsule
-
-                if compile_ir_to_vm_capsule(ir, inspection=vm) is not None:
-                    backend, reason = "ir-vm", self._vm_reason(evolved)
-                elif self.config.enable_zig_jit and self.compiler.available and not evolved:
-                    backend, reason = "zig-jit", "VM lowering unavailable; JIT admission is checked at runtime"
-                else:
-                    backend, reason = "python", "VM verifier or lowering rejected the IR"
-            elif self.config.enable_zig_jit and self.compiler.available and not evolved:
-                backend, reason = "zig-jit", "Eligible for JIT admission after runtime hotness and guard checks"
             else:
-                backend, reason = "python", "No eligible native backend under this configuration"
+                if not self.config.enable_zig_jit:
+                    sem_rep = _try_semantic_report()
+                    if sem_rep is not None:
+                        return sem_rep
+                if self._can_try_vm(ir, evolved):
+                    from epona.tier3.vm_compiler import compile_ir_to_vm_capsule
+
+                    if compile_ir_to_vm_capsule(ir, inspection=vm) is not None:
+                        backend, reason = "ir-vm", self._vm_reason(evolved)
+                    elif self.config.enable_zig_jit and self.compiler.available and not evolved:
+                        backend, reason = "zig-jit", "VM lowering unavailable; JIT admission is checked at runtime"
+                    else:
+                        backend, reason = "python", "VM verifier or lowering rejected the IR"
+                elif self.config.enable_zig_jit and self.compiler.available and not evolved:
+                    backend, reason = "zig-jit", "Eligible for JIT admission after runtime hotness and guard checks"
+                else:
+                    backend, reason = "python", "No eligible native backend under this configuration"
             return {
                 "eligible": True,
                 "qualname": ir.qualname,
@@ -1004,6 +1278,9 @@ class Tier3Pipeline:
                 "ir": ir.dump(),
             }
         except LiftError as err:
+            sem_rep = _try_semantic_report()
+            if sem_rep is not None:
+                return sem_rep
             return {
                 "eligible": False,
                 "qualname": getattr(code, "co_qualname", code.co_name),

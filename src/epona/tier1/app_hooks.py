@@ -9,14 +9,32 @@ fallback semantics.
 from __future__ import annotations
 
 import builtins
-import functools
 import sys
 
 from epona.native_loader import CORE_AVAILABLE, GUARD_FALLBACK, HOOK_AVAILABLE, core, hook
 from epona.tier1.registry import KernelRegistry
 
 
-def register_app_hooks(registry: KernelRegistry) -> None:
+def _wraps(orig: Any) -> Any:
+    def _dec(fn: Any) -> Any:
+        for attr in ("__module__", "__name__", "__qualname__", "__doc__", "__annotations__"):
+            try:
+                val = getattr(orig, attr)
+            except AttributeError:
+                continue
+            try:
+                setattr(fn, attr, val)
+            except (AttributeError, TypeError):
+                pass
+        try:
+            fn.__wrapped__ = orig
+        except (AttributeError, TypeError):
+            pass
+        return fn
+    return _dec
+
+
+def register_app_hooks(registry: KernelRegistry, *, library_pipelines=False) -> None:
     """Register zero-import lazy hooks for MarkupSafe/Jinja2, Django HTML, and NetworkX."""
     if not CORE_AVAILABLE or not hasattr(core, "make_html_escaper"):
         return
@@ -187,7 +205,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
             return
         from networkx.utils.misc import create_py_random_state
 
-        @functools.wraps(orig_bc)
+        @_wraps(orig_bc)
         def _bc_fast(
             G: Any,
             k: Any = None,
@@ -238,7 +256,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         if orig_tri is None or getattr(orig_tri, "__epona_app_patched__", False):
             return
 
-        @functools.wraps(orig_tri)
+        @_wraps(orig_tri)
         def _triangles_fast(G: Any, nodes: Any = None, *, backend: Any = None,
                             **backend_kwargs: Any) -> Any:
             if backend is not None or backend_kwargs:
@@ -262,7 +280,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         if orig_dijk is None or getattr(orig_dijk, "__epona_app_patched__", False):
             return
 
-        @functools.wraps(orig_dijk)
+        @_wraps(orig_dijk)
         def _dijkstra_len_fast(
             G: Any,
             source: Any,
@@ -294,12 +312,58 @@ def register_app_hooks(registry: KernelRegistry) -> None:
         nx_wrappers["single_source_dijkstra_path_length"] = _dijkstra_len_fast
         _propagate_nx_wrappers()
 
+    try_nx_lp = getattr(core, "try_nx_link_prediction", None)
+
+    def _hook_nx_link_prediction(mod: Any) -> None:
+        if try_nx_lp is None:
+            return
+        for fname, kind in (("jaccard_coefficient", 0), ("preferential_attachment", 1)):
+            orig_fn = getattr(mod, fname, None)
+            if orig_fn is None or getattr(orig_fn, "__epona_app_patched__", False):
+                continue
+            if (getattr(orig_fn, "__module__", None) != mod.__name__
+                    or getattr(orig_fn, "__name__", None) != fname
+                    or getattr(sys.modules.get("networkx"), "__version__", None) not in ("3.7", "3.6.1", "3.4.2")):
+                continue
+            metric_name = f"networkx.{fname}"
+
+            def _make_lp_wrapper(orig: Any, k: int, mname: str) -> Any:
+                @_wraps(orig)
+                def _lp_fast(
+                    G: Any,
+                    ebunch: Any = None,
+                    *,
+                    backend: Any = None,
+                    **backend_kwargs: Any,
+                ) -> Any:
+                    if backend is not None or backend_kwargs:
+                        fallbacks[mname] += 1
+                        return orig(G, ebunch=ebunch, backend=backend, **backend_kwargs)
+                    if ebunch is not None and _nx_native_dispatch_allowed():
+                        nt = _get_nx_types()
+                        if (nt is not None and type(G) is nt[0]
+                                and not any(name in vars(G) for name in ("neighbors", "__getitem__"))):
+                            res = try_nx_lp(G._adj, ebunch, k)
+                            if res is not sentinel:
+                                hits[mname] += 1
+                                return res
+                    fallbacks[mname] += 1
+                    return orig(G, ebunch=ebunch)
+
+                return _lp_fast
+
+            wrapper = _make_lp_wrapper(orig_fn, kind, metric_name)
+            _patch(mod, fname, wrapper)
+            nx_wrappers[fname] = wrapper
+        _propagate_nx_wrappers()
+
     def _propagate_nx_wrappers(_mod: Any = None) -> None:
         targets = (
             "networkx",
             "networkx.algorithms",
             "networkx.algorithms.centrality",
             "networkx.algorithms.shortest_paths",
+            "networkx.algorithms.link_prediction",
         )
         for tname in targets:
             tmod = sys.modules.get(tname)
@@ -309,6 +373,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
                 if getattr(tmod, attr, None) is getattr(wrapper, "__wrapped__", None):
                     _patch(tmod, attr, wrapper)
 
+    # ------------------------------------------------------------------
     def _uninstall_app_hooks() -> None:
         for owner, attr, orig, replacement in reversed(saved):
             try:
@@ -330,5 +395,7 @@ def register_app_hooks(registry: KernelRegistry) -> None:
     registry.register_module_hook("networkx.algorithms.centrality.betweenness", _hook_nx_betweenness)
     registry.register_module_hook("networkx.algorithms.cluster", _hook_nx_cluster)
     registry.register_module_hook("networkx.algorithms.shortest_paths.weighted", _hook_nx_weighted)
+    if library_pipelines:
+        registry.register_module_hook("networkx.algorithms.link_prediction", _hook_nx_link_prediction)
     registry.register_module_hook("networkx", _propagate_nx_wrappers)
     registry.register_uninstall_hook(_uninstall_app_hooks)

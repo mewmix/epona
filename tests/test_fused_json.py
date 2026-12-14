@@ -221,8 +221,11 @@ def test_fusion_does_not_change_observable_failures(fusion,monkeypatch):
             patch.setattr(json,"loads",lambda obj: effects.append(obj) or [{"amount":-1}])
             assert total(data)==-1 and effects == [data]
         with monkeypatch.context() as patch:
-            patch.setattr(json._default_decoder,"decode",lambda obj: [{"amount":19}])
+            # Restoring an inherited bound method via setattr leaves an instance
+            # override behind, correctly disabling subsequent fusion probes.
+            patch.setitem(vars(json._default_decoder), "decode", lambda obj: [{"amount": 19}])
             assert total(data)==19
+        assert "decode" not in vars(json._default_decoder)
         with monkeypatch.context() as patch:
             patch.setitem(globals(),"sum",lambda it: next(it))
             assert total(data)==7

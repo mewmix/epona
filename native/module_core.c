@@ -7,6 +7,11 @@
 #include "set_batch.h"
 #include "aggregate.h"
 
+extern int za_record_step(void *, const void *, size_t);
+static PyObject *py_record_step(PyObject *module, PyObject *unused) {
+    return PyCapsule_New((void *)za_record_step, "epona.record_step.v1", NULL);
+}
+
 extern void za_fold_column(EponaAggregate *, size_t);
 extern PyObject *za_aggregate(PyObject *, const EponaAggregate *, int, int, const int64_t *);
 extern int za_convolve_i64_fast(const int64_t *a, size_t na, const int64_t *b, size_t nb,
@@ -15,6 +20,8 @@ extern int za_convolve_i64_fast(const int64_t *a, size_t na, const int64_t *b, s
 extern int za_convolve_i64_to_i256_limbs(const int64_t *a, size_t na, const int64_t *b, size_t nb,
                                          uint64_t *out_limbs, size_t out_len, uint8_t mode,
                                          uint8_t algo, uint8_t variant, uint8_t *out_num_primes);
+extern int za_exact_float_ss(const double *vals, size_t n, uint64_t *out_num_lo,
+                             uint64_t *out_sx_lo, uint8_t *out_sx_neg, int32_t *out_e0);
 
 static PyObject *py_aggregate_region(PyObject *module, PyObject *args) {
     PyObject *capsule, *rows, *queries, *coeffs = NULL, *weights = NULL;
@@ -118,6 +125,8 @@ typedef struct {
     allocfunc modring_alloc;
     PyTypeObject *html_escaper_type;
     allocfunc html_escaper_alloc;
+    PyTypeObject *nx_link_pred_iter_type;
+    allocfunc nx_link_pred_iter_alloc;
     uint64_t decimal_reads;
     uint64_t decimal_writes;
     struct {
@@ -3687,6 +3696,433 @@ static PyObject *py_try_nx_dijkstra_length(PyObject *m, PyObject *args) {
     return res;
 }
 
+typedef struct {
+    PyObject_HEAD
+    PyObject *adj;       /* Strong ref to G._adj dict */
+    PyObject *ebunch;    /* Strong ref to exact list or tuple of 2-tuples */
+    Py_ssize_t index;
+    uint8_t kind;        /* 0 = jaccard_coefficient, 1 = preferential_attachment */
+    uint8_t is_list;
+} NxLinkPredIterObject;
+
+static int NxLinkPredIter_traverse(NxLinkPredIterObject *self, visitproc visit, void *arg) {
+    Py_VISIT(self->adj);
+    Py_VISIT(self->ebunch);
+    return 0;
+}
+
+static int NxLinkPredIter_clear(NxLinkPredIterObject *self) {
+    Py_CLEAR(self->adj);
+    Py_CLEAR(self->ebunch);
+    return 0;
+}
+
+static void NxLinkPredIter_dealloc(NxLinkPredIterObject *self) {
+    PyObject_GC_UnTrack(self);
+    Py_CLEAR(self->adj);
+    Py_CLEAR(self->ebunch);
+    PyTypeObject *tp = Py_TYPE((PyObject *)self);
+    ((freefunc)PyType_GetSlot(tp, Py_tp_free))((PyObject *)self);
+    Py_DECREF((PyObject *)tp);
+}
+
+static PyObject *NxLinkPredIter_next(NxLinkPredIterObject *self) {
+    PyObject *ebunch = self->ebunch;
+    PyObject *adj = self->adj;
+    if (!ebunch || !adj) return NULL;
+
+    Py_ssize_t len = self->is_list ? PyList_Size(ebunch) : PyTuple_Size(ebunch);
+    if (self->index >= len) {
+        return NULL;
+    }
+    PyObject *pair = self->is_list ? PyList_GetItem(ebunch, self->index)
+                                   : PyTuple_GetItem(ebunch, self->index);
+    self->index++;
+    if (!pair) return NULL;
+
+    PyObject *u = NULL;
+    PyObject *v = NULL;
+    int need_decref_uv = 0;
+    if (PyTuple_CheckExact(pair) && PyTuple_Size(pair) == 2) {
+        u = PyTuple_GetItem(pair, 0);
+        v = PyTuple_GetItem(pair, 1);
+    } else if (PyList_CheckExact(pair) && PyList_Size(pair) == 2) {
+        u = PyList_GetItem(pair, 0);
+        v = PyList_GetItem(pair, 1);
+    } else {
+        PyObject *tup = PySequence_Tuple(pair);
+        if (!tup) return NULL;
+        if (PyTuple_Size(tup) != 2) {
+            Py_DECREF(tup);
+            PyErr_SetString(PyExc_ValueError, "expected 2-tuple of nodes");
+            return NULL;
+        }
+        u = PyTuple_GetItem(tup, 0);
+        v = PyTuple_GetItem(tup, 1);
+        Py_INCREF(u);
+        Py_INCREF(v);
+        Py_DECREF(tup);
+        need_decref_uv = 1;
+    }
+
+    PyObject *adj_u = PyDict_GetItemWithError(adj, u);
+    if (!adj_u) {
+        if (!PyErr_Occurred()) PyErr_SetObject(PyExc_KeyError, u);
+        if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+        return NULL;
+    }
+    PyObject *adj_v = PyDict_GetItemWithError(adj, v);
+    if (!adj_v) {
+        if (!PyErr_Occurred()) PyErr_SetObject(PyExc_KeyError, v);
+        if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+        return NULL;
+    }
+    if (!PyDict_CheckExact(adj_u) || !PyDict_CheckExact(adj_v)) {
+        if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+        PyErr_SetString(PyExc_TypeError, "adjacency entry is not a dict");
+        return NULL;
+    }
+
+    Py_ssize_t du = PyDict_Size(adj_u);
+    Py_ssize_t dv = PyDict_Size(adj_v);
+    PyObject *score = NULL;
+
+    if (self->kind == 0) {
+        /* jaccard_coefficient:
+         *   union_size = len(set(G[u]) | set(G[v]))
+         *   if union_size == 0: return 0  (exact int)
+         *   return len(G._adj[u].keys() & G._adj[v].keys() - {u, v}) / union_size
+         */
+        if (du == 0 && dv == 0) {
+            score = PyLong_FromLong(0);
+        } else {
+            PyObject *small = (du <= dv) ? adj_u : adj_v;
+            PyObject *big = (du <= dv) ? adj_v : adj_u;
+            Py_ssize_t pos = 0;
+            PyObject *w = NULL;
+            PyObject *dummy = NULL;
+            Py_ssize_t raw_inter = 0;
+            while (PyDict_Next(small, &pos, &w, &dummy)) {
+                int has = PyDict_Contains(big, w);
+                if (has < 0) {
+                    if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+                    return NULL;
+                }
+                if (has) raw_inter++;
+            }
+            Py_ssize_t union_size = du + dv - raw_inter;
+            if (union_size == 0) {
+                score = PyLong_FromLong(0);
+            } else {
+                Py_ssize_t common = raw_inter;
+                if (raw_inter > 0) {
+                    int u_self = PyDict_Contains(adj_u, u);
+                    if (u_self < 0) {
+                        if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+                        return NULL;
+                    }
+                    if (u_self) {
+                        int u_in_v = PyDict_Contains(adj_v, u);
+                        if (u_in_v < 0) {
+                            if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+                            return NULL;
+                        }
+                        if (u_in_v) common--;
+                    }
+                    int v_self = PyDict_Contains(adj_v, v);
+                    if (v_self < 0) {
+                        if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+                        return NULL;
+                    }
+                    if (v_self) {
+                        int eq = (u == v) ? 1 : PyObject_RichCompareBool(u, v, Py_EQ);
+                        if (eq < 0) {
+                            if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+                            return NULL;
+                        }
+                        if (!eq) {
+                            int v_in_u = PyDict_Contains(adj_u, v);
+                            if (v_in_u < 0) {
+                                if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+                                return NULL;
+                            }
+                            if (v_in_u) common--;
+                        }
+                    }
+                }
+                score = PyFloat_FromDouble((double)common / (double)union_size);
+            }
+        }
+    } else {
+        /* preferential_attachment: G.degree(u) * G.degree(v), counting self-loops as 2. */
+        int u_self = PyDict_Contains(adj_u, u);
+        if (u_self < 0) {
+            if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+            return NULL;
+        }
+        int v_self = PyDict_Contains(adj_v, v);
+        if (v_self < 0) {
+            if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+            return NULL;
+        }
+        int64_t deg_u = (int64_t)du + (u_self ? 1 : 0);
+        int64_t deg_v = (int64_t)dv + (v_self ? 1 : 0);
+        if (deg_u <= 1000000000LL && deg_v <= 1000000000LL) {
+            score = PyLong_FromLongLong((long long)(deg_u * deg_v));
+        } else {
+            PyObject *pu = PyLong_FromLongLong((long long)deg_u);
+            PyObject *pv = PyLong_FromLongLong((long long)deg_v);
+            if (pu && pv) score = PyNumber_Multiply(pu, pv);
+            Py_XDECREF(pu);
+            Py_XDECREF(pv);
+        }
+    }
+
+    if (!score) {
+        if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+        return NULL;
+    }
+    PyObject *out = PyTuple_Pack(3, u, v, score);
+    Py_DECREF(score);
+    if (need_decref_uv) { Py_DECREF(u); Py_DECREF(v); }
+    return out;
+}
+
+static PyType_Slot NxLinkPredIter_slots[] = {
+    {Py_tp_dealloc, NxLinkPredIter_dealloc},
+    {Py_tp_traverse, NxLinkPredIter_traverse},
+    {Py_tp_clear, NxLinkPredIter_clear},
+    {Py_tp_iter, PyObject_SelfIter},
+    {Py_tp_iternext, NxLinkPredIter_next},
+    {0, NULL}
+};
+
+static PyType_Spec NxLinkPredIter_spec = {
+    .name = "_epona_core.NxLinkPredIter",
+    .basicsize = sizeof(NxLinkPredIterObject),
+    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+    .slots = NxLinkPredIter_slots,
+};
+
+static PyObject *py_try_nx_link_prediction(PyObject *m, PyObject *args) {
+    PyObject *adj = NULL;
+    PyObject *ebunch = NULL;
+    unsigned int kind = 0;
+    if (!PyArg_ParseTuple(args, "OOI", &adj, &ebunch, &kind)) return NULL;
+    ModuleState *st = PyModule_GetState(m);
+
+    if (kind > 1 || !PyDict_CheckExact(adj)) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+    int is_list = PyList_CheckExact(ebunch);
+    int is_tuple = !is_list && PyTuple_CheckExact(ebunch);
+    if (!is_list && !is_tuple) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    /* Even a failed dictionary probe can run user __eq__ or __hash__.
+     * Decline custom keys before looking anything up, including collisions. */
+    Py_ssize_t pos = 0;
+    PyObject *key, *neighbors;
+    while (PyDict_Next(adj, &pos, &key, &neighbors)) {
+        if ((!PyLong_CheckExact(key) && !PyUnicode_CheckExact(key)) ||
+            !PyDict_CheckExact(neighbors)) {
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+    }
+
+    /* Eagerly validate every (u, v) in ebunch against adj, matching NetworkX _apply_prediction
+     * exact NodeNotFound / unpacking exception timing. On any missing node or non-2-tuple,
+     * return GUARD_FALLBACK so NetworkX produces the exact exception & traceback. */
+    Py_ssize_t n = is_list ? PyList_Size(ebunch) : PyTuple_Size(ebunch);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = is_list ? PyList_GetItem(ebunch, i) : PyTuple_GetItem(ebunch, i);
+        if (!item || !PyTuple_CheckExact(item) || PyTuple_Size(item) != 2) {
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+        PyObject *u = PyTuple_GetItem(item, 0);
+        PyObject *v = PyTuple_GetItem(item, 1);
+        if ((!PyLong_CheckExact(u) && !PyUnicode_CheckExact(u)) ||
+            (!PyLong_CheckExact(v) && !PyUnicode_CheckExact(v))) {
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+        PyObject *adj_u = PyDict_GetItemWithError(adj, u);
+        if (!adj_u || !PyDict_CheckExact(adj_u)) {
+            if (PyErr_Occurred()) PyErr_Clear();
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+        PyObject *adj_v = PyDict_GetItemWithError(adj, v);
+        if (!adj_v || !PyDict_CheckExact(adj_v)) {
+            if (PyErr_Occurred()) PyErr_Clear();
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+    }
+
+    NxLinkPredIterObject *it = (NxLinkPredIterObject *)st->nx_link_pred_iter_alloc(
+        st->nx_link_pred_iter_type, 0);
+    if (!it) return NULL;
+    Py_INCREF(adj);
+    Py_INCREF(ebunch);
+    it->adj = adj;
+    it->ebunch = ebunch;
+    it->index = 0;
+    it->kind = (uint8_t)kind;
+    it->is_list = (uint8_t)is_list;
+    return (PyObject *)it;
+}
+
+static PyObject *limbs_to_pylong_u64(const uint64_t *limbs, int nlimbs, ModuleState *st) {
+    int top = nlimbs - 1;
+    while (top > 0 && limbs[top] == 0) top--;
+    PyObject *acc = PyLong_FromUnsignedLongLong((unsigned long long)limbs[top]);
+    if (!acc) return NULL;
+    for (int i = top - 1; i >= 0; i--) {
+        PyObject *shifted = PyNumber_Lshift(acc, st->shift_64);
+        Py_DECREF(acc);
+        if (!shifted) return NULL;
+        if (limbs[i] != 0) {
+            PyObject *lo = PyLong_FromUnsignedLongLong((unsigned long long)limbs[i]);
+            if (!lo) { Py_DECREF(shifted); return NULL; }
+            acc = PyNumber_Or(shifted, lo);
+            Py_DECREF(shifted);
+            Py_DECREF(lo);
+            if (!acc) return NULL;
+        } else {
+            acc = shifted;
+        }
+    }
+    return acc;
+}
+
+static PyObject *py_try_exact_float_ss(PyObject *m, PyObject *data) {
+    ModuleState *st = PyModule_GetState(m);
+    int is_list = PyList_CheckExact(data);
+    int is_tuple = !is_list && PyTuple_CheckExact(data);
+    if (!is_list && !is_tuple) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+    Py_ssize_t n = is_list ? PyList_Size(data) : PyTuple_Size(data);
+    if (n <= 0 || n > 1048576) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    double stack_buf[4096];
+    double *buf = (n <= 4096) ? stack_buf : (double *)malloc((size_t)n * sizeof(double));
+    if (!buf) return PyErr_NoMemory();
+
+    for (Py_ssize_t i = 0; i < n; i++) {
+        PyObject *item = is_list ? PyList_GetItem(data, i) : PyTuple_GetItem(data, i);
+        if (!item || !PyFloat_CheckExact(item)) {
+            if (buf != stack_buf) free(buf);
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+        buf[i] = PyFloat_AsDouble(item);
+    }
+
+    uint64_t num_limbs[4] = {0, 0, 0, 0};
+    uint64_t sx_limbs[2] = {0, 0};
+    uint8_t sx_neg = 0;
+    int32_t e0 = 0;
+    int ok = za_exact_float_ss(buf, (size_t)n, num_limbs, sx_limbs, &sx_neg, &e0);
+    if (buf != stack_buf) free(buf);
+    if (!ok) {
+        Py_INCREF(st->guard_fallback);
+        return st->guard_fallback;
+    }
+
+    PyObject *py_num = limbs_to_pylong_u64(num_limbs, 4, st);
+    PyObject *py_sx = limbs_to_pylong_u64(sx_limbs, 2, st);
+    if (py_sx && sx_neg) {
+        PyObject *neg = PyNumber_Negative(py_sx);
+        Py_DECREF(py_sx);
+        py_sx = neg;
+    }
+    PyObject *py_e0 = PyLong_FromLong((long)e0);
+    PyObject *py_n = PyLong_FromSsize_t(n);
+    if (!py_num || !py_sx || !py_e0 || !py_n) {
+        Py_XDECREF(py_num);
+        Py_XDECREF(py_sx);
+        Py_XDECREF(py_e0);
+        Py_XDECREF(py_n);
+        return NULL;
+    }
+    PyObject *out = PyTuple_Pack(4, py_num, py_sx, py_e0, py_n);
+    Py_DECREF(py_num);
+    Py_DECREF(py_sx);
+    Py_DECREF(py_e0);
+    Py_DECREF(py_n);
+    return out;
+}
+
+extern PyObject *za_sliding_window_i64(PyObject *module, PyObject *seq_obj, PyObject *k_obj, int op);
+extern PyObject *za_sliding_window_f64(PyObject *module, PyObject *seq_obj, PyObject *k_obj, int op);
+extern PyObject *za_spatial_range_count_2d_i64(PyObject *module, PyObject *pts_obj, PyObject *qs_obj, PyObject *r2_obj);
+extern PyObject *za_subset_zeta_i64(PyObject *module, PyObject *seq_obj);
+extern PyObject *za_hamming_bytes(PyObject *module, PyObject *a_obj, PyObject *b_obj);
+extern PyObject *za_edit_distance_bytes(PyObject *module, PyObject *a_obj, PyObject *b_obj);
+extern PyObject *za_prefix_scan_affine_i64(PyObject *module, PyObject *seq_obj, int64_t scale, int64_t bias);
+extern void za_hardware_caps(int *out_arch, int *out_vec_u8, int *out_vec_i64, int *out_l1_kib);
+
+static PyObject *py_sliding_window_i64(PyObject *module, PyObject *args) {
+    PyObject *seq = NULL, *k_obj = NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "OOi", &seq, &k_obj, &op)) return NULL;
+    return za_sliding_window_i64(module, seq, k_obj, op);
+}
+
+static PyObject *py_sliding_window_f64(PyObject *module, PyObject *args) {
+    PyObject *seq = NULL, *k_obj = NULL;
+    int op = 0;
+    if (!PyArg_ParseTuple(args, "OOi", &seq, &k_obj, &op)) return NULL;
+    return za_sliding_window_f64(module, seq, k_obj, op);
+}
+
+static PyObject *py_spatial_range_count_2d_i64(PyObject *module, PyObject *args) {
+    PyObject *pts = NULL, *qs = NULL, *r2 = NULL;
+    if (!PyArg_ParseTuple(args, "OOO", &pts, &qs, &r2)) return NULL;
+    return za_spatial_range_count_2d_i64(module, pts, qs, r2);
+}
+
+static PyObject *py_subset_zeta_i64(PyObject *module, PyObject *arg) {
+    return za_subset_zeta_i64(module, arg);
+}
+
+static PyObject *py_hamming_bytes(PyObject *module, PyObject *args) {
+    PyObject *a = NULL, *b = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
+    return za_hamming_bytes(module, a, b);
+}
+
+static PyObject *py_edit_distance_bytes(PyObject *module, PyObject *args) {
+    PyObject *a = NULL, *b = NULL;
+    if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
+    return za_edit_distance_bytes(module, a, b);
+}
+
+static PyObject *py_prefix_scan_affine_i64(PyObject *module, PyObject *args) {
+    PyObject *seq = NULL;
+    long long scale = 1, bias = 0;
+    if (!PyArg_ParseTuple(args, "OLL", &seq, &scale, &bias)) return NULL;
+    return za_prefix_scan_affine_i64(module, seq, (int64_t)scale, (int64_t)bias);
+}
+
+static PyObject *py_hardware_caps(PyObject *module, PyObject *Py_UNUSED(ignored)) {
+    (void)module;
+    int arch = 0, vec_u8 = 16, vec_i64 = 2, l1_kib = 32;
+    za_hardware_caps(&arch, &vec_u8, &vec_i64, &l1_kib);
+    return Py_BuildValue("(iiii)", arch, vec_u8, vec_i64, l1_kib);
+}
+
 static PyMethodDef module_methods[] = {
     {"compile_schema", py_compile_schema, METH_VARARGS, "Compile recursive runtime schema descriptor."},
     {"compile_binary_schema", py_compile_binary_schema, METH_VARARGS, "Compile generalized binary layout descriptor."},
@@ -3721,6 +4157,14 @@ static PyMethodDef module_methods[] = {
     {"_groupby_i64", py_groupby_i64, METH_VARARGS, NULL},
     {"_fused_filter_map_i64", py_fused_filter_map_i64, METH_VARARGS, NULL},
     {"_fused_zip_affine_i64", py_fused_zip_affine_i64, METH_VARARGS, NULL},
+    {"_sliding_window_i64", py_sliding_window_i64, METH_VARARGS, "O(n) monotone-deque sliding window sum/max/min over exact i64 sequence."},
+    {"_sliding_window_f64", py_sliding_window_f64, METH_VARARGS, "O(n) monotone-deque sliding window max/min over finite f64 sequence."},
+    {"_spatial_range_count_2d_i64", py_spatial_range_count_2d_i64, METH_VARARGS, "2D spatial grid radius range count over exact i64 points."},
+    {"_subset_zeta_i64", py_subset_zeta_i64, METH_O, "Exact i64 subset zeta (SOS DP) butterfly transform."},
+    {"_hamming_bytes", py_hamming_bytes, METH_VARARGS, "Bit-parallel SIMD Hamming distance over bytes/bytearray/ASCII str."},
+    {"_edit_distance_bytes", py_edit_distance_bytes, METH_VARARGS, "Myers bit-parallel Levenshtein edit distance over bytes/ASCII str."},
+    {"_prefix_scan_affine_i64", py_prefix_scan_affine_i64, METH_VARARGS, "Exact overflow-checked i64 affine prefix scan."},
+    {"hardware_caps", py_hardware_caps, METH_NOARGS, "Return (arch, simd_u8_lanes, simd_i64_lanes, l1_kib) hardware profile."},
     {"try_parse_decimal", py_try_parse_decimal, METH_O, NULL},
     {"try_format_decimal", py_try_format_decimal, METH_O, NULL},
     {"json_parse_decimal", py_json_parse_decimal, METH_O, NULL},
@@ -3734,6 +4178,7 @@ static PyMethodDef module_methods[] = {
     {"_set_pairs", py_set_pairs, METH_VARARGS, NULL},
     {"_set_batch", py_set_batch, METH_VARARGS, NULL},
     {"_set_choice", py_set_choice, METH_VARARGS, NULL},
+    {"_record_step", py_record_step, METH_NOARGS, NULL},
     {"_aggregate_region", py_aggregate_region, METH_VARARGS, NULL},
     {"_set_region", py_set_region, METH_VARARGS, NULL},
     {"prepared_counts", py_prepared_counts, METH_NOARGS, NULL},
@@ -3744,6 +4189,8 @@ static PyMethodDef module_methods[] = {
     {"try_nx_triangles", py_try_nx_triangles, METH_VARARGS, "Guarded Zig oriented-DAG triangle counting over CSR."},
     {"_dag_descendant_counts", py_dag_descendant_counts, METH_O, NULL},
     {"try_nx_dijkstra_length", py_try_nx_dijkstra_length, METH_VARARGS, "Guarded Zig binary-heap weighted Dijkstra shortest path lengths."},
+    {"try_nx_link_prediction", py_try_nx_link_prediction, METH_VARARGS, "Guarded lazy C iterator for NetworkX jaccard_coefficient / preferential_attachment."},
+    {"try_exact_float_ss", py_try_exact_float_ss, METH_O, "Exact dyadic u256 float sum-of-squared-deviations kernel for statistics._ss."},
     {"try_poly_range_sum", py_try_poly_range_sum, METH_VARARGS, "Exact Faulhaber degree<=3 polynomial range sum in i256."},
     {"try_linear_recurrence2", py_try_linear_recurrence2, METH_VARARGS, "Exact O(log n) 2-state linear recurrence fast doubling."},
     {"make_mod_ring", py_make_mod_ring, METH_O, "Create native-resident u256 Montgomery modular arithmetic ring."},
@@ -3798,14 +4245,16 @@ static int module_exec(PyObject *module) {
     st->lazy_record_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &LazyRecord_spec, NULL);
     st->modring_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &WideModRing_spec, NULL);
     st->html_escaper_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &HtmlEscaper_spec, NULL);
+    st->nx_link_pred_iter_type = (PyTypeObject *)PyType_FromModuleAndSpec(module, &NxLinkPredIter_spec, NULL);
     if (!st->schema_type || !st->bin_schema_type || !st->lazy_record_type ||
-        !st->modring_type || !st->html_escaper_type) return -1;
+        !st->modring_type || !st->html_escaper_type || !st->nx_link_pred_iter_type) return -1;
 
     st->schema_alloc = (allocfunc)PyType_GetSlot(st->schema_type, Py_tp_alloc);
     st->bin_schema_alloc = (allocfunc)PyType_GetSlot(st->bin_schema_type, Py_tp_alloc);
     st->lazy_record_alloc = (allocfunc)PyType_GetSlot(st->lazy_record_type, Py_tp_alloc);
     st->modring_alloc = (allocfunc)PyType_GetSlot(st->modring_type, Py_tp_alloc);
     st->html_escaper_alloc = (allocfunc)PyType_GetSlot(st->html_escaper_type, Py_tp_alloc);
+    st->nx_link_pred_iter_alloc = (allocfunc)PyType_GetSlot(st->nx_link_pred_iter_type, Py_tp_alloc);
 
     if (PyModule_AddObjectRef(module, "GUARD_FALLBACK", st->guard_fallback) < 0) return -1;
     if (PyModule_AddObjectRef(module, "_RANGE_TYPE", (PyObject *)&PyRange_Type) < 0) return -1;
@@ -3838,6 +4287,7 @@ static void module_free(void *module_ptr) {
         Py_CLEAR(st->lazy_record_type);
         Py_CLEAR(st->modring_type);
         Py_CLEAR(st->html_escaper_type);
+        Py_CLEAR(st->nx_link_pred_iter_type);
     }
     za_deinit_pools();
 }

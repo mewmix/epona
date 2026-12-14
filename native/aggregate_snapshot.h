@@ -100,7 +100,7 @@ static int single_snapshot(PyObject *rows, PyObject *field, PyObject *other,
         Py_ssize_t m = exact_sequence_size(other);
         if (m < n) n = m;
     }
-    if (n < 512 || n > 262144 || !PyTuple_CheckExact(field) ||
+    if (n < (g_experimental_semantics ? 32 : 512) || n > 262144 || !PyTuple_CheckExact(field) ||
         PyTuple_GET_SIZE(field) > 3) return 0;
     a->n = (size_t)n;
     a->m = 1;

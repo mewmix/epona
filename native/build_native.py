@@ -292,7 +292,7 @@ def build_all(*, build_hook: bool = True, output_dir: Path = PKG_DIR) -> list[Pa
                 include,
                 str(NATIVE_DIR / "eval_hook.c"),
                 *cpp_objects, "-lc++" if sys.platform == "darwin" else "-lstdc++",
-                *(["-ldl"] if sys.platform == "linux" else []),
+                *(["-ldl", "-lm"] if sys.platform == "linux" else []),
                 "-o",
                 str(hook_so_tmp),
             ],

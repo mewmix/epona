@@ -1,0 +1,136 @@
+"""Default installation and semantic boundary regression tests."""
+import dataclasses
+import statistics
+import sys
+
+import pytest
+
+import epona
+
+pytestmark = pytest.mark.skipif(
+    not (epona.HOOK_AVAILABLE and epona.CORE_AVAILABLE), reason="native build required"
+)
+py312 = pytest.mark.skipif(sys.version_info[:2] != (3, 12), reason="3.12 witnesses")
+
+
+def hits(fn):
+    return (epona.hook.code_stats(fn.__code__) or {}).get("hits", 0)
+
+
+def test_install_defaults_and_statistics_dependency(monkeypatch):
+    def ratio(value):
+        return 0, 1
+
+    values = [1., 2., 3.] * 400
+    expected = statistics.variance(values)
+    with epona.install() as rt:
+        cfg = rt.config
+        assert (cfg.hot_threshold, cfg.loop_threshold, cfg.enable_zig_jit) == (16, 2, True)
+        assert not any((cfg.enable_object_vm, cfg.enable_guarded_objects,
+                        cfg.enable_experimental_semantics, cfg.enable_incremental,
+                        cfg.enable_record_loops, cfg.enable_partial_execution,
+                        cfg.enable_networkx_link_prediction))
+        assert statistics.variance(values) == expected
+        assert rt.stats()["tier1"]["by_kernel_hits"]["statistics._ss"] > 0
+        monkeypatch.setattr(statistics._exact_ratio, "__code__", ratio.__code__)
+        assert statistics.variance(values) == 0.
+
+
+@py312
+def test_dataclass_helper_code_replacement(monkeypatch):
+    @dataclasses.dataclass
+    class Item:
+        amount: int
+
+    def replacement(obj, factory):
+        return 7
+
+    item = Item(10)
+    with epona.install() as rt:
+        assert dataclasses.asdict(item) == {"amount": 10}
+        assert rt.stats()["tier1"]["by_kernel_hits"]["dataclasses.asdict"] > 0
+        monkeypatch.setattr(dataclasses._asdict_inner, "__code__", replacement.__code__)
+        assert dataclasses.asdict(item) == 7
+
+
+@py312
+def test_default_witness_identity_rebinding_and_side_effects(monkeypatch):
+    def maxima(xs, width):
+        return [max(xs[i:i+width]) for i in range(len(xs)-width+1)]
+
+    def with_tail(xs, width):
+        return [max(xs[i:i+width]) for i in range(len(xs)-width+1)][::-1]
+
+    first, second = int("10000000"), int("10000000")
+    values = [first, second, 1, 0] * 512
+    expected = with_tail(values, 3)
+    with epona.install():
+        for _ in range(5):
+            assert maxima(values, 3)[0] is first
+            assert with_tail(values, 3) == expected
+        assert hits(maxima) > 0 and hits(with_tail) == 0
+        effects = []
+        monkeypatch.setitem(globals(), "max", lambda x: effects.append(x[0]))
+        assert maxima(values, 3) == [None] * (len(values) - 2)
+        assert effects == values[:-2]
+
+
+@py312
+def test_default_spatial_extremes_and_invalid_rows():
+    def count(pts, qs, r):
+        return [sum((x-p)**2 + (y-q)**2 <= r for x, y in pts) for p, q in qs]
+
+    lo, hi = -(1 << 63), (1 << 63) - 1
+    pts, qs = [(lo, hi), (hi, lo)] * 100, [(hi, lo), (lo, hi)] * 40
+    with epona.install():
+        for _ in range(4):
+            assert count(pts, qs, 0) == [100] * len(qs)
+        assert hits(count) > 0
+        assert count([(lo, lo)], [(hi, hi)], 0) == [0]
+        with pytest.raises(ValueError, match="not enough values"):
+            count([(1,)], qs, 5)
+
+
+@py312
+def test_default_hamming_and_surrogate_fallback():
+    def distance(a, b):
+        return sum(x != y for x, y in zip(a, b))
+
+    with epona.install():
+        for _ in range(5):
+            assert distance("ab" * 600, "aa" * 600) == 600
+        before = hits(distance)
+        assert before > 0
+        assert distance("\ud800" * 600, "a" * 600) == 600
+        assert hits(distance) == before
+
+
+def test_subset_transform_preserves_input_identity():
+    zero = int("123456789")
+    result = epona.core._subset_zeta_i64([zero, 1])
+    assert result is not epona.GUARD_FALLBACK
+    assert result[0] is zero and result[1] == zero + 1
+
+
+@py312
+def test_descriptor_probe_does_not_repeat_observable_reads():
+    events = []
+
+    class Scale:
+        def transform(self, x):
+            return x * self.factor
+
+        @property
+        def factor(self):
+            events.append(1)
+            return 3
+
+    def norm(scale, xs):
+        return sum(scale.transform(x) ** 2 for x in xs)
+
+    values = list(range(600))
+    expected = sum((x * 3) ** 2 for x in values)
+    with epona.install(enable_experimental_semantics=True):
+        for _ in range(5):
+            assert norm(Scale(), values) == expected
+    assert len(events) == 5 * len(values)

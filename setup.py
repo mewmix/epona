@@ -20,6 +20,12 @@ class BuildNativePy(build_py):
         root = Path(__file__).resolve().parent
         build = runpy.run_path(str(root / "native" / "build_native.py"))
         destination = Path(self.build_lib).resolve() / "epona"
+        # Stamp only the wheel build tree, without importing metadata on startup.
+        init = destination / "__init__.py"
+        source = init.read_text(encoding="utf-8")
+        init.write_text(source.replace('__version__ = "0.1.0"',
+                                       f'__version__ = "{self.distribution.get_version()}"'),
+                        encoding="utf-8")
         # Never package stale native libraries from a previous local build.
         for pattern in ("_epona_core.*", "_epona_hook.*"):
             for path in destination.glob(pattern):
