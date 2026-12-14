@@ -1,0 +1,18 @@
+Linux 6.18.64 x86_64 GNU/Linux
+model name	: AMD EPYC 9V74 80-Core Processor
+200000 100000
+gcc (Debian 14.2.0-19) 14.2.0
+Python 3.12.14
+Python 3.14.10
+Python 3.11.17 (ec82f20141cf, Oct 13 2026, 15:02:27)
+[PyPy 8.0.1 with GCC 14.2.1 20250110 (Red Hat 14.2.1-11)]
+Python 3.12.14
+Python 3.14.10
+anvil Version: 1.5.1-v1.5.1
+Commit SHA: b0a9dd9ceda36f63e2326ce530c10e6916f4b8a2
+Build Timestamp: 2025-12-19T14:07:55.455914129Z (1766153275)
+Build Profile: maxperf
+6f16ee415843589bdd08b00913b5112a15ce5838eb41e4585618938efd2d703c  /tmp/scores/c12-src/epona/_epona_core.abi3.so
+0ef0127ce160ccd9db1232c283e76552775cbf313ab83b10291798abde2cb15a  /tmp/scores/c12-src/epona/_epona_hook.cpython-312-x86_64-linux-gnu.so
+6f16ee415843589bdd08b00913b5112a15ce5838eb41e4585618938efd2d703c  /tmp/scores/c14-src/epona/_epona_core.abi3.so
+a3b7720556845fcfd611e7dc3f09b0d92c445c8d38b76ff4b51428f9e93d23d5  /tmp/scores/c14-src/epona/_epona_hook.cpython-314-x86_64-linux-gnu.so
