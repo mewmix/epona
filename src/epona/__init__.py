@@ -212,7 +212,10 @@ class AcceleratorRuntime:
     @_cached_property
     def tier3(self):
         from epona.tier3.pipeline import Tier3Pipeline
-        return Tier3Pipeline(config=self.config, telemetry=self.telemetry)
+        pipeline = Tier3Pipeline(config=self.config, telemetry=self.telemetry)
+        # Explicit access may materialize the pipeline before the first trigger.
+        pipeline._installed = self._tier3_hook_installed
+        return pipeline
 
     @property
     def is_installed(self) -> bool:
@@ -309,7 +312,7 @@ class AcceleratorRuntime:
         if not HOOK_AVAILABLE:
             return
         cfg = self.config
-        if cfg.profile_only or cfg.admission_diagnostics:
+        if cfg.profile_only or cfg.admission_diagnostics or "tier3" in self.__dict__:
             self.tier3.install()
             self._tier3_hook_installed = True
             return
@@ -318,12 +321,10 @@ class AcceleratorRuntime:
 
         def _lazy_compile(*args):
             p = rt.tier3
-            p._installed = True
             return p._on_compile_trigger(*args)
 
         def _lazy_math(*args):
             p = rt.tier3
-            p._installed = True
             return p._on_compile_trigger(*args, True)
 
         tlevel = 3 if cfg.measure_native_time else cfg.telemetry_level

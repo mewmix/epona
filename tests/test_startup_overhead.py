@@ -22,7 +22,8 @@ def _run_py(code: str) -> str:
 def test_import_and_install_avoid_heavy_stdlib_modules():
     out = _run_py(
         """
-import json, sys
+import sys
+initial = set(sys.modules)
 import epona
 rt = epona.install(enable_zig_jit=False, enable_disk_cache=False,
                    enable_record_loops=True, enable_object_vm=True)
@@ -30,9 +31,10 @@ heavy = [
     "functools", "collections", "importlib", "dis", "inspect",
     "epona.tier3.pipeline", "epona.tier1.registry", "epona.tier1.app_hooks",
 ]
-loaded = [m for m in heavy if m in sys.modules]
+loaded = [m for m in heavy if m in sys.modules and m not in initial]
 stats = rt.stats()
 epona.uninstall()
+import json
 print(json.dumps({"loaded": loaded, "installed_ok": isinstance(stats, dict)}))
 """
     )
@@ -132,8 +134,10 @@ assert got == expected
 t1 = rt.tier1
 t3 = rt.tier3
 hits = rt.stats()["summary"]["total_native_hits"]
+installed = (t1._installed, t3._installed)
 epona.uninstall()
-print(json.dumps({"hits": hits, "t1_ok": t1._installed, "t3_ok": t3._installed}))
+assert not t1._installed and not t3._installed
+print(json.dumps({"hits": hits, "t1_ok": installed[0], "t3_ok": installed[1]}))
 """
     )
     data = json.loads(out)
@@ -162,3 +166,16 @@ print(json.dumps({"frozen_specs": specs}))
     )
     data = json.loads(out)
     assert data["frozen_specs"] == []
+
+
+@pytest.mark.skipif(not __import__("epona").HOOK_AVAILABLE, reason="requires native hook")
+def test_tier_access_before_compilation_does_not_leak_hook():
+    assert _run_py("""
+import epona
+for _ in range(4):
+    rt = epona.install(enable_zig_jit=False)
+    assert rt.tier3._installed and epona.hook.get_stats()["enabled"]
+    epona.uninstall()
+    assert not rt.tier3._installed and not epona.hook.get_stats()["enabled"]
+print("ok")
+""") == "ok"
