@@ -29,16 +29,27 @@ def worker(case, mode, diagnostic):
         import epona
         assert epona.HOOK_AVAILABLE and epona.CORE_AVAILABLE
         flags = {"enable_record_loops": True, "enable_normalized_convolution": True} if mode == "on" else {}
+        if "QUALIFY_FLAGS" in os.environ:
+            flags = json.loads(os.environ["QUALIFY_FLAGS"])
         runtime = epona.install(enable_zig_jit=False, enable_disk_cache=False,
                                 telemetry_level=3 if diagnostic else 1, **flags)
     install = time.perf_counter_ns() - start
-    fn, args = setup(case)
+    suite = os.getenv("QUALIFY_SUITE", "frozen")
+    if suite != "frozen" and not case.startswith("pyperf_"):
+        from holdout import setup as fixture
+        fn, args = fixture(case)
+    else:
+        fn, args = setup(case)
     calls = 100 if case.startswith("ethereum-") else 20 if case in PYTHON[:8] else 3
+
+    if suite != "frozen":
+        calls = 20 if case.startswith("pyperf_") else 50
 
     def counters():
         stats = runtime.stats()
         t3 = stats["tier3"]
-        return dict(hits=stats["summary"]["total_native_hits"], tier1=stats["tier1"]["hits"],
+        return dict(**(epona.hook._ovm_stats() if hasattr(epona.hook, "_ovm_stats") else {}),
+                    hits=stats["summary"]["total_native_hits"], tier1=stats["tier1"]["hits"],
                     tier2=stats["tier2"]["hits"], kernel_times=sum(
                         epona.hook.code_stats(code)["total_native_ns"]
                         for code in list(runtime.tier3._specialized_codes.values())),
@@ -64,6 +75,8 @@ def worker(case, mode, diagnostic):
     if runtime:
         if diagnostic:
             after = counters()
+            result["functions"] = runtime.stats()["tier3"]["functions"]
+            result["libraries"] = runtime.stats()["tier1"]["by_kernel_hits"]
             result.update(total=after, warm={k: v-before[k] for k, v in after.items()})
         else:
             stats = runtime.stats()
