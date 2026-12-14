@@ -170,3 +170,36 @@ def test_small_semantic_inputs_do_not_poison_large_signatures(no_gc_observer):
                 assert spatial([(1, 1)]*n, [(0, 0)]*50, 5) == [n]*50
             for fn in maxima, distance, spatial:
                 assert bool(hits(fn)) == (n == 600)
+
+
+@py312
+@pytest.mark.parametrize("budget,expected", [
+    ({"max_compiled_per_process": 2}, 2), ({"max_compile_time_ms": 0}, 0),
+])
+def test_semantic_plans_obey_process_limits(budget, expected):
+    functions = []
+    for i in range(10):
+        ns = {"__name__": "application"}
+        exec(f"def rolling_{i}(a, b): return [max(a[i:i+b]) for i in range(len(a)-b+1)]", ns)
+        functions.append(ns[f"rolling_{i}"])
+    values = list(range(600))
+    with epona.install(**budget):
+        for fn in functions:
+            for _ in range(4):
+                assert fn(values, 4) == values[3:]
+        assert sum(hits(fn) > 0 for fn in functions) == expected
+
+
+def test_cache_separate_manifest_and_binary_limits(tmp_path):
+    from epona.tier3.compiler import ZigNativeCompiler, _shared_lib_ext
+
+    compiler = ZigNativeCompiler(epona.AccelConfig(cache_dir=tmp_path, max_cache_entries=3))
+    root = compiler._cache_dir
+    root.mkdir()
+    suffix = _shared_lib_ext()
+    for i in range(20):
+        compiler._write_manifest(root / f"{i}.json", {"index": i})
+        (root / f"test_{i}{suffix}").touch()
+        compiler._enforce_cache_limit()
+    assert len(list(root.glob("*.json"))) == 3
+    assert len(list(root.glob("*" + suffix))) == 3

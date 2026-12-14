@@ -1,0 +1,44 @@
+{
+  "cases": 960,
+  "exceptions": 59,
+  "sha256": "4195d1ff16d7c78beb5054702e67ffbc38403a6e7c07a295acbb092895b75905",
+  "mismatches": [],
+  "stats": {
+    "variance": {
+      "call_count": 2,
+      "state": 1,
+      "pic_count": 1,
+      "rejected_sigs": 0,
+      "hits": 197,
+      "guard_fails": 42,
+      "total_native_ns": 0
+    },
+    "weighted": {
+      "call_count": 2,
+      "state": 1,
+      "pic_count": 1,
+      "rejected_sigs": 0,
+      "hits": 190,
+      "guard_fails": 49,
+      "total_native_ns": 0
+    },
+    "integral": {
+      "call_count": 2,
+      "state": 1,
+      "pic_count": 1,
+      "rejected_sigs": 0,
+      "hits": 203,
+      "guard_fails": 36,
+      "total_native_ns": 0
+    },
+    "iterate": {
+      "call_count": 2,
+      "state": 1,
+      "pic_count": 1,
+      "rejected_sigs": 0,
+      "hits": 193,
+      "guard_fails": 46,
+      "total_native_ns": 0
+    }
+  }
+}

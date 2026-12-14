@@ -264,6 +264,37 @@ def _worker_scanrel(task: str, mode: str, partial: bool) -> dict:
     t_proc0 = time.perf_counter()
     rt = _setup_runtime(mode, partial=partial)
 
+    fn, args, reps = scan_fixture(task)
+
+    t_work0 = time.perf_counter()
+    times_ms = []
+    out = None
+    for _ in range(reps):
+        t0 = time.perf_counter()
+        out = fn(*args)
+        times_ms.append((time.perf_counter() - t0) * 1000.0)
+    work_ms = (time.perf_counter() - t_work0) * 1000.0
+    warm_ms = statistics.median(times_ms[1:]) if len(times_ms) > 1 else times_ms[0]
+
+    # Deterministic compact summary for SHA-256
+    if isinstance(out, dict):
+        summary = (len(out), list(out.items())[:8], list(out.items())[-4:])
+    elif isinstance(out, list):
+        summary = (len(out), out[:4], out[-4:])
+    else:
+        summary = out
+
+    stats = _teardown_runtime(rt)
+    proc_ms = (time.perf_counter() - t_proc0) * 1000.0
+    rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return {
+        "suite": "scanrel", "task": task, "mode": mode, "partial": partial,
+        "proc_ms": proc_ms, "work_ms": work_ms, "warm_ms": warm_ms, "first_ms": times_ms[0],
+        "max_rss_kb": rss_kb, "digest": _digest(summary), **stats,
+    }
+
+
+def scan_fixture(task):
     rng = random.Random(2026)
 
     def prefix_sum(seq):
@@ -343,32 +374,7 @@ def _worker_scanrel(task: str, mode: str, partial: bool) -> dict:
     else:
         raise ValueError(task)
 
-    t_work0 = time.perf_counter()
-    times_ms = []
-    out = None
-    for _ in range(reps):
-        t0 = time.perf_counter()
-        out = fn(*args)
-        times_ms.append((time.perf_counter() - t0) * 1000.0)
-    work_ms = (time.perf_counter() - t_work0) * 1000.0
-    warm_ms = statistics.median(times_ms[1:]) if len(times_ms) > 1 else times_ms[0]
-
-    # Deterministic compact summary for SHA-256
-    if isinstance(out, dict):
-        summary = (len(out), list(out.items())[:8], list(out.items())[-4:])
-    elif isinstance(out, list):
-        summary = (len(out), out[:4], out[-4:])
-    else:
-        summary = out
-
-    stats = _teardown_runtime(rt)
-    proc_ms = (time.perf_counter() - t_proc0) * 1000.0
-    rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return {
-        "suite": "scanrel", "task": task, "mode": mode, "partial": partial,
-        "proc_ms": proc_ms, "work_ms": work_ms, "warm_ms": warm_ms, "first_ms": times_ms[0],
-        "max_rss_kb": rss_kb, "digest": _digest(summary), **stats,
-    }
+    return fn, args, reps
 
 
 def _worker_partial_control(mode: str, partial: bool) -> dict:
