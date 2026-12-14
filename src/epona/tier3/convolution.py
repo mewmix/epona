@@ -277,6 +277,30 @@ def _compiled_sig(params: str, body: str, *, ignore_doc: bool = False):
     return _WITNESS_CACHE[key]
 
 
+def _is_genuine_mpz_ctor(mpz: object) -> bool:
+    """Verify MPZ by genuine constructor object identity (never spoofable __name__/__module__)."""
+    if mpz is int:
+        return True
+    import sys
+
+    for mod_name, attr_name in (
+        ("gmpy2", "mpz"),
+        ("gmpy", "mpz"),
+        ("flint", "fmpz"),
+        ("flint.types.fmpz", "fmpz"),
+    ):
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            continue
+        real_ctor = getattr(mod, attr_name, None)
+        if real_ctor is not None and mpz is real_ctor:
+            # Ensure the loaded module is an actual C-extension module (not a pure-Python spoof)
+            mod_file = getattr(mod, "__file__", "") or ""
+            if mod_file.endswith((".so", ".pyd")) or ".cpython-" in mod_file:
+                return True
+    return False
+
+
 def _match_sympy_convolution_int(code: types.CodeType, namespace: dict, builtin_ns: dict):
     if (
         code.co_argcount != 2
@@ -289,22 +313,16 @@ def _match_sympy_convolution_int(code: types.CodeType, namespace: dict, builtin_
         return None
     if _sig_ignore_docstring(code) != _compiled_sig("a, b", _SYMPY_CONVOLUTION_INT_BODY, ignore_doc=True):
         return None
-    # Verify MPZ is a genuine integer constructor (int or gmpy2.mpz) and builtins are unshadowed
+    # Verify MPZ by genuine constructor identity and confirm builtins are unshadowed
     mpz = namespace.get("MPZ")
-    if mpz is None:
+    if mpz is None or not _is_genuine_mpz_ctor(mpz):
         return None
-    mpz_mod = getattr(mpz, "__module__", "")
-    mpz_name = getattr(mpz, "__name__", "")
-    if mpz is not int and not (
-        (mpz_name == "mpz" and mpz_mod.startswith("gmpy"))
-        or (mpz_name == "fmpz" and mpz_mod.startswith("flint"))
-    ):
-        return None
+    import builtins as _bi
+
     for bname in ("max", "min", "len", "int", "abs", "reversed"):
         if bname in namespace:
             return None
         val = builtin_ns.get(bname)
-        import builtins as _bi
         if val is not getattr(_bi, bname):
             return None
     watched = ("MPZ", "max", "min", "len", "int", "abs", "reversed")

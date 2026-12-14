@@ -876,13 +876,12 @@ fn decodePrimWord(
     currency_cls: Object,
     hexbytes_cls: Object,
 ) RlpDecodeErr!Object {
+    _ = strict; // eth_abi validates canonical primitive padding in both strict=True and strict=False
     switch (pkind) {
         .address => {
-            if (strict) {
-                var acc: u8 = 0;
-                for (word[0..12]) |b| acc |= b;
-                if (acc != 0) return error.Fallback;
-            }
+            var acc: u8 = 0;
+            for (word[0..12]) |b| acc |= b;
+            if (acc != 0) return error.Fallback;
             var text: [42]u8 = undefined;
             formatAddress(word[12..32], checksum_addr, &text);
             const res = py.PyUnicode_FromStringAndSize(&text, 42);
@@ -890,7 +889,7 @@ fn decodePrimWord(
             return res;
         },
         .uint_n => {
-            if (strict and param < 256) {
+            if (param < 256) {
                 const pad_bytes: usize = 32 - (@as(usize, param) / 8);
                 var acc: u8 = 0;
                 for (word[0..pad_bytes]) |b| acc |= b;
@@ -903,7 +902,7 @@ fn decodePrimWord(
             return res;
         },
         .int_n => {
-            if (strict and param < 256) {
+            if (param < 256) {
                 const pad_bytes: usize = 32 - (@as(usize, param) / 8);
                 const expected: u8 = if ((word[pad_bytes] & 0x80) != 0) 0xff else 0x00;
                 var diff: u8 = 0;
@@ -917,18 +916,14 @@ fn decodePrimWord(
             return res;
         },
         .bool_ => {
-            if (strict) {
-                var acc: u8 = 0;
-                for (word[0..31]) |b| acc |= b;
-                if (acc != 0 or word[31] > 1) return error.Fallback;
-            } else if (word[31] > 1) {
-                return error.Fallback;
-            }
+            var acc: u8 = 0;
+            for (word[0..31]) |b| acc |= b;
+            if (acc != 0 or word[31] > 1) return error.Fallback;
             return k.za_return_bool(if (word[31] == 1) 1 else 0);
         },
         .bytes_n => {
             const blen: usize = @intCast(param);
-            if (strict and blen < 32) {
+            if (blen < 32) {
                 var acc: u8 = 0;
                 for (word[blen..32]) |b| acc |= b;
                 if (acc != 0) return error.Fallback;
@@ -1061,7 +1056,7 @@ export fn za_try_abi_decode(
                         return k.za_return_fallback(module);
                     };
                     head_pos += 32;
-                    if (off > data.len or data.len - off < 32) {
+                    if (off < head_bytes or off > data.len or data.len - off < 32) {
                         py.Py_DecRef(out_container);
                         return k.za_return_fallback(module);
                     }
@@ -1070,16 +1065,12 @@ export fn za_try_abi_decode(
                         return k.za_return_fallback(module);
                     };
                     const body_start = off + 32;
-                    if (blen > data.len - body_start) {
+                    const padded = pad32(blen);
+                    if (blen > data.len - body_start or padded > data.len - body_start) {
                         py.Py_DecRef(out_container);
                         return k.za_return_fallback(module);
                     }
                     if (strict) {
-                        const padded = pad32(blen);
-                        if (padded > data.len - body_start) {
-                            py.Py_DecRef(out_container);
-                            return k.za_return_fallback(module);
-                        }
                         var pad_acc: u8 = 0;
                         for (data[body_start + blen .. body_start + padded]) |b| pad_acc |= b;
                         if (pad_acc != 0) {
@@ -1112,7 +1103,7 @@ export fn za_try_abi_decode(
                         return k.za_return_fallback(module);
                     };
                     head_pos += 32;
-                    if (off > data.len or data.len - off < 32) {
+                    if (off < head_bytes or off > data.len or data.len - off < 32) {
                         py.Py_DecRef(out_container);
                         return k.za_return_fallback(module);
                     }
@@ -1595,10 +1586,10 @@ fn nestedDecodeValue(
             if (data.len < 32) return error.Fallback;
             const blen = readUsizeWord(data[0..32]) orelse return error.Fallback;
             const body = data[32..];
-            if (blen > body.len) return error.Fallback;
+            if (blen > body.len or blen > (1 << 28)) return error.Fallback;
+            const padded = pad32(blen);
+            if (padded > body.len) return error.Fallback;
             if (strict) {
-                const padded = pad32(blen);
-                if (padded > body.len) return error.Fallback;
                 var acc: u8 = 0;
                 for (body[blen..padded]) |b| acc |= b;
                 if (acc != 0) return error.Fallback;
@@ -1622,6 +1613,7 @@ fn nestedDecodeValue(
             const elem = arena.nodes[node.child_start];
             const elem_head = elem.head_size;
             if (elem_head == 0 or count > body.len / elem_head) return error.Fallback;
+            const arr_head_total = count * elem_head;
             const tup = py.PyTuple_New(@intCast(count));
             if (tup == null) return error.PyErr;
             errdefer py.Py_DecRef(tup);
@@ -1629,7 +1621,7 @@ fn nestedDecodeValue(
                 const slot_off = i * elem_head;
                 const item = if (elem.is_dynamic) blk: {
                     const rel_off = readUsizeWord(body[slot_off..][0..32]) orelse return error.Fallback;
-                    if (rel_off > body.len) return error.Fallback;
+                    if (rel_off < arr_head_total or rel_off > body.len) return error.Fallback;
                     break :blk try nestedDecodeValue(
                         module, arena, node.child_start, body[rel_off..],
                         strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
@@ -1647,6 +1639,7 @@ fn nestedDecodeValue(
             const elem = arena.nodes[node.child_start];
             const elem_head = elem.head_size;
             if (elem_head == 0 or count > data.len / elem_head) return error.Fallback;
+            const arr_head_total = count * elem_head;
             const tup = py.PyTuple_New(@intCast(count));
             if (tup == null) return error.PyErr;
             errdefer py.Py_DecRef(tup);
@@ -1654,7 +1647,7 @@ fn nestedDecodeValue(
                 const slot_off = i * elem_head;
                 const item = if (elem.is_dynamic) blk: {
                     const rel_off = readUsizeWord(data[slot_off..][0..32]) orelse return error.Fallback;
-                    if (rel_off > data.len) return error.Fallback;
+                    if (rel_off < arr_head_total or rel_off > data.len) return error.Fallback;
                     break :blk try nestedDecodeValue(
                         module, arena, node.child_start, data[rel_off..],
                         strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
@@ -1683,7 +1676,7 @@ fn nestedDecodeValue(
                 const item = if (knode.is_dynamic) blk: {
                     const rel_off = readUsizeWord(data[head_pos..][0..32]) orelse return error.Fallback;
                     head_pos += 32;
-                    if (rel_off > data.len) return error.Fallback;
+                    if (rel_off < head_total or rel_off > data.len) return error.Fallback;
                     break :blk try nestedDecodeValue(
                         module, arena, kid, data[rel_off..],
                         strict, checksum_addr, currency_cls, hexbytes_cls, depth + 1,
@@ -1746,7 +1739,7 @@ fn tryAbiDecodeNested(
                     return k.za_return_fallback(module);
                 };
                 head_pos += 32;
-                if (rel_off > data.len) {
+                if (rel_off < head_total or rel_off > data.len) {
                     py.Py_DecRef(out_tup);
                     return k.za_return_fallback(module);
                 }

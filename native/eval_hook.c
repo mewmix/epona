@@ -2239,6 +2239,16 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
                     return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
                 }
             }
+            if (g_hot_threshold >= 16 && nargs >= 1 && args[0] &&
+                epona_scan_relational_candidate(code)) {
+                Py_ssize_t sz0 = exact_sequence_size(args[0]);
+                if (sz0 >= 0 && sz0 < 32) {
+                    if (++meta->prefix_misses >= 64) {
+                        unhook_function(func);
+                    }
+                    return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
+                }
+            }
             if (!args_can_be_observed(code, args, nargs)) {
                 mark_admission(code, ADMISSION_ARGUMENT_TYPES);
                 reject_sig_internal(meta, args, nargs);
@@ -2342,7 +2352,13 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
         g_total_guard_fails++;
         if (best_status == ZA_STATUS_TYPE_MISMATCH) g_total_type_mismatches++;
         else if (best_status == ZA_STATUS_REPR_MISMATCH) g_total_repr_mismatches++;
-        else if (best_status == ZA_STATUS_VALUE_DEOPT) g_total_value_deopts++;
+        else if (best_status == ZA_STATUS_VALUE_DEOPT) {
+            g_total_value_deopts++;
+            if (spec->hits == 0 && spec->guard_fails >= 16) {
+                meta->state = STATE_BLACKLISTED;
+                unhook_function(func);
+            }
+        }
         else if (best_status == ZA_STATUS_DEP_INVALID) {
             mark_admission(code, ADMISSION_DEPENDENCY);
             g_total_dep_invalidations++;

@@ -261,30 +261,70 @@ inline fn sub2PVec4(comptime spec: PrimeSpec, a: Vec4u32, b: Vec4u32) Vec4u32 {
 //   w_{4q}^{2j} is at offset q + j  (the full stage h = q!)
 //   w_{4q}^{3j} is stored in a dedicated r4_w3 table at offset q + j!
 // Notice all three are CONTIGUOUS arrays of length q -> direct SIMD vector loads!
+pub const MAX_CONV_LEN: usize = 1 << 22;
+
+const TwiddleTable = struct {
+    refcount: std.atomic.Value(usize),
+    max_n: usize,
+    fwd_w: []u32,
+    fwd_ws: []u32,
+    inv_w: []u32,
+    inv_ws: []u32,
+    fwd_w3: []u32,
+    fwd_w3s: []u32,
+    inv_w3: []u32,
+    inv_w3s: []u32,
+    fwd_mont: []u32,
+    inv_mont: []u32,
+
+    fn destroy(self: *TwiddleTable) void {
+        alloc.free(self.fwd_w);
+        alloc.free(self.fwd_ws);
+        alloc.free(self.inv_w);
+        alloc.free(self.inv_ws);
+        alloc.free(self.fwd_w3);
+        alloc.free(self.fwd_w3s);
+        alloc.free(self.inv_w3);
+        alloc.free(self.inv_w3s);
+        alloc.free(self.fwd_mont);
+        alloc.free(self.inv_mont);
+        alloc.destroy(self);
+    }
+
+    fn release(self: *const TwiddleTable) void {
+        const mut: *TwiddleTable = @constCast(self);
+        if (mut.refcount.fetchSub(1, .acq_rel) == 1) {
+            mut.destroy();
+        }
+    }
+};
+
 const TwiddleCache = struct {
     mutex: std.Thread.Mutex = .{},
-    max_n: usize = 0, // allocated for transforms up to max_n (arrays have length max_n)
-    fwd_w: []u32 = &.{},
-    fwd_ws: []u32 = &.{},
-    inv_w: []u32 = &.{},
-    inv_ws: []u32 = &.{},
-    fwd_w3: []u32 = &.{},
-    fwd_w3s: []u32 = &.{},
-    inv_w3: []u32 = &.{},
-    inv_w3s: []u32 = &.{},
-    // Montgomery twiddles for the Montgomery variant
-    fwd_mont: []u32 = &.{},
-    inv_mont: []u32 = &.{},
+    current: ?*TwiddleTable = null,
 
-    fn ensure(self: *TwiddleCache, comptime spec: PrimeSpec, n: usize) !void {
-        if (n <= self.max_n) return;
+    fn acquire(self: *TwiddleCache, comptime spec: PrimeSpec, n: usize) !*const TwiddleTable {
+        if (n > (@as(usize, 1) << MAX_NTT_LOG2)) return error.TransformTooLarge;
         self.mutex.lock();
-        defer self.mutex.unlock();
-        if (n <= self.max_n) return;
-
-        var cap: usize = if (self.max_n == 0) 4096 else self.max_n;
+        if (self.current) |cur| {
+            if (n <= cur.max_n) {
+                _ = cur.refcount.fetchAdd(1, .monotonic);
+                self.mutex.unlock();
+                return cur;
+            }
+        }
+        const prev_max: usize = if (self.current) |cur| cur.max_n else 0;
+        var cap: usize = if (prev_max == 0) 4096 else prev_max;
         while (cap < n) cap <<= 1;
+        if (cap > (@as(usize, 1) << MAX_NTT_LOG2)) {
+            self.mutex.unlock();
+            return error.TransformTooLarge;
+        }
+        self.mutex.unlock();
 
+        // Build new immutable table outside the lock to minimize contention
+        const tbl = try alloc.create(TwiddleTable);
+        errdefer alloc.destroy(tbl);
         const new_fwd_w = try alloc.alloc(u32, cap);
         errdefer alloc.free(new_fwd_w);
         const new_fwd_ws = try alloc.alloc(u32, cap);
@@ -332,7 +372,6 @@ const TwiddleCache = struct {
                 wf = (wf * root) % spec.p;
                 wi = (wi * iroot) % spec.p;
             }
-            // Populate w3 for quarter-size q = h / 2 (m_4 = 4q = 2h = m)
             if (h >= 2) {
                 const q = h >> 1;
                 const root3 = modPow(root, 3, spec.p);
@@ -352,29 +391,38 @@ const TwiddleCache = struct {
             }
         }
 
-        if (self.max_n > 0) {
-            alloc.free(self.fwd_w);
-            alloc.free(self.fwd_ws);
-            alloc.free(self.inv_w);
-            alloc.free(self.inv_ws);
-            alloc.free(self.fwd_w3);
-            alloc.free(self.fwd_w3s);
-            alloc.free(self.inv_w3);
-            alloc.free(self.inv_w3s);
-            alloc.free(self.fwd_mont);
-            alloc.free(self.inv_mont);
+        tbl.* = .{
+            .refcount = std.atomic.Value(usize).init(2), // 1 for cache + 1 for caller
+            .max_n = cap,
+            .fwd_w = new_fwd_w,
+            .fwd_ws = new_fwd_ws,
+            .inv_w = new_inv_w,
+            .inv_ws = new_inv_ws,
+            .fwd_w3 = new_fwd_w3,
+            .fwd_w3s = new_fwd_w3s,
+            .inv_w3 = new_inv_w3,
+            .inv_w3s = new_inv_w3s,
+            .fwd_mont = new_fwd_mont,
+            .inv_mont = new_inv_mont,
+        };
+
+        self.mutex.lock();
+        if (self.current) |cur| {
+            if (cur.max_n >= cap) {
+                // Another thread already installed an equal-or-larger table
+                _ = cur.refcount.fetchAdd(1, .monotonic);
+                self.mutex.unlock();
+                tbl.destroy();
+                return cur;
+            }
+            self.current = tbl;
+            self.mutex.unlock();
+            cur.release(); // Safely deferred until any active readers finish!
+            return tbl;
         }
-        self.fwd_w = new_fwd_w;
-        self.fwd_ws = new_fwd_ws;
-        self.inv_w = new_inv_w;
-        self.inv_ws = new_inv_ws;
-        self.fwd_w3 = new_fwd_w3;
-        self.fwd_w3s = new_fwd_w3s;
-        self.inv_w3 = new_inv_w3;
-        self.inv_w3s = new_inv_w3s;
-        self.fwd_mont = new_fwd_mont;
-        self.inv_mont = new_inv_mont;
-        self.max_n = cap;
+        self.current = tbl;
+        self.mutex.unlock();
+        return tbl;
     }
 };
 
@@ -418,7 +466,7 @@ fn nttScalarMod(comptime spec: PrimeSpec, a: []u32, inverse: bool) void {
 }
 
 // Variant 1: DIF/DIT Radix-2 + Precomputed Twiddles + Barrett Reduction
-fn nttBarrettR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) void {
+fn nttBarrettR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleTable) void {
     const n = a.len;
     var m = n;
     while (m >= 2) : (m >>= 1) {
@@ -437,7 +485,7 @@ fn nttBarrettR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) 
     }
 }
 
-fn nttBarrettR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) void {
+fn nttBarrettR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleTable) void {
     const n = a.len;
     var m: usize = 2;
     while (m <= n) : (m <<= 1) {
@@ -458,7 +506,7 @@ fn nttBarrettR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) 
 }
 
 // Variant 2: DIF/DIT Radix-2 + Montgomery REDC (lazy [0, 2P))
-fn nttMontR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) void {
+fn nttMontR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleTable) void {
     const n = a.len;
     for (a) |*v| v.* = toMont(spec, v.*);
     var m = n;
@@ -478,7 +526,7 @@ fn nttMontR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) voi
     }
 }
 
-fn nttMontR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) void {
+fn nttMontR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleTable) void {
     const n = a.len;
     var m: usize = 2;
     while (m <= n) : (m <<= 1) {
@@ -503,7 +551,7 @@ fn nttMontR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) voi
 }
 
 // Variant 3: DIF/DIT Radix-2 + Shoup lazy [0, 2P)
-fn nttShoupR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) void {
+fn nttShoupR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleTable) void {
     const n = a.len;
     var m = n;
     while (m >= 2) : (m >>= 1) {
@@ -522,7 +570,7 @@ fn nttShoupR2Fwd(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) vo
     }
 }
 
-fn nttShoupR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) void {
+fn nttShoupR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleTable) void {
     const n = a.len;
     var m: usize = 2;
     while (m <= n) : (m <<= 1) {
@@ -545,7 +593,7 @@ fn nttShoupR2Inv(comptime spec: PrimeSpec, a: []u32, tw: *const TwiddleCache) vo
 }
 
 // Variant 4 & 5: DIF/DIT Radix-4 + Shoup lazy [0, 2P) (scalar and SIMD)
-fn nttShoupR4Fwd(comptime spec: PrimeSpec, comptime use_simd: bool, a: []u32, tw: *const TwiddleCache) void {
+fn nttShoupR4Fwd(comptime spec: PrimeSpec, comptime use_simd: bool, a: []u32, tw: *const TwiddleTable) void {
     const n = a.len;
     var m = n;
     const img_v: Vec4u32 = @splat(spec.img);
@@ -618,7 +666,7 @@ fn nttShoupR4Fwd(comptime spec: PrimeSpec, comptime use_simd: bool, a: []u32, tw
     }
 }
 
-fn nttShoupR4Inv(comptime spec: PrimeSpec, comptime use_simd: bool, a: []u32, tw: *const TwiddleCache) void {
+fn nttShoupR4Inv(comptime spec: PrimeSpec, comptime use_simd: bool, a: []u32, tw: *const TwiddleTable) void {
     const n = a.len;
     const iimg_v: Vec4u32 = @splat(spec.iimg);
     const iimgs_v: Vec4u32 = @splat(spec.iimg_shoup);
@@ -743,10 +791,8 @@ fn convolvePrime(
     tmp_buf: []u32,
 ) !void {
     const spec = PRIMES[prime_idx];
-    const tw = &g_twiddles[prime_idx];
-    if (variant != .scalar_mod) {
-        try tw.ensure(spec, n_fft);
-    }
+    const tw_opt: ?*const TwiddleTable = if (variant != .scalar_mod) try g_twiddles[prime_idx].acquire(spec, n_fft) else null;
+    defer if (tw_opt) |t| t.release();
 
     const p_i64: i64 = @intCast(spec.p);
     // Load a_in mod P
@@ -785,30 +831,35 @@ fn convolvePrime(
             nttScalarMod(spec, out_buf[0..n_fft], true);
         },
         .barrett_r2 => {
+            const tw = tw_opt.?;
             nttBarrettR2Fwd(spec, out_buf[0..n_fft], tw);
             nttBarrettR2Fwd(spec, tmp_buf[0..n_fft], tw);
             pointwiseMul(spec, variant, out_buf[0..n_fft], tmp_buf[0..n_fft]);
             nttBarrettR2Inv(spec, out_buf[0..n_fft], tw);
         },
         .montgomery_r2 => {
+            const tw = tw_opt.?;
             nttMontR2Fwd(spec, out_buf[0..n_fft], tw);
             nttMontR2Fwd(spec, tmp_buf[0..n_fft], tw);
             pointwiseMul(spec, variant, out_buf[0..n_fft], tmp_buf[0..n_fft]);
             nttMontR2Inv(spec, out_buf[0..n_fft], tw);
         },
         .shoup_r2 => {
+            const tw = tw_opt.?;
             nttShoupR2Fwd(spec, out_buf[0..n_fft], tw);
             nttShoupR2Fwd(spec, tmp_buf[0..n_fft], tw);
             pointwiseMul(spec, variant, out_buf[0..n_fft], tmp_buf[0..n_fft]);
             nttShoupR2Inv(spec, out_buf[0..n_fft], tw);
         },
         .shoup_r4 => {
+            const tw = tw_opt.?;
             nttShoupR4Fwd(spec, false, out_buf[0..n_fft], tw);
             nttShoupR4Fwd(spec, false, tmp_buf[0..n_fft], tw);
             pointwiseMul(spec, variant, out_buf[0..n_fft], tmp_buf[0..n_fft]);
             nttShoupR4Inv(spec, false, out_buf[0..n_fft], tw);
         },
         .shoup_r4_simd => {
+            const tw = tw_opt.?;
             nttShoupR4Fwd(spec, true, out_buf[0..n_fft], tw);
             nttShoupR4Fwd(spec, true, tmp_buf[0..n_fft], tw);
             pointwiseMul(spec, variant, out_buf[0..n_fft], tmp_buf[0..n_fft]);
@@ -829,15 +880,16 @@ fn convolvePrimeOverlapAdd(
     out_len: usize,
     out_buf: []u32,
 ) !void {
+    _ = variant;
     const spec = PRIMES[prime_idx];
-    const tw = &g_twiddles[prime_idx];
     const ns = short.len;
     const nl = long.len;
     // Choose block size B ~ next_pow2(ns) (min 64), FFT size = 2 * B (fits B + ns - 1)
     var block_sz: usize = 64;
     while (block_sz < ns) block_sz <<= 1;
     const n_fft = block_sz << 1;
-    if (variant != .scalar_mod) try tw.ensure(spec, n_fft);
+    const tw = try g_twiddles[prime_idx].acquire(spec, n_fft);
+    defer tw.release();
 
     const short_fft = try alloc.alloc(u32, n_fft);
     defer alloc.free(short_fft);
@@ -889,6 +941,7 @@ pub const InputStats = struct {
     has_neg: bool,
     bound: u256, // proven exact max |c[k]|
     num_primes: u8, // minimum primes in 1..6 guaranteeing unique reconstruction
+    bound_exceeds_crt: bool, // true if even 6 primes cannot uniquely reconstruct
 };
 
 pub fn analyzeInputs(a: []const i64, b: []const i64, mode: ConvMode, out_len: usize) InputStats {
@@ -913,10 +966,6 @@ pub fn analyzeInputs(a: []const i64, b: []const i64, mode: ConvMode, out_len: us
             if (mag > max_b) max_b = mag;
         }
     }
-    // Max terms contributing to one output slot:
-    // Linear/correlate: at most min(nnz_a, nnz_b).
-    // Cyclic of length M: wrap-around can combine up to ceil((na+nb-1)/M) slots,
-    // conservatively bounded by min(nnz_a, nnz_b) * ceil((na+nb-1)/max(1, out_len)), capped at nnz_a*nnz_b.
     const k_lin: u256 = @min(nnz_a, nnz_b);
     const max_terms: u256 = if (mode == .cyclic and out_len > 0) blk: {
         const full = a.len + b.len -| 1;
@@ -925,10 +974,8 @@ pub fn analyzeInputs(a: []const i64, b: []const i64, mode: ConvMode, out_len: us
     } else k_lin;
 
     const bound: u256 = max_terms * @as(u256, max_a) * @as(u256, max_b);
-    // For unique reconstruction:
-    //   unsigned (all >= 0): bound < M_k
-    //   signed (has_neg):    2 * bound < M_k  (so c in (-M_k/2, M_k/2))
     const needed: u256 = if (has_neg) bound * 2 + 1 else bound + 1;
+    const bound_exceeds_crt = needed > CUM_MOD[NUM_PRIMES - 1];
     var num_primes: u8 = 1;
     while (num_primes < NUM_PRIMES and CUM_MOD[num_primes - 1] < needed) : (num_primes += 1) {}
     return .{
@@ -941,6 +988,7 @@ pub fn analyzeInputs(a: []const i64, b: []const i64, mode: ConvMode, out_len: us
         .has_neg = has_neg,
         .bound = bound,
         .num_primes = num_primes,
+        .bound_exceeds_crt = bound_exceeds_crt,
     };
 }
 
@@ -1563,6 +1611,8 @@ fn convolveMultiPrimeNtt(
 ) !void {
     @memset(out, 0);
     if (out.len == 0 or stats.nnz_a == 0 or stats.nnz_b == 0) return;
+    if (stats.bound_exceeds_crt) return error.BoundExceedsCrtModulus;
+    if (a.len > MAX_CONV_LEN or b.len > MAX_CONV_LEN or out.len > MAX_CONV_LEN) return error.TransformTooLarge;
 
     const full_len = a.len + b.len - 1;
     const n_fft = nextPow2(full_len);
@@ -1596,6 +1646,8 @@ fn convolveMultiPrimeOverlapAdd(
 ) !void {
     @memset(out, 0);
     if (out.len == 0 or stats.nnz_a == 0 or stats.nnz_b == 0) return;
+    if (stats.bound_exceeds_crt) return error.BoundExceedsCrtModulus;
+    if (a.len > MAX_CONV_LEN or b.len > MAX_CONV_LEN or out.len > MAX_CONV_LEN) return error.TransformTooLarge;
 
     const full_len = a.len + b.len - 1;
     const limit = if (mode == .cyclic) full_len else @min(full_len, out.len);
@@ -1687,11 +1739,11 @@ fn reconstructOutput(
 //   - Overlap-add work: ~ c_ntt * num_primes * (nl / B) * (2B) * log2(2B)
 //   - Karatsuba:        beats direct at medium dense lengths when num_primes >= 3
 pub fn selectAlgorithm(stats: InputStats) ConvAlgo {
-    if (stats.nnz_a == 0 or stats.nnz_b == 0) return .direct;
+    if (stats.nnz_a == 0 or stats.nnz_b == 0 or stats.bound_exceeds_crt) return .direct;
 
     const min_n = @min(stats.na, stats.nb);
     const max_n = @max(stats.na, stats.nb);
-    if (min_n < 32) return .direct;
+    if (min_n < 32 or max_n > MAX_CONV_LEN) return .direct;
 
     const full_len = stats.na + stats.nb - 1;
     const n_fft = nextPow2(full_len);
@@ -1772,6 +1824,7 @@ pub export fn za_convolve_i64_to_i256_limbs(
     out_num_primes: ?*u8,
 ) c_int {
     if (mode_raw > 2 or algo_raw > 5 or variant_raw > 5) return -1;
+    if (na > MAX_CONV_LEN or nb > MAX_CONV_LEN or out_len > MAX_CONV_LEN) return -4;
     const mode: ConvMode = @enumFromInt(mode_raw);
     const algo: ConvAlgo = @enumFromInt(algo_raw);
     const variant: NttVariant = @enumFromInt(variant_raw);
@@ -1814,6 +1867,7 @@ pub export fn za_convolve_i64_fast(
     out_num_primes: ?*u8,
 ) c_int {
     if (mode_raw > 2 or algo_raw > 5 or variant_raw > 5) return -1;
+    if (na > MAX_CONV_LEN or nb > MAX_CONV_LEN or out_len > MAX_CONV_LEN) return -4;
     const mode: ConvMode = @enumFromInt(mode_raw);
     const algo: ConvAlgo = @enumFromInt(algo_raw);
     const variant: NttVariant = @enumFromInt(variant_raw);
@@ -2027,4 +2081,75 @@ test "multi-prime CRT 1..6 primes, extreme signed i64, unequal lengths, truncati
     try std.testing.expectEqualSlices(i256, &exp_x, &got_x);
     _ = try convolveExact(&a_u, &b_u, .correlate, .kronecker, .shoup_r4_simd, &got_x);
     try std.testing.expectEqualSlices(i256, &exp_x, &got_x);
+}
+
+test "ntt: CRT boundary extremes, i64 min, allocation caps, and concurrent TwiddleCache" {
+    // 1. Exact CRT reconstruction at signed +/- (M_k - 1)/2 boundaries for k = 1..6
+    inline for (1..NUM_PRIMES + 1) |k| {
+        const mk = CUM_MOD[k - 1];
+        const half: u256 = (mk - 1) / 2;
+        const probes = [_]i256{
+            0,
+            1,
+            -1,
+            @as(i256, @intCast(half)),
+            -@as(i256, @intCast(half)),
+            @as(i256, @intCast(half - 1)),
+            -@as(i256, @intCast(half - 1)),
+        };
+        for (probes) |val| {
+            var res: [k]u32 = undefined;
+            inline for (0..k) |j| {
+                const pj: i256 = @intCast(PRIMES[j].p);
+                var r = @rem(val, pj);
+                if (r < 0) r += pj;
+                res[j] = @intCast(r);
+            }
+            try std.testing.expectEqual(val, crtReconstruct(k, res, true));
+        }
+    }
+
+    // 2. i64::MIN signed extreme convolution (requires 6-prime CRT!)
+    var a_min = [_]i64{std.math.minInt(i64)} ** 64;
+    var b_min = [_]i64{std.math.minInt(i64)} ** 64;
+    b_min[17] = std.math.maxInt(i64);
+    var exp_min: [127]i256 = undefined;
+    var got_min: [127]i256 = undefined;
+    _ = try convolveExact(&a_min, &b_min, .linear, .direct, .shoup_r4_simd, &exp_min);
+    _ = try convolveExact(&a_min, &b_min, .linear, .ntt, .shoup_r4_simd, &got_min);
+    try std.testing.expectEqualSlices(i256, &exp_min, &got_min);
+
+    // 3. Explicit allocation limit guard via C-ABI
+    var dummy_a = [_]i64{1};
+    var dummy_out = [_]i64{0};
+    const rc_cap = za_convolve_i64_fast(&dummy_a, MAX_CONV_LEN + 1, &dummy_a, 1, &dummy_out, 1, 0, 0, 5, null);
+    try std.testing.expectEqual(@as(c_int, -4), rc_cap);
+
+    // 4. Multi-threaded concurrent TwiddleCache resize stress test (zero UAF/race)
+    const Worker = struct {
+        fn run(tid: usize) void {
+            const sizes = [_]usize{ 64, 512, 4096, 8192, 16384 };
+            var prng = std.Random.DefaultPrng.init(0xC0FFEE + tid);
+            const r = prng.random();
+            for (sizes) |sz| {
+                const a = alloc.alloc(i64, sz) catch unreachable;
+                defer alloc.free(a);
+                const b = alloc.alloc(i64, sz) catch unreachable;
+                defer alloc.free(b);
+                const out = alloc.alloc(i256, 2 * sz - 1) catch unreachable;
+                defer alloc.free(out);
+                for (a) |*v| v.* = r.intRangeAtMost(i64, -5000, 5000);
+                for (b) |*v| v.* = r.intRangeAtMost(i64, -5000, 5000);
+                _ = convolveExact(a, b, .linear, .ntt, .shoup_r4_simd, out) catch unreachable;
+                // Spot-check c[0] = a[0] * b[0] and c[last] = a[last] * b[last]
+                std.debug.assert(out[0] == @as(i256, a[0]) * @as(i256, b[0]));
+                std.debug.assert(out[2 * sz - 2] == @as(i256, a[sz - 1]) * @as(i256, b[sz - 1]));
+            }
+        }
+    };
+    var threads: [4]std.Thread = undefined;
+    for (0..4) |t| {
+        threads[t] = try std.Thread.spawn(.{}, Worker.run, .{t});
+    }
+    for (threads) |th| th.join();
 }

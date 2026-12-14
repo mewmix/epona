@@ -103,9 +103,9 @@ def _match_prefix_scan(code: types.CodeType, guard_types: tuple[type, ...]) -> S
     ):
         if _verify_source(code, "xs", body):
             return ScanRelPlan("prefix_sum", kind=0, op=0, guard_types=guard_types)
-    # Prefix max / min
-    for op_code, sym, cmp_s in ((1, "prefix_max", ">"), (1, "prefix_max", ">="),
-                                (2, "prefix_min", "<"), (2, "prefix_min", "<=")):
+    # Prefix max / min: distinguish strict (first-tie) vs non-strict (last-tie)
+    for op_code, sym, cmp_s in ((1, "prefix_max_first", ">"), (3, "prefix_max_last", ">="),
+                                (2, "prefix_min_first", "<"), (4, "prefix_min_last", "<=")):
         for body in (
             f"    out = []\n    acc = xs[0]\n    for x in xs:\n        if x {cmp_s} acc:\n            acc = x\n        out.append(acc)\n    return out",
             f"    if not xs:\n        return []\n    out = []\n    acc = xs[0]\n    for x in xs:\n        if x {cmp_s} acc:\n            acc = x\n        out.append(acc)\n    return out",
@@ -171,15 +171,21 @@ def _match_monoid(code: types.CodeType, guard_types: tuple[type, ...]) -> ScanRe
 def _match_groupby(code: types.CodeType, guard_types: tuple[type, ...]) -> ScanRelPlan | None:
     if code.co_argcount != 1 or code.co_names not in (("get",), ()):
         return None
-    # Group-by sum: rows of (k, v)
+    # Group-by sum (0 + v form: preserves exact first key_obj; sums are newly boxed)
     for body in (
         "    out = {}\n    for k, v in rows:\n        out[k] = out.get(k, 0) + v\n    return out",
-        "    out = {}\n    for k, v in rows:\n        if k in out:\n            out[k] += v\n        else:\n            out[k] = v\n    return out",
         "    out = {}\n    for row in rows:\n        k = row[0]\n        out[k] = out.get(k, 0) + row[1]\n    return out",
     ):
         if _verify_source(code, "rows", body):
             return ScanRelPlan("groupby_sum", kind=3, op=0, guard_types=guard_types)
-    # Group-by count: sequence of k
+    # Group-by sum (if/else form: preserves exact first key_obj AND exact singleton value PyObject*)
+    if _verify_source(
+        code,
+        "rows",
+        "    out = {}\n    for k, v in rows:\n        if k in out:\n            out[k] += v\n        else:\n            out[k] = v\n    return out",
+    ):
+        return ScanRelPlan("groupby_sum_ref", kind=3, op=2, guard_types=guard_types)
+    # Group-by count: sequence of k (preserves exact first key_obj)
     for body in (
         "    out = {}\n    for k in xs:\n        out[k] = out.get(k, 0) + 1\n    return out",
         "    out = {}\n    for k in xs:\n        if k in out:\n            out[k] += 1\n        else:\n            out[k] = 1\n    return out",
@@ -202,9 +208,9 @@ def _match_fused_filter_map(code: types.CodeType, guard_types: tuple[type, ...])
         cmp_s = cmps[0]
         cmp_code = _CMP_CODE[cmp_s]
         for t in lits:
-            # Identity filter: [x for x in xs if x <cmp> t]
+            # Pure identity filter: `[x for x in xs if x <cmp> t]` -> flag 0x100 preserves exact PyObject*!
             if _verify_source(code, "xs", f"    return [x for x in xs if x {cmp_s} {t}]"):
-                return ScanRelPlan("fused_filter", kind=4, op=cmp_code, p0=1, p1=0, p2=t, guard_types=guard_types)
+                return ScanRelPlan("fused_filter_ref", kind=4, op=cmp_code | 0x100, p0=1, p1=0, p2=t, guard_types=guard_types)
             # Single-literal affine: [a * x for ...], [x * a for ...], [x + b for ...], [x - b for ...]
             for a in lits:
                 for expr, scale, bias in (
