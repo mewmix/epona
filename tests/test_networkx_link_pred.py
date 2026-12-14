@@ -133,3 +133,29 @@ def test_edge_cases_exceptions_live_mutation_and_fallback():
         assert ref() is None
     finally:
         epona.uninstall()
+
+
+def test_custom_hash_not_probed_before_fallback():
+    calls = []
+
+    class Node:
+        def __hash__(self):
+            calls.append("hash")
+            return 23
+
+    node = Node()
+    graph = nx.Graph()
+    graph.add_edge(node, 2)
+    graph.add_edge(2, 3)
+    pairs = [(node, 3)]
+    calls.clear()
+    expected = list(nx.jaccard_coefficient(graph, pairs))
+    stock_calls = calls[:]
+    _fresh_install()
+    try:
+        calls.clear()
+        assert list(nx.jaccard_coefficient(graph, pairs)) == expected
+        assert calls == stock_calls
+        assert not epona.stats()["tier1"]["by_kernel_hits"].get("networkx.jaccard_coefficient")
+    finally:
+        epona.uninstall()

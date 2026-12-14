@@ -862,6 +862,9 @@ class Tier3Pipeline:
         return True
 
     def _attach_object_vm(self, code, namespace, builtin_namespace, full_name, sample_args=None):
+        if (self._cold_compiles >= self.config.max_compiled_per_process
+                or self.telemetry.tier3_total_compile_ms >= self.config.max_compile_time_ms):
+            return False
         started = time.perf_counter()
         from epona.tier3.object_vm import compile_object_vm
 
@@ -871,6 +874,7 @@ class Tier3Pipeline:
         if capsule is None:
             return False
         hook.attach_native_capsule(code, capsule, gdict, bdict)
+        self._cold_compiles += 1
         self._specialized_codes[id(code)] = code
         elapsed = (time.perf_counter() - started) * 1000
         self.telemetry.tier3_total_compile_ms += elapsed

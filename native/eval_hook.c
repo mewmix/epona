@@ -1548,7 +1548,7 @@ static EPONA_COLD PyObject *za_eval_cold(
     if (g_telemetry_level >= TELEMETRY_COUNTERS) {
         g_total_eval_calls++;
     }
-    meta->call_count++;
+    if (meta->call_count != UINT32_MAX) meta->call_count++;
 
     if (g_profile_only) {
         if (g_profile_callback != NULL && (meta->call_count == 1 || meta->call_count == g_hot_threshold)) {
@@ -2366,7 +2366,7 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
     if (g_telemetry_level >= TELEMETRY_COUNTERS) {
         g_total_eval_calls++;
     }
-    meta->call_count++;
+    if (meta->call_count != UINT32_MAX) meta->call_count++;
 
     if (meta->state == STATE_COLD && g_compile_callback != NULL) {
         if (record_candidate(code)) {
@@ -2710,11 +2710,14 @@ static OvmTrial *ovm_trial(ObjPlan *plan, PyObject *const *args, int nargs) {
 
 /* Two successive pairs of actual invocations. Minima reduce sensitivity to
  * one-time IC setup. Never run a second implementation of the same call. */
-static void ovm_observe(OvmTrial *trial, uint64_t elapsed) {
+static void ovm_observe(OvmTrial *trial, uint64_t elapsed, uint8_t misses) {
+    if (!(trial->samples & 1) && misses == 16) trial->miss_samples++;
     uint64_t *best = (trial->samples & 1) ? &trial->python_min : &trial->native_min;
     if (!*best || elapsed < *best) *best = elapsed;
     if (++trial->samples == 4) {
-        trial->cooling = trial->native_min >= trial->python_min - trial->python_min / 20;
+        trial->cooling = trial->miss_samples == 2 ||
+                         trial->native_min >= trial->python_min - trial->python_min / 20;
+        trial->miss_samples = 0;
         if (trial->cooling) g_ovm_backoffs++;
         trial->remaining = trial->cooling ? 256 : 1024;
         trial->samples = 0;
@@ -2765,6 +2768,8 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
         PyObject *lib = Py_NewRef(mono->library);
         Py_INCREF(code);
         int timed = g_telemetry_level >= TELEMETRY_SAMPLED && !tls_ovm_sp;
+        uint8_t previous_misses = tls_ovm_misses;
+        tls_ovm_misses = 0;
         uint64_t start = (testing || timed) ? now_ns() : 0;
         PyObject *res = python_sample
             ? g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames)
@@ -2773,7 +2778,8 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
         /* The call may have reset the code, replaced it or uninstalled the hook. */
         if (res && testing && trial->signature == signature && trial->samples == sample &&
             !trial->remaining)
-            ovm_observe(trial, elapsed);
+            ovm_observe(trial, elapsed, tls_ovm_misses);
+        tls_ovm_misses = previous_misses;
         if (res && !python_sample) {
             CodeMeta *live = NULL;
             if (timed) g_ovm_ns += elapsed;
@@ -2955,7 +2961,7 @@ static PyObject *za_func_vectorcall(
         if ((meta->flags & META_FLAG_DEOPT_WAIT) && meta->state == STATE_BLACKLISTED &&
             meta->spec) {
             if (meta->spec->pic_count) {
-                if (--meta->spec->rej_sig_hits)
+                if (meta->spec->rej_sig_hits && --meta->spec->rej_sig_hits)
                     return g_default_func_vectorcall(func_obj, args, nargsf, kwnames);
                 meta->state = STATE_SPECIALIZED;
             } else {

@@ -231,3 +231,31 @@ def test_reentrant_uninstall_and_no_class_leak():
         assert ref() is None
     finally:
         epona.uninstall()
+
+
+def test_deepcopy_can_mutate_a_later_field_without_replay():
+    events = []
+
+    class Rebind:
+        def __deepcopy__(self, memo):
+            events.append("copy")
+            record.second = 9
+            return "copied"
+
+    @dataclass
+    class Record:
+        first: object
+        second: int
+
+    for factory in (dict, collections.OrderedDict):
+        record = Record(Rebind(), 1)
+        expected = asdict(record, dict_factory=factory)
+        record.second = 1
+        events.clear()
+        _fresh_install()
+        try:
+            assert asdict(record, dict_factory=factory) == expected
+            assert events == ["copy"]
+            assert hook._dc_asdict_stats()[0] == 1
+        finally:
+            epona.uninstall()

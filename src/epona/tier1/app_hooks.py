@@ -323,7 +323,7 @@ def register_app_hooks(registry: KernelRegistry, *, library_pipelines=False) -> 
                 continue
             if (getattr(orig_fn, "__module__", None) != mod.__name__
                     or getattr(orig_fn, "__name__", None) != fname
-                    or getattr(sys.modules.get("networkx"), "__version__", None) not in ("3.7", "3.4.2")):
+                    or getattr(sys.modules.get("networkx"), "__version__", None) not in ("3.7", "3.6.1", "3.4.2")):
                 continue
             metric_name = f"networkx.{fname}"
 

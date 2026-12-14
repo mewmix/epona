@@ -249,7 +249,7 @@ typedef struct {
 typedef struct {
     uint64_t signature, native_min, python_min;
     uint16_t remaining;
-    uint8_t samples, cooling;
+    uint8_t samples, cooling, miss_samples;
 } OvmTrial;
 
 typedef struct ObjPlan {
@@ -301,6 +301,9 @@ static EPONA_THREAD_LOCAL ObjVal tls_ovm_regs[OVM_REG_STACK_CAP];
 static EPONA_THREAD_LOCAL uint32_t tls_ovm_sp = 0;
 static EPONA_THREAD_LOCAL OvmIter tls_ovm_iters[256];
 static EPONA_THREAD_LOCAL uint32_t tls_ovm_isp = 0;
+/* Saturate at the existing miss budget. A nested Python callback may
+ * re-enter the hook, so each top-level trial saves and restores this. */
+static EPONA_THREAD_LOCAL uint8_t tls_ovm_misses;
 static EPONA_THREAD_LOCAL PyObject *tls_ovm_top_closure = NULL;
 
 static PyObject *g_ovm_init_str = NULL;
@@ -669,6 +672,7 @@ static inline int ovm_refresh_globals(ObjPlan *plan, PyObject *globals, PyObject
 
 static EPONA_COLD int ovm_load_attr_miss(OvmAttrIC *ic, PyObject *obj, PyObject *name, ObjVal *dst) {
     g_ovm_attr_misses++;
+    if (tls_ovm_misses < 16) tls_ovm_misses++;
     if (ic->count < OVM_PIC_WIDTH) {
         PyObject *key_obj = (PyType_Check(obj) && Py_TYPE(obj) == &PyType_Type) ? obj : (PyObject *)Py_TYPE(obj);
         int already = 0;
@@ -873,6 +877,7 @@ static inline int ovm_store_into_slot(PyObject **slot, const ObjVal *val_v) {
 
 static EPONA_COLD int ovm_store_attr_miss(OvmAttrIC *ic, PyObject *obj, PyObject *name, const ObjVal *val_v) {
     g_ovm_store_misses++;
+    if (tls_ovm_misses < 16) tls_ovm_misses++;
     PyObject *val = ov_to_new_ref(val_v);
     if (!val) return 0;
     if (PyObject_SetAttr(obj, name, val) < 0) {
@@ -1408,11 +1413,11 @@ static EPONA_COLD int ovm_call_method_miss(
                         if (av.tag == OV_OBJ) av.tag = OV_BORROWED;
                         vargs[off + k] = av;
                     }
-                    if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     int ok = ovm_exec_val(callee, ts, vargs, total_args,
                                           matched_entry->cached_globals,
                                           matched_entry->cached_builtins,
                                           depth + 1, out_val);
+                    if (ok && g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     Py_DECREF(lib_ref);
                     for (Py_ssize_t k = 0; k < total_args; k++) Py_DECREF(box_args[k]);
                     return ok;
@@ -1468,13 +1473,13 @@ static inline int ovm_try_method_entry(
                              !epona_monitoring_active(ts, e->cached_code))) {
                 ObjPlan *callee = e->cached_plan;
                 if (EPONA_UNLIKELY(callee->is_attr_getter && argc == 0)) {
-                    if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     ObjVal self_v = {(uintptr_t)recv, OV_BORROWED};
                     ObjVal tmp = {0, OV_NONE};
                     const ObjOp op0 = callee->ops[0];
                     PyObject *aname = PyTuple_GET_ITEM(callee->names, op0.aux);
                     PyObject *cap = Py_NewRef(e->cached_cap);
                     int ok = ovm_load_attr(&callee->attr_ics[op0.extra], &self_v, aname, &tmp);
+                    if (ok && g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     Py_DECREF(cap);
                     if (EPONA_UNLIKELY(!ok)) return 0;
                     if (out_val) *out_val = tmp;
@@ -1490,10 +1495,10 @@ static inline int ovm_try_method_entry(
                         vargs[1 + k] = av;
                     }
                     PyObject *cap = Py_NewRef(e->cached_cap);
-                    if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     int ok = ovm_exec_val(callee, ts, vargs, argc + 1,
                                           e->cached_globals, e->cached_builtins,
                                           depth + 1, out_val);
+                    if (ok && g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     Py_DECREF(cap);
                     return ok;
                 }
@@ -1524,10 +1529,10 @@ static inline int ovm_try_method_entry(
                 vargs[off + k] = av;
             }
             PyObject *cap = Py_NewRef(e->cached_cap);
-            if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
             int ok = ovm_exec_val(e->cached_plan, ts, vargs, off + argc,
                                   e->cached_globals, e->cached_builtins,
                                   depth + 1, out_val);
+            if (ok && g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
             Py_DECREF(cap);
             return ok;
         }
@@ -1751,6 +1756,7 @@ static EPONA_COLD int ovm_populate_call_ic(OvmCallIC *ic, PyObject *fn, Py_ssize
 /* Outlined cold helpers to keep ovm_exec_val small with minimal register spills */
 static EPONA_COLD int ovm_binop_slow(uint8_t subop, uint8_t inplace, const ObjVal *av, const ObjVal *bv, ObjVal *dst) {
     g_ovm_binop_slow++;
+    if (tls_ovm_misses < 16) tls_ovm_misses++;
     PyObject *a = ov_to_new_ref(av);
     if (!a) return 0;
     PyObject *b = ov_to_new_ref(bv);
@@ -1780,6 +1786,7 @@ static EPONA_COLD int ovm_binop_slow(uint8_t subop, uint8_t inplace, const ObjVa
 
 static EPONA_COLD int ovm_cmp_slow(uint8_t subop, const ObjVal *av, const ObjVal *bv, ObjVal *dst) {
     g_ovm_cmp_slow++;
+    if (tls_ovm_misses < 16) tls_ovm_misses++;
     PyObject *a = ov_to_new_ref(av);
     if (!a) return 0;
     PyObject *b = ov_to_new_ref(bv);
@@ -1908,10 +1915,10 @@ static EPONA_COLD int ovm_call_func_slow(
                 }
                 ObjVal rv;
                 ObjVal *rv_ptr = dst_or_null ? &rv : NULL;
-                if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                 int ok = ovm_exec_val(callee, ts, vargs, argc,
                                       ic->cached_globals, ic->cached_builtins,
                                       depth + 1, rv_ptr);
+                if (ok && g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                 Py_DECREF(lib_ref);
                 for (Py_ssize_t k = 0; k < argc; k++) Py_DECREF(argv[k]);
                 if (!ok) return 0;
@@ -1963,10 +1970,10 @@ static EPONA_COLD int ovm_call_func_slow(
                     vargs[1 + k] = av;
                 }
                 ObjVal irv;
-                if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                 int ok = ovm_exec_val(init_plan, ts, vargs, argc + 1,
                                       ic->cached_globals, ic->cached_builtins,
                                       depth + 1, &irv);
+                if (ok && g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                 Py_DECREF(lib_ref);
                 for (Py_ssize_t k = 1; k < 1 + argc; k++) Py_DECREF(argv[k]);
                 if (!ok) { Py_DECREF(inst); return 0; }
@@ -2676,10 +2683,10 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
                     ObjVal rv;
                     ObjVal *rv_ptr = (ins.dst != 255) ? &rv : NULL;
                     PyObject *cap = Py_NewRef(ic->cached_cap);
-                    if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     int ok = ovm_exec_val(ic->cached_plan, ts, vargs, argc,
                                           ic->cached_globals, ic->cached_builtins,
                                           depth + 1, rv_ptr);
+                    if (ok && g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     Py_DECREF(cap);
                     if (EPONA_UNLIKELY(!ok)) goto error;
                     if (rv_ptr) ov_move_steal(&regs[ins.dst], &rv);
@@ -2709,10 +2716,10 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
                     }
                     ObjVal irv;
                     PyObject *cap = Py_NewRef(ic->cached_cap);
-                    if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     int ok = ovm_exec_val(ic->cached_plan, ts, vargs, argc + 1,
                                           ic->cached_globals, ic->cached_builtins,
                                           depth + 1, &irv);
+                    if (ok && g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
                     Py_DECREF(cap);
                     if (EPONA_UNLIKELY(!ok)) { Py_DECREF(inst); goto error; }
                     if (EPONA_UNLIKELY(!OV_IS_OBJ(irv) || (PyObject *)(uintptr_t)irv.bits != Py_None)) {

@@ -166,3 +166,57 @@ def test_bounded_backoff_and_new_shape(runtime):
     assert hits(total) > before
     assert sum(r.qualname.endswith(total.__qualname__) for r in runtime.telemetry.tier3_compilations) == 1
     assert len(runtime.tier3._specialized_codes) <= runtime.config.max_compiled_per_process
+
+
+def test_object_plans_obey_shared_process_budget(runtime):
+    runtime.config.max_compiled_per_process = 3
+    operations = []
+    for i in range(16):
+        namespace = {"__name__": "service"}
+        exec(f"def update(box): return box.x + {i}", namespace)
+        operations.append(namespace["update"])
+    box = Box(4)
+    for i, operation in enumerate(operations):
+        for _ in range(12):
+            assert operation(box) == i + 4
+    assert sum(hits(fn) > 0 for fn in operations) == 3
+
+
+def test_rebound_builtins_and_globals(runtime):
+    builtins = {"len": len}
+    ns = {"__builtins__": builtins, "scale": 2, "__name__": "work"}
+    exec("def count(box): return len(box.x) * scale", ns)
+    count = ns["count"]
+    obj = Box([1, 2, 3])
+    for _ in range(3):
+        assert count(obj) == 6
+    assert hits(count)
+    ns["scale"] = 3
+    builtins["len"] = lambda x: 42
+    for _ in range(300):
+        assert count(obj) == 126
+    ns["len"] = lambda x: 5
+    for _ in range(300):
+        assert count(obj) == 15
+
+
+def test_recursive_method_and_class_collection(runtime):
+    class Base:
+        def visit(self, n):
+            if n <= 0:
+                return self.x
+            return self.visit(n - 1) + 1
+
+    def call(o):
+        return o.visit(8)
+
+    for i in range(48):
+        cls = type("Node", (Base,), {"x": i})
+        ref = weakref.ref(cls)
+        o = cls()
+        for _ in range(10):
+            assert call(o) == i + 8
+        del o, cls
+    assert hits(call)
+    gc.collect()
+    assert ref() is None

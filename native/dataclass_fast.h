@@ -5,11 +5,9 @@
 
 #define DC_MAX_FIELDS 64
 #define DC_PLAN_CACHE_SIZE 16
-#define DC_MAX_DEPTH 64
 
 typedef struct {
     PyObject *name;                 /* Strong ref to exact str field name */
-    Py_hash_t hash;                 /* Precomputed Unicode hash */
     PyObject *class_default;        /* Borrowed inert class default (alive while tp_version valid) */
     Py_ssize_t member_offset;       /* >0 if slotted T_OBJECT_EX member */
     Py_ssize_t shared_index;        /* >=0 if in ht_cached_keys */
@@ -176,17 +174,9 @@ static int dc_build_plan(DcTypePlan *dst, PyTypeObject *tp) {
             Py_DECREF(fname);
             goto fail;
         }
-        Py_hash_t fhash = PyObject_Hash(fname);
-        if (fhash == -1) {
-            PyErr_Clear();
-            Py_DECREF(fname);
-            goto fail;
-        }
-
         PyObject *attr = _PyType_Lookup(tp, fname);
         DcFieldPlan *fp = &tmp.fields[nfields];
         fp->name = fname; /* Steal ref */
-        fp->hash = fhash;
         fp->class_default = NULL;
         fp->member_offset = 0;
         fp->shared_index = -1;
@@ -330,7 +320,7 @@ static inline int dc_read_fields(const DcTypePlan *plan, PyObject *obj, PyObject
         } else {
             inst_dict = _PyDictOrValues_GetDict(dov);
             if (inst_dict != NULL) {
-                if (EPONA_UNLIKELY(!PyDict_CheckExact(inst_dict))) return 0;
+                if (EPONA_UNLIKELY(!lookup_is_unicode_dict(inst_dict))) return 0;
                 if (EPONA_UNLIKELY(PyDict_GetItemWithError(inst_dict, g_dc_ctx.s_dataclass_fields) != NULL)) {
                     return 0;
                 }
@@ -344,7 +334,7 @@ static inline int dc_read_fields(const DcTypePlan *plan, PyObject *obj, PyObject
         PyObject **dictptr = _PyObject_GetDictPtr(obj);
         inst_dict = dictptr ? *dictptr : NULL;
         if (inst_dict != NULL) {
-            if (EPONA_UNLIKELY(!PyDict_CheckExact(inst_dict))) return 0;
+            if (EPONA_UNLIKELY(!lookup_is_unicode_dict(inst_dict))) return 0;
             if (EPONA_UNLIKELY(PyDict_GetItemWithError(inst_dict, g_dc_ctx.s_dataclass_fields) != NULL)) {
                 return 0;
             }
@@ -371,7 +361,7 @@ static inline int dc_read_fields(const DcTypePlan *plan, PyObject *obj, PyObject
             }
         } else {
             if (inst_dict != NULL) {
-                v = _PyDict_GetItem_KnownHash(inst_dict, f->name, f->hash);
+                v = PyDict_GetItemWithError(inst_dict, f->name);
                 if (v == NULL && PyErr_Occurred()) {
                     PyErr_Clear();
                     return 0;
@@ -387,245 +377,58 @@ static inline int dc_read_fields(const DcTypePlan *plan, PyObject *obj, PyObject
     return 1;
 }
 
-static PyObject *dc_convert_value(PyObject *v, PyObject *dict_factory, PyObject *orig_inner, int depth);
-
-/* Convert a dataclass instance using its DcTypePlan.
- * Returns new ref on success, NULL on Python exception, or &g_fallback_marker on bailout. */
+/* Only the atomic prefix is safe to snapshot. deepcopy, a nested factory
+ * or a descriptor can mutate any later field or uninstall the runtime.
+ * Pin the names before allocating and read the suffix in Python order. */
 static PyObject *dc_convert_instance_plan(const DcTypePlan *plan, PyObject *obj,
-                                          PyObject *dict_factory, PyObject *orig_inner, int depth) {
-    PyObject *raw_vals[DC_MAX_FIELDS];
-    int n = plan->nfields;
-    if (EPONA_UNLIKELY(!dc_read_fields(plan, obj, raw_vals))) {
-        return &g_fallback_marker;
-    }
-
-    if (EPONA_LIKELY(dict_factory == (PyObject *)&PyDict_Type)) {
-        PyObject *out = _PyDict_NewPresized(n);
-        if (EPONA_UNLIKELY(!out)) return NULL;
-
-        /* Fast zero-callback loop for atomic fields. */
-        int i = 0;
-        for (; i < n; i++) {
-            PyObject *v = raw_vals[i];
-            if (EPONA_UNLIKELY(!dc_is_atomic(v))) break;
-            if (EPONA_UNLIKELY(_PyDict_SetItem_KnownHash(out, plan->fields[i].name,
-                                                         v, plan->fields[i].hash) < 0)) {
-                Py_DECREF(out);
-                return NULL;
-            }
-        }
-        if (EPONA_LIKELY(i == n)) {
-            return out;
-        }
-
-        /* Non-atomic field encountered at index i: snapshot remaining names + hashes + raw_vals
-         * with strong refs BEFORE any recursive or Python callback (reentrancy-safe!). */
-        PyObject *rem_names[DC_MAX_FIELDS];
-        Py_hash_t rem_hashes[DC_MAX_FIELDS];
-        int rem = n - i;
-        for (int j = 0; j < rem; j++) {
-            rem_names[j] = Py_NewRef(plan->fields[i + j].name);
-            rem_hashes[j] = plan->fields[i + j].hash;
-            Py_INCREF(raw_vals[i + j]);
-        }
-
-        for (int j = 0; j < rem; j++) {
-            PyObject *conv = dc_convert_value(raw_vals[i + j], dict_factory, orig_inner, depth + 1);
-            if (EPONA_UNLIKELY(!conv)) {
-                for (int k = j; k < rem; k++) {
-                    Py_DECREF(rem_names[k]);
-                    Py_DECREF(raw_vals[i + k]);
-                }
-                Py_DECREF(out);
-                return NULL;
-            }
-            int rc = _PyDict_SetItem_KnownHash(out, rem_names[j], conv, rem_hashes[j]);
-            Py_DECREF(conv);
-            Py_DECREF(rem_names[j]);
-            Py_DECREF(raw_vals[i + j]);
-            if (EPONA_UNLIKELY(rc < 0)) {
-                for (int k = j + 1; k < rem; k++) {
-                    Py_DECREF(rem_names[k]);
-                    Py_DECREF(raw_vals[i + k]);
-                }
-                Py_DECREF(out);
-                return NULL;
-            }
-        }
-        return out;
-    }
-
-    /* Custom dict_factory: build [(name, conv), ...] and call dict_factory(list). */
-    PyObject *names[DC_MAX_FIELDS];
-    for (int i = 0; i < n; i++) {
+                                          PyObject *dict_factory, PyObject *orig_inner) {
+    PyObject *values[DC_MAX_FIELDS], *names[DC_MAX_FIELDS];
+    int n = plan->nfields, prefix = 0;
+    if (!dc_read_fields(plan, obj, values)) return &g_fallback_marker;
+    for (int i = 0; i < n; i++)
         names[i] = Py_NewRef(plan->fields[i].name);
-        Py_INCREF(raw_vals[i]);
+    while (prefix < n && dc_is_atomic(values[prefix])) {
+        Py_INCREF(values[prefix]);
+        prefix++;
     }
 
-    PyObject *pairs = PyList_New(n);
-    if (EPONA_UNLIKELY(!pairs)) {
-        for (int i = 0; i < n; i++) {
-            Py_DECREF(names[i]);
-            Py_DECREF(raw_vals[i]);
-        }
-        return NULL;
-    }
-
+    int as_dict = dict_factory == (PyObject *)&PyDict_Type;
+    PyObject *out = as_dict ? _PyDict_NewPresized(n) : PyList_New(n);
+    if (!out) goto done;
     for (int i = 0; i < n; i++) {
-        PyObject *conv = dc_is_atomic(raw_vals[i])
-            ? Py_NewRef(raw_vals[i])
-            : dc_convert_value(raw_vals[i], dict_factory, orig_inner, depth + 1);
-        Py_DECREF(raw_vals[i]);
-        if (EPONA_UNLIKELY(!conv)) {
-            Py_DECREF(names[i]);
-            for (int k = i + 1; k < n; k++) {
-                Py_DECREF(names[k]);
-                Py_DECREF(raw_vals[k]);
-            }
-            Py_DECREF(pairs);
-            return NULL;
+        PyObject *converted;
+        if (i < prefix) {
+            converted = Py_NewRef(values[i]);
+        } else {
+            PyObject *value = PyObject_GetAttr(obj, names[i]);
+            if (!value) goto error;
+            converted = PyObject_CallFunctionObjArgs(orig_inner, value, dict_factory, NULL);
+            Py_DECREF(value);
+            if (!converted) goto error;
         }
-        PyObject *pair = PyTuple_New(2);
-        if (EPONA_UNLIKELY(!pair)) {
-            Py_DECREF(conv);
-            Py_DECREF(names[i]);
-            for (int k = i + 1; k < n; k++) {
-                Py_DECREF(names[k]);
-                Py_DECREF(raw_vals[k]);
-            }
-            Py_DECREF(pairs);
-            return NULL;
-        }
-        PyTuple_SET_ITEM(pair, 0, names[i]); /* Steals ref */
-        PyTuple_SET_ITEM(pair, 1, conv);     /* Steals ref */
-        PyList_SET_ITEM(pairs, i, pair);     /* Steals ref */
-    }
-
-    PyObject *res = PyObject_CallOneArg(dict_factory, pairs);
-    Py_DECREF(pairs);
-    return res;
-}
-
-static PyObject *dc_convert_value(PyObject *v, PyObject *dict_factory, PyObject *orig_inner, int depth) {
-    if (dc_is_atomic(v)) {
-        return Py_NewRef(v);
-    }
-    if (EPONA_UNLIKELY(depth >= DC_MAX_DEPTH || !g_dc_ctx.active)) {
-        return PyObject_CallFunctionObjArgs(orig_inner, v, dict_factory, NULL);
-    }
-
-    PyTypeObject *tp = Py_TYPE(v);
-    if (tp == &PyList_Type) {
-        Py_ssize_t len = PyList_GET_SIZE(v);
-        PyObject *res = PyList_New(len);
-        if (!res) return NULL;
-        for (Py_ssize_t i = 0; i < len; i++) {
-            PyObject *item = Py_NewRef(PyList_GET_ITEM(v, i));
-            PyObject *conv = dc_is_atomic(item)
-                ? Py_NewRef(item)
-                : dc_convert_value(item, dict_factory, orig_inner, depth + 1);
-            Py_DECREF(item);
-            if (!conv) {
-                Py_DECREF(res);
-                return NULL;
-            }
-            PyList_SET_ITEM(res, i, conv);
-        }
-        return res;
-    }
-
-    if (tp == &PyTuple_Type) {
-        Py_ssize_t len = PyTuple_GET_SIZE(v);
-        PyObject *res = PyTuple_New(len);
-        if (!res) return NULL;
-        for (Py_ssize_t i = 0; i < len; i++) {
-            PyObject *item = Py_NewRef(PyTuple_GET_ITEM(v, i));
-            PyObject *conv = dc_is_atomic(item)
-                ? Py_NewRef(item)
-                : dc_convert_value(item, dict_factory, orig_inner, depth + 1);
-            Py_DECREF(item);
-            if (!conv) {
-                Py_DECREF(res);
-                return NULL;
-            }
-            PyTuple_SET_ITEM(res, i, conv);
-        }
-        return res;
-    }
-
-    if (tp == &PyDict_Type) {
-        PyObject *res = _PyDict_NewPresized(PyDict_GET_SIZE(v));
-        if (!res) return NULL;
-        Py_ssize_t pos = 0;
-        PyObject *dk = NULL, *dv = NULL;
-        /* Snapshot keys/values safely if non-atomic entries could mutate v during recursion;
-         * for exact atomic-key/value dicts (common case), iterate directly without allocation. */
-        int all_atomic = 1;
-        while (PyDict_Next(v, &pos, &dk, &dv)) {
-            if (!dc_is_atomic(dk) || !dc_is_atomic(dv)) {
-                all_atomic = 0;
-                break;
-            }
-            if (PyDict_SetItem(res, dk, dv) < 0) {
-                Py_DECREF(res);
-                return NULL;
-            }
-        }
-        if (all_atomic) {
-            return res;
-        }
-        Py_DECREF(res);
-        /* General dict with non-atomic keys or values: copy items list first for safety. */
-        PyObject *items = PyDict_Items(v);
-        if (!items) return NULL;
-        Py_ssize_t n = PyList_GET_SIZE(items);
-        res = _PyDict_NewPresized(n);
-        if (!res) {
-            Py_DECREF(items);
-            return NULL;
-        }
-        for (Py_ssize_t i = 0; i < n; i++) {
-            PyObject *pair = PyList_GET_ITEM(items, i);
-            PyObject *k = PyTuple_GET_ITEM(pair, 0);
-            PyObject *val = PyTuple_GET_ITEM(pair, 1);
-            PyObject *ck = dc_convert_value(k, dict_factory, orig_inner, depth + 1);
-            if (!ck) {
-                Py_DECREF(items);
-                Py_DECREF(res);
-                return NULL;
-            }
-            PyObject *cv = dc_convert_value(val, dict_factory, orig_inner, depth + 1);
-            if (!cv) {
-                Py_DECREF(ck);
-                Py_DECREF(items);
-                Py_DECREF(res);
-                return NULL;
-            }
-            int rc = PyDict_SetItem(res, ck, cv);
-            Py_DECREF(ck);
-            Py_DECREF(cv);
-            if (rc < 0) {
-                Py_DECREF(items);
-                Py_DECREF(res);
-                return NULL;
-            }
-        }
-        Py_DECREF(items);
-        return res;
-    }
-
-    /* Check nested dataclass instance. */
-    DcTypePlan *plan = dc_get_plan(tp);
-    if (plan != NULL) {
-        PyObject *res = dc_convert_instance_plan(plan, v, dict_factory, orig_inner, depth);
-        if (res != &g_fallback_marker) {
-            return res;
+        if (as_dict) {
+            int rc = PyDict_SetItem(out, names[i], converted);
+            Py_DECREF(converted);
+            if (rc < 0) goto error;
+        } else {
+            PyObject *pair = PyTuple_Pack(2, names[i], converted);
+            Py_DECREF(converted);
+            if (!pair) goto error;
+            PyList_SET_ITEM(out, i, pair);
         }
     }
-
-    /* Fallback to original dataclasses._asdict_inner (handles namedtuple, defaultdict,
-     * container subclasses, custom descriptors, copy.deepcopy, etc.). */
-    return PyObject_CallFunctionObjArgs(orig_inner, v, dict_factory, NULL);
+    if (!as_dict) {
+        PyObject *pairs = out;
+        out = PyObject_CallOneArg(dict_factory, pairs);
+        Py_DECREF(pairs);
+    }
+    goto done;
+error:
+    Py_CLEAR(out);
+done:
+    for (int i = 0; i < prefix; i++) Py_DECREF(values[i]);
+    for (int i = 0; i < n; i++) Py_DECREF(names[i]);
+    return out;
 }
 
 static PyObject *dc_asdict_vectorcall(
@@ -678,7 +481,7 @@ static PyObject *dc_asdict_vectorcall(
     }
 
     PyObject *orig_inner = Py_NewRef(g_dc_ctx.orig_asdict_inner);
-    PyObject *res = dc_convert_instance_plan(plan, obj, dict_factory, orig_inner, 0);
+    PyObject *res = dc_convert_instance_plan(plan, obj, dict_factory, orig_inner);
     Py_DECREF(orig_inner);
     if (EPONA_UNLIKELY(res == &g_fallback_marker)) {
         g_dc_ctx.fallbacks++;

@@ -3922,6 +3922,18 @@ static PyObject *py_try_nx_link_prediction(PyObject *m, PyObject *args) {
         return st->guard_fallback;
     }
 
+    /* Even a failed dictionary probe can run user __eq__ or __hash__.
+     * Decline custom keys before looking anything up, including collisions. */
+    Py_ssize_t pos = 0;
+    PyObject *key, *neighbors;
+    while (PyDict_Next(adj, &pos, &key, &neighbors)) {
+        if ((!PyLong_CheckExact(key) && !PyUnicode_CheckExact(key)) ||
+            !PyDict_CheckExact(neighbors)) {
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
+    }
+
     /* Eagerly validate every (u, v) in ebunch against adj, matching NetworkX _apply_prediction
      * exact NodeNotFound / unpacking exception timing. On any missing node or non-2-tuple,
      * return GUARD_FALLBACK so NetworkX produces the exact exception & traceback. */
@@ -3934,6 +3946,11 @@ static PyObject *py_try_nx_link_prediction(PyObject *m, PyObject *args) {
         }
         PyObject *u = PyTuple_GetItem(item, 0);
         PyObject *v = PyTuple_GetItem(item, 1);
+        if ((!PyLong_CheckExact(u) && !PyUnicode_CheckExact(u)) ||
+            (!PyLong_CheckExact(v) && !PyUnicode_CheckExact(v))) {
+            Py_INCREF(st->guard_fallback);
+            return st->guard_fallback;
+        }
         PyObject *adj_u = PyDict_GetItemWithError(adj, u);
         if (!adj_u || !PyDict_CheckExact(adj_u)) {
             if (PyErr_Occurred()) PyErr_Clear();
