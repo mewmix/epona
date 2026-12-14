@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import gc
 import struct
 import sys
 
@@ -69,8 +70,16 @@ def hits(fn):
 
 @pytest.fixture
 def runtime():
-    with epona.install(enable_record_loops=True, enable_zig_jit=False) as active:
-        yield active
+    # Hypothesis may have left a timing callback installed. Qualify both
+    # domains explicitly, as in the guarded region and JSON suites.
+    callbacks = gc.callbacks[:]
+    gc.callbacks.clear()
+    try:
+        gc.collect()
+        with epona.install(enable_record_loops=True, enable_zig_jit=False) as active:
+            yield active
+    finally:
+        gc.callbacks[:] = callbacks
 
 
 def warm(fn, rows):
@@ -265,3 +274,11 @@ def test_reject_forged_program(runtime):
     for op in ((9, 8, 1, 0), (0, 32, 1, 0), (1, 8, 32, 0), (2, 8, 1, 32),
                (4, 0, 0, 0), (5, 2, 0, 0), (6, 0, 0, 0)):
         assert attach(bytes(op)) is None
+
+def test_gc_callback_forces_replay(runtime):
+    rows = [Item(2.0, 3)] * 200
+    assert warm(total, rows) == 1200
+    before = hits(total)
+    gc.callbacks.append(lambda phase, info: None)
+    assert total(rows) == 1200
+    assert hits(total) == before

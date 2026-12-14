@@ -863,3 +863,7 @@ The experimental CPython 3.12 adapter projects only referenced fields from ordin
 ### Ordered statistics and exits
 
 The same opt-in loop path now supports scalar float streams, guarded builtin `sum` and `len` inputs, optional dictionary fields tested by identity, multiple continue edges and an early return of the final accumulator. Exact float validation precedes CPython's own compensated sum. Forward jumps remain bounded by the loop body. [Independent differential run](../competitive/coverage/differential.json) over 960 variance, weighted-mean, integration and recurrence inputs found no bytewise float or exception-argument differences, including 59 exceptions. The four functions recorded 783 hits and 173 guard failures. All 14 loop tests passed.
+
+### Regression isolation
+
+The unchanged main JSON file failed two tests on this host. Restoring an inherited decoder method with `setattr` had created an instance override. Patching the instance dictionary restores its exact state and an extra assertion now checks this. The record fixtures also isolate Hypothesis's GC timing callback and separately verify replay with a registered callback. The combined JSON and loop run passed 31 tests. The GCC AddressSanitizer and UndefinedBehaviorSanitizer hook run passed 52 focused tests before adding the explicit callback test.
