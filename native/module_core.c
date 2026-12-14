@@ -216,6 +216,7 @@ PyObject *za_inc_ref(PyObject *o) {
 PyObject *za_set_value_error(const char *msg) { PyErr_SetString(PyExc_ValueError, msg); return NULL; }
 PyObject *za_set_type_error(const char *msg) { PyErr_SetString(PyExc_TypeError, msg); return NULL; }
 PyObject *za_set_memory_error(const char *msg) { PyErr_SetString(PyExc_MemoryError, msg); return NULL; }
+int za_unicode_decode_error_matches(void) { return PyErr_ExceptionMatches(PyExc_UnicodeDecodeError); }
 
 int za_is_long_exact(PyObject *o) { return PyLong_CheckExact(o); }
 int za_is_bool(PyObject *o) { return PyBool_Check(o); }

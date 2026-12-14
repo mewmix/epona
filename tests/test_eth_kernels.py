@@ -184,6 +184,22 @@ def test_abi_static_dynamic_256bit_and_guards():
     assert sys.getrefcount(values) == rc_before
 
 
+@pytest.mark.parametrize("strict", [True, False])
+@pytest.mark.parametrize("types, values, expected", [
+    (["string"], ["epona-utf8"], ("epona-utf8",)),
+    (["(uint256,string)"], [(7, "epona-utf8")], ((7, "epona-utf8"),)),
+])
+def test_abi_unicode_decode_error_fallback(types, values, expected, strict):
+    encoded = core.try_abi_encode(types, values)
+    assert type(encoded) is bytes
+    assert core.try_abi_decode(types, encoded, strict, False, None, None, None) == expected
+    assert encoded.count(b"epona-utf8") == 1
+    invalid = encoded.replace(b"epona-utf8", b"\xffpona-utf8")
+    assert core.try_abi_decode(types, invalid, strict, False, None, None, None) is GUARD_FALLBACK
+    # The fallback must clear the handled exception, not poison later calls.
+    assert core.try_abi_decode(types, encoded, strict, False, None, None, None) == expected
+
+
 def test_live_ethereum_ecosystem_parity_and_uninstall():
     """When eth_utils/rlp/eth_abi/web3/ape are installed, verify 100% parity, Tier 1 hits, and clean uninstall."""
     eth_utils = pytest.importorskip("eth_utils")

@@ -1112,7 +1112,7 @@ export fn za_try_abi_decode(
                     } else {
                         const s = py.PyUnicode_FromStringAndSize(data[body_start..].ptr, @intCast(blen));
                         if (s == null) {
-                            if (py.PyErr_ExceptionMatches(py.PyExc_UnicodeDecodeError) == 0) {
+                            if (k.za_unicode_decode_error_matches() == 0) {
                                 py.Py_DecRef(out_container);
                                 return null;
                             }
@@ -1631,7 +1631,7 @@ fn nestedDecodeValue(
             } else {
                 const s = py.PyUnicode_FromStringAndSize(body.ptr, @intCast(blen));
                 if (s == null) {
-                    if (py.PyErr_ExceptionMatches(py.PyExc_UnicodeDecodeError) == 0) return error.PyErr;
+                    if (k.za_unicode_decode_error_matches() == 0) return error.PyErr;
                     py.PyErr_Clear();
                     return error.Fallback;
                 }

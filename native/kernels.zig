@@ -38,6 +38,7 @@ pub extern fn za_release_buffer(view: *py.Py_buffer) void;
 pub extern fn za_set_value_error(msg: [*:0]const u8) Object;
 pub extern fn za_set_type_error(msg: [*:0]const u8) Object;
 pub extern fn za_set_memory_error(msg: [*:0]const u8) Object;
+pub extern fn za_unicode_decode_error_matches() c_int;
 
 pub fn valueError(msg: [:0]const u8) Object {
     return za_set_value_error(msg.ptr);
