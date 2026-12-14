@@ -2686,6 +2686,43 @@ miss:
 }
 #endif
 
+#if EPONA_PY_312
+static OvmTrial *ovm_trial(ObjPlan *plan, PyObject *const *args, int nargs) {
+    uint64_t sig = compute_sig_hash(args, nargs);
+    for (int i = 0; i < nargs; i++) {
+        PyObject *obj = args[i];
+        Py_ssize_t n = exact_sequence_size(obj);
+        if (n >= 0) {
+            sig ^= (n < 32 ? 1u : n < 128 ? 2u : n < 4096 ? 3u : 4u);
+            if (n && PyList_CheckExact(obj)) obj = PyList_GET_ITEM(obj, 0);
+            else if (n && PyTuple_CheckExact(obj)) obj = PyTuple_GET_ITEM(obj, 0);
+        }
+        sig = (sig ^ (uintptr_t)Py_TYPE(obj) ^ Py_TYPE(obj)->tp_version_tag) * 1099511628211ULL;
+    }
+    if (!sig) sig = 1;
+    for (int i = 0; i < MAX_PIC_ENTRIES; i++)
+        if (plan->trials[i].signature == sig) return &plan->trials[i];
+    OvmTrial *trial = &plan->trials[plan->next_trial];
+    plan->next_trial = (plan->next_trial + 1) % MAX_PIC_ENTRIES;
+    *trial = (OvmTrial){.signature = sig};
+    return trial;
+}
+
+/* Two successive pairs of actual invocations. Minima reduce sensitivity to
+ * one-time IC setup. Never run a second implementation of the same call. */
+static void ovm_observe(OvmTrial *trial, uint64_t elapsed) {
+    uint64_t *best = (trial->samples & 1) ? &trial->python_min : &trial->native_min;
+    if (!*best || elapsed < *best) *best = elapsed;
+    if (++trial->samples == 4) {
+        trial->cooling = trial->native_min >= trial->python_min - trial->python_min / 20;
+        if (trial->cooling) g_ovm_backoffs++;
+        trial->remaining = trial->cooling ? 256 : 1024;
+        trial->samples = 0;
+        trial->native_min = trial->python_min = 0;
+    }
+}
+#endif
+
 static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
     PyThreadState *tstate,
     PyFunctionObject *func,
@@ -2708,33 +2745,51 @@ static EPONA_NOINLINE PyObject *za_dispatch_mono_vc(
     PicEntry *mono = &spec->mono;
     if (EPONA_UNLIKELY(mono->is_prefix))
         return run_prefix(tstate, func, code, meta, args, nargs);
-    if (EPONA_LIKELY(g_object_vm && mono->ctx_fn == run_obj_vm &&
-                     g_telemetry_level < TELEMETRY_SAMPLED)) {
-        ObjPlan *oplan = (ObjPlan *)mono->ctx_ptr;
-        if (EPONA_LIKELY(nargs == oplan->nargs && oplan->generation == g_runtime_generation)) {
-            PyObject *lib = Py_NewRef(mono->library);
-            PyObject *res = ovm_exec_top(oplan, tstate, args, nargs, func->func_globals, func->func_closure);
-            int drop_unprofitable = oplan->unprofitable;
-            Py_DECREF(lib);
-            if (EPONA_LIKELY(res != NULL)) {
-                if (EPONA_LIKELY(meta->spec == spec)) {
-                    mono->entry_hits++;
-                    if (g_telemetry_level >= TELEMETRY_COUNTERS) {
-                        spec->hits++;
-                    }
-                    if (EPONA_UNLIKELY(drop_unprofitable)) {
-                        meta->state = STATE_BLACKLISTED;
-                        unhook_function(func);
-                    }
-                }
-                if (g_telemetry_level >= TELEMETRY_COUNTERS) {
-                    g_total_native_hits++;
-                }
-                return res;
+    if (g_object_vm && mono->ctx_fn == run_obj_vm) {
+        ObjPlan *plan = (ObjPlan *)mono->ctx_ptr;
+        if (nargs != plan->nargs || plan->generation != g_runtime_generation ||
+            func->func_builtins != plan->builtins)
+            return &g_fallback_marker;
+        OvmTrial *trial = ovm_trial(plan, args, nargs);
+        int testing = trial->remaining == 0;
+        if (!testing) {
+            trial->remaining--;
+            if (trial->cooling) {
+                g_ovm_skipped++;
+                return &g_fallback_marker;
             }
-            g_total_exceptions++;
-            return NULL;
         }
+        int python_sample = testing && (trial->samples & 1);
+        uint64_t signature = trial->signature;
+        uint8_t sample = trial->samples;
+        PyObject *lib = Py_NewRef(mono->library);
+        Py_INCREF(code);
+        int timed = g_telemetry_level >= TELEMETRY_SAMPLED && !tls_ovm_sp;
+        uint64_t start = (testing || timed) ? now_ns() : 0;
+        PyObject *res = python_sample
+            ? g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames)
+            : ovm_exec_top(plan, tstate, args, nargs, func->func_globals, func->func_closure);
+        uint64_t elapsed = (testing || timed) ? now_ns() - start : 0;
+        /* The call may have reset the code, replaced it or uninstalled the hook. */
+        if (res && testing && trial->signature == signature && trial->samples == sample &&
+            !trial->remaining)
+            ovm_observe(trial, elapsed);
+        if (res && !python_sample) {
+            CodeMeta *live = NULL;
+            if (timed) g_ovm_ns += elapsed;
+            if (g_telemetry_level >= TELEMETRY_COUNTERS) g_total_native_hits++;
+            if (g_hook_enabled && plan->generation == g_runtime_generation &&
+                epona_code_get_extra((PyObject *)code, g_extra_idx, (void **)&live) == 0 &&
+                live == meta && live->spec == spec && spec->mono.library == lib) {
+                mono->entry_hits++;
+                if (g_telemetry_level >= TELEMETRY_COUNTERS) spec->hits++;
+                if (timed) spec->total_native_ns += elapsed;
+            }
+        }
+        if (!res && !python_sample) g_total_exceptions++;
+        Py_DECREF(code);
+        Py_DECREF(lib);
+        return res;
     }
     /* A boxed lookup owns no escaping temporaries and cannot call Python.
      * Its complete guards subsume the generic mono entry's argument checks. */
@@ -4064,6 +4119,7 @@ static PyObject *py_reset_stats(PyObject *self, PyObject *Py_UNUSED(ignored)) {
     g_total_pic_promotions = 0;
     g_total_sig_rejections = 0;
 #if EPONA_PY_312
+    g_ovm_entries = g_ovm_exits = g_ovm_backoffs = g_ovm_skipped = g_ovm_ns = 0;
     g_ovm_attr_misses = 0;
     g_ovm_store_misses = 0;
     g_ovm_method_misses = 0;

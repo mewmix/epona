@@ -244,6 +244,14 @@ typedef struct {
     uint8_t tried_compile;
 } OvmCallIC;
 
+/* Reuse the PIC bound. A signature is only a cost hint, never a guard.
+ * No references or raw argument pointers escape into the admission table. */
+typedef struct {
+    uint64_t signature, native_min, python_min;
+    uint16_t remaining;
+    uint8_t samples, cooling;
+} OvmTrial;
+
 typedef struct ObjPlan {
     ZaCtxKernel kernel;
     ObjOp *ops;
@@ -276,9 +284,8 @@ typedef struct ObjPlan {
     uint8_t cache_valid;
     uint8_t is_attr_getter;
     uint8_t has_deref;
-    uint8_t unprofitable;
-    uint32_t top_calls;
-    uint32_t slow_ops;
+    uint8_t next_trial;
+    OvmTrial trials[MAX_PIC_ENTRIES];
     uint64_t generation;
 } ObjPlan;
 
@@ -301,6 +308,7 @@ static PyObject *g_ovm_append_str = NULL;
 static PyObject *g_ovm_pop_str = NULL;
 static PyObject *g_ovm_func_str = NULL;
 
+static uint64_t g_ovm_entries, g_ovm_exits, g_ovm_backoffs, g_ovm_skipped, g_ovm_ns;
 static uint64_t g_ovm_attr_misses = 0;
 static uint64_t g_ovm_store_misses = 0;
 static uint64_t g_ovm_method_misses = 0;
@@ -387,10 +395,6 @@ static inline void ov_set_from_borrowed(ObjVal *slot, PyObject *v) {
         ov_set_bool(slot, 0);
     } else if (v == Py_None) {
         ov_set_borrowed(slot, Py_None);
-    } else if (PyFloat_CheckExact(v)) {
-        ov_set_f64(slot, PyFloat_AS_DOUBLE(v));
-    } else if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
-        ov_set_i64(slot, (int64_t)_PyLong_CompactValue((PyLongObject *)v));
     } else {
         ov_set_obj_newref(slot, v);
     }
@@ -403,14 +407,6 @@ static inline void ov_set_from_steal(ObjVal *slot, PyObject *v) {
         ov_set_bool(slot, 0);
     } else if (v == Py_None) {
         ov_set_borrowed(slot, Py_None);
-    } else if (PyFloat_CheckExact(v)) {
-        double d = PyFloat_AS_DOUBLE(v);
-        Py_DECREF(v);
-        ov_set_f64(slot, d);
-    } else if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
-        int64_t x = (int64_t)_PyLong_CompactValue((PyLongObject *)v);
-        Py_DECREF(v);
-        ov_set_i64(slot, x);
     } else {
         ov_set_obj_steal(slot, v);
     }
@@ -573,6 +569,8 @@ static EPONA_COLD ObjPlan *ovm_get_or_compile_plan(PyFunctionObject *fn, PyObjec
                                                    Py_ssize_t nargs, uint8_t *tried_flag,
                                                    PyObject **out_lib_ref) {
     *out_lib_ref = NULL;
+    /* Nested VM frames have no closure vector of their own. */
+    if (fn->func_closure != NULL) return NULL;
     PyCodeObject *code = (PyCodeObject *)fn->func_code;
     if (!code || !PyCode_Check(code)) return NULL;
     CodeMeta *meta = NULL;
@@ -701,14 +699,6 @@ static EPONA_COLD int ovm_load_attr_miss(OvmAttrIC *ic, PyObject *obj, PyObject 
                             e->const_ov = (ObjVal){0, OV_BOOL}; e->const_unboxed = 1;
                         } else if (val == Py_None) {
                             e->const_ov = (ObjVal){(uintptr_t)Py_None, OV_BORROWED}; e->const_unboxed = 1;
-                        } else if (PyFloat_CheckExact(val)) {
-                            double d = PyFloat_AS_DOUBLE(val);
-                            e->const_ov.tag = OV_F64;
-                            memcpy(&e->const_ov.bits, &d, sizeof(d));
-                            e->const_unboxed = 1;
-                        } else if (PyLong_CheckExact(val) && _PyLong_IsCompact((PyLongObject *)val)) {
-                            e->const_ov = (ObjVal){(uint64_t)(int64_t)_PyLong_CompactValue((PyLongObject *)val), OV_I64};
-                            e->const_unboxed = 1;
                         }
                         ov_set_from_borrowed(dst, val);
                         return 1;
@@ -1361,6 +1351,7 @@ static EPONA_COLD int ovm_call_method_miss(
                 owned_mask |= (uint8_t)(1u << k);
             }
         }
+        g_ovm_exits++;
         PyObject *res = PyObject_Vectorcall(matched_entry->func_ptr, box_args, (size_t)(argc + 1), NULL);
         for (Py_ssize_t j = 0; j < argc; j++)
             if (owned_mask & (1u << j)) Py_DECREF(box_args[1 + j]);
@@ -1431,6 +1422,7 @@ static EPONA_COLD int ovm_call_method_miss(
                     matched_entry->kind = OVM_METH_PY_FALLBACK;
                 }
             }
+            g_ovm_exits++;
             PyObject *res = PyObject_Vectorcall(fn, box_args, (size_t)total_args, NULL);
             for (Py_ssize_t k = 0; k < total_args; k++) Py_DECREF(box_args[k]);
             if (!res) return 0;
@@ -1450,6 +1442,7 @@ fallback_call: {
                 return 0;
             }
         }
+        g_ovm_exits++;
         PyObject *res = PyObject_VectorcallMethod(
             name, &call_buf[1], (size_t)(argc + 1) | PY_VECTORCALL_ARGUMENTS_OFFSET, NULL);
         for (Py_ssize_t k = 1; k < 2 + argc; k++) Py_DECREF(call_buf[k]);
@@ -1593,6 +1586,7 @@ static inline int ovm_try_method_entry(
                     owned_mask |= (uint8_t)(1u << k);
                 }
             }
+            g_ovm_exits++;
             PyObject *res = PyObject_Vectorcall(e->func_ptr, box_args, (size_t)(argc + 1), NULL);
             if (EPONA_UNLIKELY(owned_mask)) {
                 for (Py_ssize_t j = 0; j < argc; j++)
@@ -1639,6 +1633,7 @@ static inline int ovm_try_method_entry(
                         return 0;
                     }
                 }
+                g_ovm_exits++;
                 PyObject *res = PyObject_Vectorcall(e->func_ptr, box_args, (size_t)(argc + 1), NULL);
                 for (Py_ssize_t k = 0; k < 1 + argc; k++) Py_DECREF(box_args[k]);
                 if (!res) return 0;
@@ -1796,7 +1791,12 @@ static EPONA_COLD int ovm_cmp_slow(uint8_t subop, const ObjVal *av, const ObjVal
     else if (subop == OVM_NOT_IN) { r = PySequence_Contains(b, a); if (r >= 0) r = !r; }
     else {
         static const int py_ops[6] = { Py_LT, Py_LE, Py_EQ, Py_NE, Py_GT, Py_GE };
-        r = PyObject_RichCompareBool(a, b, py_ops[subop]);
+        PyObject *result = PyObject_RichCompare(a, b, py_ops[subop]);
+        Py_DECREF(a);
+        Py_DECREF(b);
+        if (!result) return 0;
+        ov_set_from_steal(dst, result);
+        return 1;
     }
     Py_DECREF(a);
     Py_DECREF(b);
@@ -1919,6 +1919,7 @@ static EPONA_COLD int ovm_call_func_slow(
                 return 1;
             }
             Py_XDECREF(lib_ref);
+            g_ovm_exits++;
             PyObject *res = PyObject_Vectorcall(fn, argv, (size_t)argc, NULL);
             for (Py_ssize_t k = 0; k < argc; k++) Py_DECREF(argv[k]);
             if (!res) return 0;
@@ -1981,6 +1982,7 @@ static EPONA_COLD int ovm_call_func_slow(
                 return 1;
             }
             Py_XDECREF(lib_ref);
+            g_ovm_exits++;
             PyObject *ires = PyObject_Vectorcall(ic->init_fn_ptr, argv, (size_t)(argc + 1), NULL);
             for (Py_ssize_t k = 1; k < 1 + argc; k++) Py_DECREF(argv[k]);
             if (!ires) { Py_DECREF(inst); return 0; }
@@ -2007,6 +2009,7 @@ static EPONA_COLD int ovm_call_func_slow(
             return 0;
         }
     }
+    g_ovm_exits++;
     PyObject *res = PyObject_Vectorcall(fn_obj, argv, (size_t)argc, NULL);
     for (Py_ssize_t k = 0; k < argc; k++) Py_DECREF(argv[k]);
     Py_DECREF(fn_obj);
@@ -2349,7 +2352,7 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
             const ObjVal *av = &regs[ins.a];
             const ObjVal *bv = &regs[ins.b];
             uint8_t sub = (uint8_t)ins.aux;
-            if (sub == OVM_DIV || ov_is_exact_float(av) || ov_is_exact_float(bv)) {
+            if (ov_is_exact_float(av) || ov_is_exact_float(bv)) {
                 double fa, fb;
                 if (EPONA_LIKELY(ov_as_f64(av, &fa) && ov_as_f64(bv, &fb))) {
                     double out;
@@ -2373,12 +2376,16 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
                         case OVM_MUL: ok = !__builtin_mul_overflow(ia, ib, &ir); break;
                         case OVM_FLOORDIV: ok = ovm_i64_floordiv(ia, ib, &ir); break;
                         case OVM_MOD: ok = ovm_i64_mod(ia, ib, &ir); break;
-                        case OVM_AND: ir = ia & ib; break;
-                        case OVM_OR:  ir = ia | ib; break;
-                        case OVM_XOR: ir = ia ^ ib; break;
+                        case OVM_AND: case OVM_OR: case OVM_XOR:
+                            ir = sub == OVM_AND ? ia & ib : sub == OVM_OR ? ia | ib : ia ^ ib;
+                            if (av->tag == OV_BOOL && bv->tag == OV_BOOL) {
+                                ov_set_bool(&regs[ins.dst], (int)ir);
+                                OVM_NEXT();
+                            }
+                            break;
                         case OVM_RSHIFT: if (ib >= 0 && ib < 63) ir = ia >> ib; else ok = 0; break;
                         case OVM_LSHIFT:
-                            if (ib >= 0 && ib < 32 && ia >= -(1LL << 30) && ia <= (1LL << 30)) ir = ia << ib;
+                            if (ib >= 0 && ib < 32 && ia >= -(1LL << 30) && ia <= (1LL << 30)) ir = ia * (INT64_C(1) << ib);
                             else ok = 0;
                             break;
                         default: ok = 0; break;
@@ -2454,7 +2461,8 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
                 }
                 if (ov_is_exact_float(av) || ov_is_exact_float(bv)) {
                     double fa, fb;
-                    if (ov_as_f64(av, &fa) && ov_as_f64(bv, &fb)) {
+                    if (ov_is_exact_float(av) && ov_is_exact_float(bv) &&
+                        ov_as_f64(av, &fa) && ov_as_f64(bv, &fb)) {
                         int r = (sub == OVM_LT) ? (fa < fb) : (sub == OVM_LE) ? (fa <= fb)
                               : (sub == OVM_EQ) ? (fa == fb) : (sub == OVM_NE) ? (fa != fb)
                               : (sub == OVM_GT) ? (fa > fb) : (fa >= fb);
@@ -2900,32 +2908,20 @@ static PyObject *ovm_exec_top(ObjPlan *plan, PyThreadState *ts, PyObject *const 
             vargs[i] = (ObjVal){1, OV_BOOL};
         } else if (a == Py_False) {
             vargs[i] = (ObjVal){0, OV_BOOL};
-        } else if (PyFloat_CheckExact(a)) {
-            double d = PyFloat_AS_DOUBLE(a);
-            vargs[i].tag = OV_F64;
-            memcpy(&vargs[i].bits, &d, sizeof(d));
-        } else if (PyLong_CheckExact(a) && _PyLong_IsCompact((PyLongObject *)a)) {
-            vargs[i] = (ObjVal){(uint64_t)(int64_t)_PyLong_CompactValue((PyLongObject *)a), OV_I64};
         } else {
             vargs[i] = (ObjVal){(uintptr_t)a, OV_BORROWED};
         }
     }
     ObjVal out_val = {0, OV_NONE};
-    uint64_t slow_before = g_ovm_binop_slow + g_ovm_cmp_slow;
+    g_ovm_entries++;
     PyObject *prev_closure = tls_ovm_top_closure;
     tls_ovm_top_closure = closure;
     int ok = ovm_exec_val(plan, ts, vargs, nargs, globals, plan->builtins, 0, &out_val);
     tls_ovm_top_closure = prev_closure;
     if (EPONA_UNLIKELY(!ok)) {
+        if (!PyErr_Occurred())
+            PyErr_SetString(PyExc_SystemError, "object VM failed without an exception");
         return NULL;
-    }
-    uint64_t dslow = (g_ovm_binop_slow + g_ovm_cmp_slow) - slow_before;
-    plan->top_calls++;
-    if (EPONA_UNLIKELY(dslow > 0)) {
-        plan->slow_ops += (uint32_t)(dslow > 1000000ULL ? 1000000ULL : dslow);
-        if (plan->top_calls >= 3 && plan->slow_ops >= (uint64_t)plan->top_calls * 16ULL) {
-            plan->unprofitable = 1;
-        }
     }
     return ov_into_new_ref(&out_val);
 }
@@ -3221,13 +3217,7 @@ static PyObject *py_make_object_vm(PyObject *self, PyObject *args) {
         PyObject *c = PyTuple_GET_ITEM(consts, i);
         if (c == Py_True) p->const_vals[i] = (ObjVal){1, OV_BOOL};
         else if (c == Py_False) p->const_vals[i] = (ObjVal){0, OV_BOOL};
-        else if (PyFloat_CheckExact(c)) {
-            double d = PyFloat_AS_DOUBLE(c);
-            p->const_vals[i].tag = OV_F64;
-            memcpy(&p->const_vals[i].bits, &d, sizeof(d));
-        } else if (PyLong_CheckExact(c) && _PyLong_IsCompact((PyLongObject *)c)) {
-            p->const_vals[i] = (ObjVal){(uint64_t)(int64_t)_PyLong_CompactValue((PyLongObject *)c), OV_I64};
-        } else {
+        else {
             p->const_vals[i] = (ObjVal){(uintptr_t)c, OV_BORROWED};
         }
     }
@@ -3318,7 +3308,12 @@ oom:
 static PyObject *py_ovm_stats(PyObject *self, PyObject *unused) {
     (void)self; (void)unused;
     return Py_BuildValue(
-        "{s:K,s:K,s:K,s:K,s:K,s:K}",
+        "{s:K,s:K,s:K,s:K,s:K,s:K,s:K,s:K,s:K,s:K,s:K}",
+        "ovm_entries", (unsigned long long)g_ovm_entries,
+        "ovm_calls_out", (unsigned long long)g_ovm_exits,
+        "ovm_backoffs", (unsigned long long)g_ovm_backoffs,
+        "ovm_skipped", (unsigned long long)g_ovm_skipped,
+        "ovm_ns", (unsigned long long)g_ovm_ns,
         "attr_misses", (unsigned long long)g_ovm_attr_misses,
         "store_misses", (unsigned long long)g_ovm_store_misses,
         "method_misses", (unsigned long long)g_ovm_method_misses,

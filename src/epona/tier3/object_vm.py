@@ -160,12 +160,12 @@ def _safe_sample_attr(obj, name: str):
     if obj is None:
         return None
     cls = type(obj)
-    if cls is type:
+    if cls is type or type(cls) is not type:
         return None
     if cls.__getattribute__ is not object.__getattribute__:
         return None
     descr = _static_mro_lookup(cls, name)
-    if descr is not None and type(descr).__name__ != "member_descriptor":
+    if descr is not None and type(descr) is not types.MemberDescriptorType:
         return None
     try:
         return object.__getattribute__(obj, name)
@@ -175,7 +175,7 @@ def _safe_sample_attr(obj, name: str):
 
 def _dominant_seq_sample(seq):
     """Pick the most frequent element type's sample from a list/tuple (pure type feedback)."""
-    if not isinstance(seq, (list, tuple)) or not seq:
+    if (type(seq) is not list and type(seq) is not tuple) or not seq:
         return None
     n = min(len(seq), 16)
     counts: dict[type, int] = {}
@@ -183,6 +183,8 @@ def _dominant_seq_sample(seq):
     for k in range(n):
         el = seq[k]
         t = type(el)
+        if type(t) is not type:
+            return None
         counts[t] = counts.get(t, 0) + 1
         if t not in samples:
             samples[t] = el
@@ -570,7 +572,7 @@ def _lower_code(
         if sample_recv is None:
             return False
         cls = type(sample_recv)
-        if cls is type or cls.__getattribute__ is not object.__getattribute__:
+        if cls is type or type(cls) is not type or cls.__getattribute__ is not object.__getattribute__:
             return False
         fn = _static_mro_lookup(cls, name_str)
         if not _eligible_inline_fn(fn, len(arg_regs), b.globals_dict, active_codes):
