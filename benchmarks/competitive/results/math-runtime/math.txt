@@ -1,0 +1,42 @@
+Debug
+1/6 ntt.test.prime metadata and modular arithmetic invariants...OK
+2/6 ntt.test.all 6 NTT variants match direct convolution on even and odd log2 lengths...OK
+3/6 ntt.test.multi-prime CRT 1..6 primes, extreme signed i64, unequal lengths, truncation, cyclic, correlate, overlap-add...OK
+4/6 ntt.test.ntt: CRT boundary extremes, i64 min, allocation caps, and concurrent TwiddleCache...OK
+5/6 ntt.test.trial division, full primitive root orders and independent modular products...OK
+6/6 ntt.test.auto selection and aggregate retained twiddle bytes...retained at high water = 50332704 bytes
+OK
+All 6 tests passed.
+ReleaseSafe
+1/6 ntt.test.prime metadata and modular arithmetic invariants...OK
+2/6 ntt.test.all 6 NTT variants match direct convolution on even and odd log2 lengths...OK
+3/6 ntt.test.multi-prime CRT 1..6 primes, extreme signed i64, unequal lengths, truncation, cyclic, correlate, overlap-add...OK
+4/6 ntt.test.ntt: CRT boundary extremes, i64 min, allocation caps, and concurrent TwiddleCache...OK
+5/6 ntt.test.trial division, full primitive root orders and independent modular products...OK
+6/6 ntt.test.auto selection and aggregate retained twiddle bytes...retained at high water = 50332704 bytes
+OK
+All 6 tests passed.
+ReleaseFast
+1/6 ntt.test.prime metadata and modular arithmetic invariants...OK
+2/6 ntt.test.all 6 NTT variants match direct convolution on even and odd log2 lengths...OK
+3/6 ntt.test.multi-prime CRT 1..6 primes, extreme signed i64, unequal lengths, truncation, cyclic, correlate, overlap-add...OK
+4/6 ntt.test.ntt: CRT boundary extremes, i64 min, allocation caps, and concurrent TwiddleCache...OK
+5/6 ntt.test.trial division, full primitive root orders and independent modular products...OK
+6/6 ntt.test.auto selection and aggregate retained twiddle bytes...retained at high water = 50332704 bytes
+OK
+All 6 tests passed.
+native
+1/6 ntt.test.prime metadata and modular arithmetic invariants...OK
+2/6 ntt.test.all 6 NTT variants match direct convolution on even and odd log2 lengths...OK
+3/6 ntt.test.multi-prime CRT 1..6 primes, extreme signed i64, unequal lengths, truncation, cyclic, correlate, overlap-add...OK
+4/6 ntt.test.ntt: CRT boundary extremes, i64 min, allocation caps, and concurrent TwiddleCache...OK
+5/6 ntt.test.trial division, full primitive root orders and independent modular products...OK
+6/6 ntt.test.auto selection and aggregate retained twiddle bytes...retained at high water = 50332704 bytes
+OK
+All 6 tests passed.
+3.12.14 semantic_qualification, convolution, adaptive_coverage, eth_kernels, eval_hook
+.................................................                        [100%]
+49 passed in 2.95s
+3.14.10 wheel semantic_qualification, convolution, adaptive_coverage
+.............................                                            [100%]
+29 passed in 3.37s

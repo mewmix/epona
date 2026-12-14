@@ -163,7 +163,8 @@ def test_abi_static_dynamic_256bit_and_guards():
     assert core.try_abi_encode(["bytes4"], [b"ab"]) is GUARD_FALLBACK
     assert core.try_abi_encode(["bytes"], ["0x1234"]) is GUARD_FALLBACK
     assert core.try_abi_encode(["bool"], [1]) is GUARD_FALLBACK
-    assert core.try_abi_encode(["(uint256,uint256)"], [(1, 2)]) is GUARD_FALLBACK
+    assert core.try_abi_encode(["(uint256,uint256)"], [(1, 2)]) == (1).to_bytes(32, "big") + (2).to_bytes(32, "big")
+    assert core.try_abi_encode(["fixed128x18"], [1]) is GUARD_FALLBACK
 
     # Invalid UTF-8 in strict/non-strict string decoding falls back cleanly
     bad_utf8 = (32).to_bytes(32, "big") + (2).to_bytes(32, "big") + b"\xff\xfe" + b"\x00" * 30

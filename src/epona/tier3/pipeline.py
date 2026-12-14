@@ -126,10 +126,23 @@ class Tier3Pipeline:
                 and self._attach_set_region(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
+        if (len(sample_args) in (2, 3) and len(code.co_code) <= 768
+                and (type(sample_args[0]) is list or type(sample_args[0]) is tuple)
+                and (type(sample_args[1]) is list or type(sample_args[1]) is tuple)
+                and (len(sample_args) == 2 or type(sample_args[2]) is int)
+                and self._attach_convolution(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
         if (len(sample_args) in (1, 2, 3) and len(code.co_code) <= 512
                 and (all(type(a) is list or type(a) is tuple for a in sample_args)
                      or (code.co_names == ("sum",)))
                 and self._attach_aggregate(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
+        if (len(sample_args) in (1, 2) and len(code.co_code) <= 256
+                and all(type(a) is list or type(a) is tuple for a in sample_args)
+                and (not code.co_names or set(code.co_names) <= {"append", "get", "sum", "min", "max", "zip"})
+                and self._attach_scan_relational(code, sample_args, f_globals, f_builtins, full_name)):
             return
 
         if (code.co_names == ("sum", "range") or (math_only and code.co_names == ("range",))):
@@ -674,6 +687,39 @@ class Tier3Pipeline:
             optimizations=[f"json:{strategy}"], reason="Complete JSON reduction"))
         return True
 
+    def _attach_convolution(self, code, args, namespace, builtin_namespace, full_name):
+        names = code.co_names
+        if "range" not in names and "enumerate" not in names and "MPZ" not in names:
+            return False
+        if not hasattr(hook, "attach_native_capsule"):
+            return False
+        from epona.tier3.convolution import make_convolution_capsule, match_convolution
+
+        started = time.perf_counter()
+        plan = match_convolution(code, args, namespace, builtin_namespace)
+        if plan is None:
+            return False
+        cap = make_convolution_capsule(plan)
+        hook.attach_native_capsule(
+            code,
+            cap,
+            namespace,
+            builtin_namespace,
+            watched_global_keys=plan.watched_globals,
+            watch_builtins=bool(plan.watched_globals),
+        )
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_kernel_matches += 1
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
+            cache_hit=True, optimizations=(f"convolution:{plan.family}",),
+            reason="Complete exact integer convolution/correlation kernel",
+        ))
+        return True
+
     def _attach_aggregate(self, code, args, namespace, builtin_namespace, full_name):
         import dis
 
@@ -698,6 +744,42 @@ class Tier3Pipeline:
             qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
             tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
             optimizations=(f"aggregation:{plan.strategy}",), reason="Complete factorized integer reduction",
+        ))
+        return True
+
+    def _attach_scan_relational(self, code, args, namespace, builtin_namespace, full_name):
+        if not hasattr(hook, "attach_native_capsule"):
+            return False
+        from epona.tier3.scan_relational import make_scan_relational_capsule, match_scan_relational
+
+        started = time.perf_counter()
+        plan = match_scan_relational(code, args, namespace, builtin_namespace)
+        if plan is None:
+            return False
+        cap = make_scan_relational_capsule(plan)
+        if cap is None:
+            return False
+        fg = namespace if isinstance(namespace, dict) else {}
+        fb = builtin_namespace if isinstance(builtin_namespace, dict) else builtins.__dict__
+        watched = plan.watched_globals or None
+        hook.attach_native_capsule(
+            code,
+            cap,
+            fg,
+            fb,
+            arg_types=plan.guard_types,
+            watched_global_keys=watched,
+            watch_builtins=bool(watched),
+        )
+        self._specialized_codes[id(code)] = code
+        elapsed = (time.perf_counter() - started) * 1000
+        self.telemetry.tier3_total_compile_ms += elapsed
+        self.telemetry.tier3_kernel_matches += 1
+        self.telemetry.tier3_compilations.append(CompilationRecord(
+            qualname=full_name, filename=code.co_filename, lineno=code.co_firstlineno,
+            tier="tier3-kernel", arg_types=tuple(type(a).__name__ for a in args), compile_ms=elapsed,
+            cache_hit=True, optimizations=(f"scan_rel:{plan.strategy}",),
+            reason="Complete structural scan/tree/relational kernel",
         ))
         return True
 

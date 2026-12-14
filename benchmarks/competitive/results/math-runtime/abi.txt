@@ -1,0 +1,7 @@
+3.12.14 pytest -ra tests/test_{abi_differential_fuzz,eth_kernels,adaptive_coverage}.py
+eth-abi 6.0.0
+.................                                                        [100%]
+17 passed in 5.21s
+eth-abi 5.2.0
+.................                                                        [100%]
+17 passed in 6.69s
