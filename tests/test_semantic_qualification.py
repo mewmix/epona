@@ -336,3 +336,100 @@ def test_tiny_scan_and_bigint_overflow_backoff_in_production_mode():
         st_big = hook.code_stats(prod_all_large.__code__)
         assert st_big["hits"] == 0
         assert st_big["state"] == 2  # STATE_BLACKLISTED after 16 zero-hit value deopts
+
+
+def test_uneven_tree_negative_slices_overflow_and_shadowing():
+    ns = {}
+    exec("def minima(xs, qs):\n    return [min(xs[lo:hi]) for lo, hi in qs]", ns)
+    fn = ns["minima"]
+    xs = [_fresh_int(10000 + i % 7) for i in range(129)]
+    queries = [(-129, -1), (-200, 140), (1, 121), (6, 129), (-19, -2)] * 16
+    expected = fn(xs, queries)
+    with epona.install(enable_zig_jit=False, hot_threshold=4, loop_threshold=2):
+        for _ in range(5):
+            got = fn(xs, queries)
+            assert len(got) == len(expected) and all(a is b for a, b in zip(got, expected))
+        assert hook.code_stats(fn.__code__)["hits"] >= 2
+        with pytest.raises(ValueError):
+            fn(xs, queries + [(8, -128)])
+        ns["min"] = max
+        assert fn(xs, queries) == [max(xs[a:b]) for a, b in queries]
+        fn.__code__ = (lambda x, q: 42).__code__
+        assert fn(xs, queries) == 42
+
+
+def test_scan_readmission_and_profitable_polymorphism():
+    def prefix(xs):
+        out = []
+        acc = 0
+        for x in xs:
+            acc += x
+            out.append(acc)
+        return out
+
+    def product(xs):
+        acc = 1
+        for x in xs:
+            acc *= x
+        return acc
+
+    with epona.install(enable_zig_jit=False, enable_tier1=False, enable_tier2=False):
+        for _ in range(100):
+            assert prefix([1, 2]) == [1, 3]
+            assert product([10**6] * 40) == 10**240
+        for _ in range(80):
+            assert prefix([1] * 512) == list(range(1, 513))
+            assert product([1] * 512) == 1
+        before = hook.code_stats(prefix.__code__)["hits"]
+        assert before > 0 and hook.code_stats(product.__code__)["hits"] > 0
+        for _ in range(100):
+            assert prefix([2**62] * 64)[-1] == 2**68
+            assert prefix((0.5, 1.25)) == [0.5, 1.75]
+        hits = hook.code_stats(prefix.__code__)["hits"]
+        assert prefix([1] * 512)[-1] == 512
+        assert hook.code_stats(prefix.__code__)["hits"] == hits + 1
+
+
+def test_real_mpz_and_replaced_constructor():
+    from epona.tier3.convolution import _SYMPY_CONVOLUTION_INT_BODY, _is_genuine_mpz_ctor
+
+    for module, ctor in (("gmpy2", "mpz"), ("flint", "fmpz")):
+        try:
+            lib = __import__(module)
+        except ImportError:
+            continue
+        assert _is_genuine_mpz_ctor(getattr(lib, ctor))
+
+    ns = {"MPZ": int}
+    exec(f"def convolution_int(a, b):\n{_SYMPY_CONVOLUTION_INT_BODY}", ns)
+    fn = ns["convolution_int"]
+    xs = [1, -2, 3] * 128
+    expected = fn(xs, xs)
+    seen = []
+    with epona.install(enable_zig_jit=False):
+        for _ in range(4):
+            assert fn(xs, xs) == expected
+        assert hook.code_stats(fn.__code__)["hits"] > 0
+        ns["MPZ"] = lambda v: seen.append(v) or int(v)
+        assert fn(xs, xs) == expected and seen
+
+
+def test_new_signature_after_unsupported_scan():
+    class Unsupported:
+        def __iter__(self):
+            return iter((1, 2))
+
+    def scan(xs):
+        out = []
+        acc = 0
+        for x in xs:
+            acc += x
+            out.append(acc)
+        return out
+
+    with epona.install(enable_zig_jit=False):
+        for _ in range(96):
+            assert scan(Unsupported()) == [1, 3]
+        for _ in range(8):
+            assert scan([1] * 512)[-1] == 512
+        assert hook.code_stats(scan.__code__)["hits"] > 0

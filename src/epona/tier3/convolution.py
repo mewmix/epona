@@ -283,7 +283,10 @@ def _is_genuine_mpz_ctor(mpz: object) -> bool:
         return True
     import sys
 
+    if type(mpz) is not type:
+        return False
     for mod_name, attr_name in (
+        ("gmpy2.gmpy2", "mpz"),
         ("gmpy2", "mpz"),
         ("gmpy", "mpz"),
         ("flint", "fmpz"),

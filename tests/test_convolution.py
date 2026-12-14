@@ -181,3 +181,24 @@ def test_tier3_unchanged_upstream_sympy_convolution_int():
 
         st = rt.stats()["tier3"]
         assert st["native_hits"] >= 3, f"expected >=3 SymPy convolution_int hits, got {st}"
+
+
+@pytest.mark.parametrize("shape", ["zero", "sparse", "skew", "cancel"])
+def test_exact_auto_and_forced_paths(shape):
+    a = [1, -1] * 48 + [1]
+    b = [2] * 151
+    if shape == "zero":
+        a = [0] * 65
+    elif shape == "sparse":
+        a = [0] * 510 + [1, -3]
+        b = [-2] + [0] * 1023
+    elif shape == "skew":
+        a, b = a * 5, b * 19
+    for mode, limit, expected in (
+        (0, -1, _ref_linear(a, b)),
+        (1, -1, _ref_correlate(a, b)),
+        (2, 37, _ref_cyclic(a, b, 37)),
+        (0, 29, _ref_linear(a, b)[:29]),
+    ):
+        for algo in range(6):
+            assert core._convolve_exact(a, b, mode, limit, algo, 5, 0) == expected, (shape, mode, algo)

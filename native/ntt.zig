@@ -299,6 +299,11 @@ const TwiddleTable = struct {
     }
 };
 
+// Six full and four half-size u32 arrays per table. Across all six
+// primes retain at most 48 MiB of data plus six table headers. Larger
+// transforms still work, but release their scratch tables with the caller.
+const MAX_CACHED_N: usize = 1 << 18;
+
 const TwiddleCache = struct {
     mutex: std.Thread.Mutex = .{},
     current: ?*TwiddleTable = null,
@@ -406,6 +411,10 @@ const TwiddleCache = struct {
             .inv_mont = new_inv_mont,
         };
 
+        if (cap > MAX_CACHED_N) {
+            tbl.release(); // drop the unpublished cache reference
+            return tbl;
+        }
         self.mutex.lock();
         if (self.current) |cur| {
             if (cur.max_n >= cap) {
@@ -2109,7 +2118,7 @@ test "ntt: CRT boundary extremes, i64 min, allocation caps, and concurrent Twidd
         }
     }
 
-    // 2. i64::MIN signed extreme convolution (requires 6-prime CRT!)
+    // 2. Signed i64 extremes with cancellation.
     var a_min = [_]i64{std.math.minInt(i64)} ** 64;
     var b_min = [_]i64{std.math.minInt(i64)} ** 64;
     b_min[17] = std.math.maxInt(i64);
@@ -2152,4 +2161,64 @@ test "ntt: CRT boundary extremes, i64 min, allocation caps, and concurrent Twidd
         threads[t] = try std.Thread.spawn(.{}, Worker.run, .{t});
     }
     for (threads) |th| th.join();
+}
+
+
+test "trial division, full primitive root orders and independent modular products" {
+    var random = std.Random.DefaultPrng.init(20261214);
+    inline for (PRIMES) |spec| {
+        const p = spec.p;
+        var d: u32 = 2;
+        var remaining: u32 = p - 1;
+        while (d * d <= p) : (d += 1) {
+            try std.testing.expect(p % d != 0);
+            if (remaining % d != 0) continue;
+            try std.testing.expect(modPow(spec.g, (p - 1) / d, p) != 1);
+            while (remaining % d == 0) remaining /= d;
+        }
+        if (remaining > 1) try std.testing.expect(modPow(spec.g, (p - 1) / remaining, p) != 1);
+        try std.testing.expectEqual(spec.max_log2, @ctz(p - 1));
+        for (0..1024) |_| {
+            const a = random.random().uintLessThan(u32, p);
+            const b = random.random().uintLessThan(u32, p);
+            const expected: u32 = @intCast(@as(u64, a) * b % p);
+            try std.testing.expectEqual(expected, barrettMul(spec, a, b));
+            try std.testing.expectEqual(expected, montToStrict(spec, montMulLazy(spec, toMont(spec, a), toMont(spec, b))));
+            try std.testing.expectEqual(expected, shrinkP(spec, shoupMul(spec, a, b, shoupPrecomp(b, p))));
+        }
+    }
+}
+
+test "auto selection and aggregate retained twiddle bytes" {
+    const dense = [_]i64{1} ** 4096;
+    var sparse = [_]i64{0} ** 4096;
+    sparse[127] = -1;
+    try std.testing.expectEqual(ConvAlgo.direct, selectAlgorithm(analyzeInputs(&sparse, &sparse, .linear, 8191)));
+    try std.testing.expectEqual(ConvAlgo.direct, selectAlgorithm(analyzeInputs(dense[0..31], &dense, .linear, 4126)));
+    try std.testing.expectEqual(ConvAlgo.ntt, selectAlgorithm(analyzeInputs(&dense, &dense, .linear, 8191)));
+    try std.testing.expectEqual(ConvAlgo.ntt_overlap_add, selectAlgorithm(analyzeInputs(dense[0..512], &dense, .linear, 4607)));
+
+    var bytes: usize = 0;
+    inline for (PRIMES, 0..) |spec, i| {
+        var cache = &g_twiddles[i];
+        const reader = try cache.acquire(spec, 4096);
+        const old = reader.fwd_w[2048];
+        const current = try cache.acquire(spec, MAX_CACHED_N);
+        try std.testing.expectEqual(old, reader.fwd_w[2048]);
+        reader.release();
+        current.release();
+        const transient = try cache.acquire(spec, 2 * MAX_CACHED_N);
+        try std.testing.expect(transient != cache.current.?);
+        transient.release();
+        const t = cache.current.?;
+        bytes += @sizeOf(TwiddleTable);
+        inline for (std.meta.fields(TwiddleTable)) |field| {
+            if (field.type == []u32) bytes += @field(t.*, field.name).len * @sizeOf(u32);
+        }
+        try std.testing.expectEqual(@as(usize, 1), t.refcount.load(.acquire));
+        cache.current = null;
+        t.release();
+    }
+    std.debug.print("retained at high water = {d} bytes\n", .{bytes});
+    try std.testing.expectEqual(48 * 1024 * 1024 + NUM_PRIMES * @sizeOf(TwiddleTable), bytes);
 }

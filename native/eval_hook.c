@@ -160,6 +160,8 @@ typedef struct {
 #define META_FLAG_MATH_PROBE   (1u << 3)
 #define META_FLAG_SMALL_BATCH  (1u << 4)
 #define META_FLAG_PREFIX       (1u << 5)
+#define META_FLAG_TINY_SCAN    (1u << 6)
+#define META_FLAG_DEOPT_WAIT   (1u << 7)
 #define PREFIX_HOT_CALLS 1024u
 
 /* Minimal 24-byte cold metadata attached via PyUnstable_Code_SetExtra. */
@@ -611,7 +613,7 @@ static void reset_code_meta(CodeMeta *meta) {
     meta->generation = g_runtime_generation;
     meta->call_count = 0;
     meta->state = STATE_COLD;
-    meta->flags = flags & ~(META_FLAG_MATH_PROBE | META_FLAG_SMALL_BATCH);
+    meta->flags = flags & ~(META_FLAG_MATH_PROBE | META_FLAG_SMALL_BATCH | META_FLAG_TINY_SCAN | META_FLAG_DEOPT_WAIT);
     meta->retries = 0;
     meta->prefix_misses = 0;
 }
@@ -2234,7 +2236,11 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
                 if (sig_is_rejected(meta->spec, sh)) {
                     if (meta->spec->pic_count == 0 && ++meta->spec->rej_sig_hits >= 64) {
                         meta->state = STATE_BLACKLISTED;
-                        unhook_function(func);
+                        if (epona_scan_relational_candidate(code)) {
+                            meta->flags |= META_FLAG_DEOPT_WAIT;
+                        } else {
+                            unhook_function(func);
+                        }
                     }
                     return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
                 }
@@ -2243,9 +2249,8 @@ static EPONA_COLD PyObject *za_eval_cold_vc(
                 epona_scan_relational_candidate(code)) {
                 Py_ssize_t sz0 = exact_sequence_size(args[0]);
                 if (sz0 >= 0 && sz0 < 32) {
-                    if (++meta->prefix_misses >= 64) {
-                        unhook_function(func);
-                    }
+                    /* Size is a property of the call, not the code. */
+                    meta->flags |= META_FLAG_TINY_SCAN;
                     return g_default_func_vectorcall((PyObject *)func, args, nargsf, kwnames);
                 }
             }
@@ -2355,8 +2360,11 @@ static EPONA_COLD PyObject *za_eval_poly_or_miss_vc(
         else if (best_status == ZA_STATUS_VALUE_DEOPT) {
             g_total_value_deopts++;
             if (spec->hits == 0 && spec->guard_fails >= 16) {
+                /* Preserve the installed entry and its dependency guards.
+                 * Recheck one call per 64 until the value domain changes. */
                 meta->state = STATE_BLACKLISTED;
-                unhook_function(func);
+                meta->flags |= META_FLAG_DEOPT_WAIT;
+                spec->rej_sig_hits = 64;
             }
         }
         else if (best_status == ZA_STATUS_DEP_INVALID) {
@@ -2683,6 +2691,28 @@ static PyObject *za_func_vectorcall(
         }
     }
 
+    if (EPONA_UNLIKELY(meta && (meta->flags & (META_FLAG_TINY_SCAN | META_FLAG_DEOPT_WAIT)) &&
+                       meta->generation == g_runtime_generation)) {
+        if (meta->flags & META_FLAG_TINY_SCAN) {
+            if (nargs && (size_t)exact_sequence_size(args[0]) < 32)
+                return g_default_func_vectorcall(func_obj, args, nargsf, kwnames);
+            meta->flags &= ~META_FLAG_TINY_SCAN;
+        }
+        if ((meta->flags & META_FLAG_DEOPT_WAIT) && meta->state == STATE_BLACKLISTED &&
+            meta->spec) {
+            if (meta->spec->pic_count) {
+                if (--meta->spec->rej_sig_hits)
+                    return g_default_func_vectorcall(func_obj, args, nargsf, kwnames);
+                meta->state = STATE_SPECIALIZED;
+            } else {
+                if (sig_is_rejected(meta->spec, compute_sig_hash(args, (int)nargs)))
+                    return g_default_func_vectorcall(func_obj, args, nargsf, kwnames);
+                meta->spec->rej_sig_hits = 0;
+                meta->state = STATE_COLD;
+            }
+            meta->flags &= ~META_FLAG_DEOPT_WAIT;
+        }
+    }
     if (EPONA_LIKELY(meta != NULL && meta != &g_ineligible_sentinel &&
                      meta->generation == g_runtime_generation &&
                      meta->state == STATE_SPECIALIZED)) {
