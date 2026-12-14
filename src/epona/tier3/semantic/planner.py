@@ -165,9 +165,16 @@ def _make_guarded_runner(guards: GuardSet, fn: Callable[..., Any]) -> Callable[.
 class SemanticPlanner:
     """Selects the mathematically optimal native backend for a rewritten `SemanticFunction`."""
 
-    def __init__(self, hw: HardwareProfile | None = None, *, enable_incremental: bool = False) -> None:
+    def __init__(
+        self,
+        hw: HardwareProfile | None = None,
+        *,
+        enable_incremental: bool = False,
+        allow_rewrites: bool = True,
+    ) -> None:
         self.hw = hw or get_hardware_profile()
         self.enable_incremental = enable_incremental
+        self.allow_rewrites = allow_rewrites
 
     def plan(self, sem_fn: SemanticFunction, sample_args: tuple[Any, ...]) -> ExecutionPlan | None:
         if not CORE_AVAILABLE:
@@ -238,7 +245,7 @@ class SemanticPlanner:
             return None
 
         ivar = red.domain.var_names[0]
-        poly = red.elem_expr if isinstance(red.elem_expr, SemPoly) else expr_to_poly(red.elem_expr, {})
+        poly = red.elem_expr if isinstance(red.elem_expr, SemPoly) else (expr_to_poly(red.elem_expr, {}) if self.allow_rewrites else None)
         if poly is None:
             return None
         coeffs = poly.to_univariate_coeffs(ivar, max_deg=3)
@@ -378,8 +385,10 @@ class SemanticPlanner:
             return None
 
         # Try direct constant-coefficient polynomial first
-        poly = red.elem_expr if isinstance(red.elem_expr, SemPoly) else expr_to_poly(red.elem_expr, {})
+        poly = red.elem_expr if isinstance(red.elem_expr, SemPoly) else (expr_to_poly(red.elem_expr, {}) if self.allow_rewrites else None)
         proj = poly.to_moment_projection(v_name, None) if poly is not None else None
+        if proj is None and not self.allow_rewrites:
+            return None
 
         # General LICM: hoist loop-invariant SemParam / SemFieldAccess(SemParam) leaves
         # (from hoisted pure helper calls or stable class methods like `scaler.transform(x)`)
@@ -648,7 +657,7 @@ class SemanticPlanner:
 
         v_name = inner.domain.var_names[0]
         q_name = batch.outer_domain.var_names[0]
-        poly = inner.elem_expr if isinstance(inner.elem_expr, SemPoly) else expr_to_poly(inner.elem_expr, {})
+        poly = inner.elem_expr if isinstance(inner.elem_expr, SemPoly) else (expr_to_poly(inner.elem_expr, {}) if self.allow_rewrites else None)
         if poly is None:
             return None
         proj = poly.to_moment_projection(v_name, q_name)
@@ -726,7 +735,7 @@ class SemanticPlanner:
         if thresh_op is None or cmp_code == 0:
             return None
 
-        poly = red.elem_expr if isinstance(red.elem_expr, SemPoly) else expr_to_poly(red.elem_expr, {})
+        poly = red.elem_expr if isinstance(red.elem_expr, SemPoly) else (expr_to_poly(red.elem_expr, {}) if self.allow_rewrites else None)
         if poly is None:
             return None
         coeffs = poly.to_univariate_coeffs(v_name, max_deg=1)
@@ -1160,7 +1169,7 @@ class SemanticPlanner:
         if not isinstance(gb.source, SemParam):
             return None
         v_name = gb.val_var_name
-        poly = gb.val_expr if isinstance(gb.val_expr, SemPoly) else expr_to_poly(gb.val_expr, {})
+        poly = gb.val_expr if isinstance(gb.val_expr, SemPoly) else (expr_to_poly(gb.val_expr, {}) if self.allow_rewrites else None)
         if poly is None:
             return None
         coeffs = poly.to_univariate_coeffs(v_name, max_deg=1)
@@ -1209,19 +1218,21 @@ class SemanticPlanner:
         ps: SemPrefixScan,
         sample_args: tuple[Any, ...],
     ) -> ExecutionPlan | None:
-        if ps.op != "sum" or ps.elem_expr is None or not hasattr(core, "_prefix_scan_i64"):
+        if ps.op != "sum" or ps.elem_expr is None:
+            return None
+        if not (hasattr(core, "_prefix_scan_affine_i64") or hasattr(core, "_prefix_scan_i64")):
             return None
         if not isinstance(ps.source, SemParam):
             return None
         v_name = ps.var_name
-        poly = ps.elem_expr if isinstance(ps.elem_expr, SemPoly) else expr_to_poly(ps.elem_expr, {})
+        poly = ps.elem_expr if isinstance(ps.elem_expr, SemPoly) else (expr_to_poly(ps.elem_expr, {}) if self.allow_rewrites else None)
         if poly is None:
             return None
         coeffs = poly.to_univariate_coeffs(v_name, max_deg=1)
         if coeffs is None:
             return None
         bias, scale = coeffs
-        if bias != 0:
+        if not (_I64_MIN <= scale <= _I64_MAX and _I64_MIN <= bias <= _I64_MAX):
             return None
         src_idx = ps.source.index
         rows_s = sample_args[src_idx]
@@ -1229,26 +1240,27 @@ class SemanticPlanner:
         stock_ns = 200.0 + n * (95.0 + 60.0 * len(sem_fn.inlined_functions))
         native_ns = 350.0 + n * 7.0
 
-        def run_ps(*args: Any) -> Any:
-            if scale == 1:
+        if scale == 1 and bias == 0 and hasattr(core, "_prefix_scan_i64"):
+            def run_ps(*args: Any) -> Any:
                 return core._prefix_scan_i64(args[src_idx], 0)
-            res = core._prefix_scan_i64(args[src_idx], 0)
-            if res is GUARD_FALLBACK:
-                return GUARD_FALLBACK
-            return [x * scale for x in res]
+        elif hasattr(core, "_prefix_scan_affine_i64"):
+            def run_ps(*args: Any) -> Any:
+                return core._prefix_scan_affine_i64(args[src_idx], scale, bias)
+        else:
+            return None
 
         return ExecutionPlan(
-            strategy="scan:prefix_sum_helper",
-            backend="precompiled:scan_relational",
+            strategy="scan:prefix_sum_affine_native",
+            backend="precompiled:frontier",
             complexity_before="O(n) Python + helper",
-            complexity_after="O(n) native prefix scan",
+            complexity_after="O(n) native affine prefix scan",
             runner=_make_guarded_runner(sem_fn.guards, run_ps),
             is_capsule=False,
             guards=sem_fn.guards,
             estimated_stock_ns=stock_ns,
             estimated_native_ns=native_ns,
             hardware=self.hw,
-            reason=f"Helper-backed prefix scan (scale={scale}) -> Zig prefix scan",
+            reason=f"Helper-backed affine prefix scan ({scale}*x + {bias}) -> Zig native kernel",
             inlined_functions=sem_fn.inlined_functions,
             rewrites_applied=tuple(sem_fn.rewrites_applied),
         )

@@ -46,7 +46,7 @@ def optimize_semantic(
     if enable_rewrites:
         rewriter = SemanticRewriter(b)
         sem_fn = rewriter.rewrite_function(sem_fn)
-    planner = SemanticPlanner(enable_incremental=enable_incremental)
+    planner = SemanticPlanner(enable_incremental=enable_incremental, allow_rewrites=enable_rewrites)
     plan = planner.plan(sem_fn, sample_args)
     if plan is None:
         return None

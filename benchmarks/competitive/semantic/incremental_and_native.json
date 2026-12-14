@@ -1,0 +1,39 @@
+{
+  "incremental": {
+    "n": 10000,
+    "immutable_tuple_20_queries_ms": {
+      "stock": 44.4964,
+      "epona_no_incremental": 2.7744,
+      "epona_incremental": 0.0741,
+      "speedup_inc_vs_stock": 600.25,
+      "speedup_inc_vs_noinc": 37.43
+    },
+    "single_elem_50_mutations_ms": {
+      "stock_full_recompute": 108.2081,
+      "epona_native_full_recompute": 7.2336,
+      "versioned_int_series_o1_delta": 1.6428,
+      "mutable_list_scan_tracker": 39.9332,
+      "speedup_versioned_vs_stock": 65.87,
+      "speedup_versioned_vs_epona_full": 4.4,
+      "mutable_scan_vs_epona_full": 0.181
+    }
+  },
+  "manual_numpy_rewrites": {
+    "fin_risk_variance": {
+      "numpy_preconverted_ms": 0.025,
+      "numpy_with_list_conversion_ms": 0.6327
+    },
+    "sci_pairwise_potential": {
+      "numpy_preconverted_ms": 0.5431,
+      "numpy_with_list_conversion_ms": 0.6148
+    },
+    "sym_poly_mul": {
+      "numpy_preconverted_ms": 0.0733,
+      "numpy_with_list_conversion_ms": 0.1042
+    },
+    "chain_gas_prefix": {
+      "numpy_preconverted_ms": 0.5066,
+      "numpy_with_list_conversion_ms": 1.0753
+    }
+  }
+}

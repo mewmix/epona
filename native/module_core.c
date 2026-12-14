@@ -4070,6 +4070,7 @@ extern PyObject *za_spatial_range_count_2d_i64(PyObject *module, PyObject *pts_o
 extern PyObject *za_subset_zeta_i64(PyObject *module, PyObject *seq_obj);
 extern PyObject *za_hamming_bytes(PyObject *module, PyObject *a_obj, PyObject *b_obj);
 extern PyObject *za_edit_distance_bytes(PyObject *module, PyObject *a_obj, PyObject *b_obj);
+extern PyObject *za_prefix_scan_affine_i64(PyObject *module, PyObject *seq_obj, int64_t scale, int64_t bias);
 extern void za_hardware_caps(int *out_arch, int *out_vec_u8, int *out_vec_i64, int *out_l1_kib);
 
 static PyObject *py_sliding_window_i64(PyObject *module, PyObject *args) {
@@ -4106,6 +4107,13 @@ static PyObject *py_edit_distance_bytes(PyObject *module, PyObject *args) {
     PyObject *a = NULL, *b = NULL;
     if (!PyArg_ParseTuple(args, "OO", &a, &b)) return NULL;
     return za_edit_distance_bytes(module, a, b);
+}
+
+static PyObject *py_prefix_scan_affine_i64(PyObject *module, PyObject *args) {
+    PyObject *seq = NULL;
+    long long scale = 1, bias = 0;
+    if (!PyArg_ParseTuple(args, "OLL", &seq, &scale, &bias)) return NULL;
+    return za_prefix_scan_affine_i64(module, seq, (int64_t)scale, (int64_t)bias);
 }
 
 static PyObject *py_hardware_caps(PyObject *module, PyObject *Py_UNUSED(ignored)) {
@@ -4155,6 +4163,7 @@ static PyMethodDef module_methods[] = {
     {"_subset_zeta_i64", py_subset_zeta_i64, METH_O, "Exact i64 subset zeta (SOS DP) butterfly transform."},
     {"_hamming_bytes", py_hamming_bytes, METH_VARARGS, "Bit-parallel SIMD Hamming distance over bytes/bytearray/ASCII str."},
     {"_edit_distance_bytes", py_edit_distance_bytes, METH_VARARGS, "Myers bit-parallel Levenshtein edit distance over bytes/ASCII str."},
+    {"_prefix_scan_affine_i64", py_prefix_scan_affine_i64, METH_VARARGS, "Exact overflow-checked i64 affine prefix scan."},
     {"hardware_caps", py_hardware_caps, METH_NOARGS, "Return (arch, simd_u8_lanes, simd_i64_lanes, l1_kib) hardware profile."},
     {"try_parse_decimal", py_try_parse_decimal, METH_O, NULL},
     {"try_format_decimal", py_try_format_decimal, METH_O, NULL},

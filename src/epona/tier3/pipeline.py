@@ -860,6 +860,9 @@ class Tier3Pipeline:
         return True
 
     def _attach_semantic(self, code, sample_args, namespace, builtin_namespace, funcobj, full_name):
+        # Fast O(1) pre-screen: avoid importing semantic modules for clearly unsupported arg shapes (e.g. dict-only)
+        if not any(type(a) in (list, tuple, int, str, bytes, bytearray, range) for a in sample_args):
+            return False
         started = time.perf_counter()
         fg = namespace if isinstance(namespace, dict) else {}
         fb = builtin_namespace if isinstance(builtin_namespace, dict) else builtins.__dict__

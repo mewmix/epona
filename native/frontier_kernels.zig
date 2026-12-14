@@ -564,6 +564,48 @@ pub export fn za_edit_distance_bytes(module: Object, a_obj: Object, b_obj: Objec
 }
 
 // =========================================================================
+// 4b. Exact Affine Prefix Scan: acc += scale * x + bias (i64 overflow-checked)
+// =========================================================================
+pub export fn za_prefix_scan_affine_i64(module: k.Object, seq_obj: k.Object, scale: i64, bias: i64) k.Object {
+    const info = seqLenAndKind(seq_obj) orelse return k.za_return_fallback(module);
+    const n = info.len;
+    const out = py.PyList_New(@intCast(n)) orelse return null;
+    var acc: i64 = 0;
+    for (0..n) |i| {
+        const item = seqItem(seq_obj, info.is_list, i);
+        const x = k.extractExactI64(item) orelse {
+            py.Py_DecRef(out);
+            return k.za_return_fallback(module);
+        };
+        const m = @mulWithOverflow(x, scale);
+        if (m[1] != 0) {
+            py.Py_DecRef(out);
+            return k.za_return_fallback(module);
+        }
+        const t = @addWithOverflow(m[0], bias);
+        if (t[1] != 0) {
+            py.Py_DecRef(out);
+            return k.za_return_fallback(module);
+        }
+        const next_acc = @addWithOverflow(acc, t[0]);
+        if (next_acc[1] != 0) {
+            py.Py_DecRef(out);
+            return k.za_return_fallback(module);
+        }
+        acc = next_acc[0];
+        const py_v = py.PyLong_FromLongLong(acc) orelse {
+            py.Py_DecRef(out);
+            return null;
+        };
+        if (py.PyList_SetItem(out, @intCast(i), py_v) != 0) {
+            py.Py_DecRef(out);
+            return null;
+        }
+    }
+    return out;
+}
+
+// =========================================================================
 // 5. Hardware-Aware Target Capabilities Probe
 // =========================================================================
 pub export fn za_hardware_caps(out_arch: *c_int, out_vec_u8: *c_int, out_vec_i64: *c_int, out_l1_kib: *c_int) void {

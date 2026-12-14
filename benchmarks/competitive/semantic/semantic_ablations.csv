@@ -1,0 +1,7 @@
+mode,all_warm_geomean,all_proc_geomean,nonctrl_warm_geomean,nonctrl_proc_geomean,control_overhead_pct,profitable_hit_cases,total_cases,coverage_pct,time_weighted_coverage_pct
+baseline_5475d18,1.3772,0.8337,1.4481,0.848,-0.25,4,22,18.2,34.3
+candidate,30.8069,1.2673,52.8994,1.34,-0.36,18,22,81.8,93.7
+no_semantic,1.3884,1.0493,1.4625,1.0657,0.12,4,22,18.2,34.3
+no_rewrites,6.0772,1.0214,8.0718,1.0451,-0.69,10,22,45.5,60.1
+with_incremental,36.5423,1.2821,64.4546,1.3604,-0.44,18,22,81.8,93.7
+pypy,9.3831,0.3706,11.8347,0.3846,-53.64,22,22,100.0,100.0
