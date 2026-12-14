@@ -276,6 +276,9 @@ typedef struct ObjPlan {
     uint8_t cache_valid;
     uint8_t is_attr_getter;
     uint8_t has_deref;
+    uint8_t unprofitable;
+    uint32_t top_calls;
+    uint32_t slow_ops;
     uint64_t generation;
 } ObjPlan;
 
@@ -2288,6 +2291,17 @@ static int ovm_exec_val(ObjPlan *plan, PyThreadState *ts, const ObjVal *vargs, P
                             OVM_NEXT();
                         }
                     }
+                } else if (PyBytes_CheckExact(cont)) {
+                    int64_t idx;
+                    if (EPONA_LIKELY(ov_as_i64(&regs[ins.b], &idx))) {
+                        Py_ssize_t sz = PyBytes_GET_SIZE(cont);
+                        if (idx < 0) idx += sz;
+                        if (EPONA_LIKELY(idx >= 0 && idx < sz)) {
+                            uint8_t byte_val = (uint8_t)PyBytes_AS_STRING(cont)[idx];
+                            ov_set_i64(&regs[ins.dst], (int64_t)byte_val);
+                            OVM_NEXT();
+                        }
+                    }
                 } else if (PyDict_CheckExact(cont) && OV_IS_OBJ(regs[ins.b])) {
                     PyObject *k = (PyObject *)(uintptr_t)regs[ins.b].bits;
                     PyObject *v = PyDict_GetItemWithError(cont, k);
@@ -2897,12 +2911,21 @@ static PyObject *ovm_exec_top(ObjPlan *plan, PyThreadState *ts, PyObject *const 
         }
     }
     ObjVal out_val = {0, OV_NONE};
+    uint64_t slow_before = g_ovm_binop_slow + g_ovm_cmp_slow;
     PyObject *prev_closure = tls_ovm_top_closure;
     tls_ovm_top_closure = closure;
     int ok = ovm_exec_val(plan, ts, vargs, nargs, globals, plan->builtins, 0, &out_val);
     tls_ovm_top_closure = prev_closure;
     if (EPONA_UNLIKELY(!ok)) {
         return NULL;
+    }
+    uint64_t dslow = (g_ovm_binop_slow + g_ovm_cmp_slow) - slow_before;
+    plan->top_calls++;
+    if (EPONA_UNLIKELY(dslow > 0)) {
+        plan->slow_ops += (uint32_t)(dslow > 1000000ULL ? 1000000ULL : dslow);
+        if (plan->top_calls >= 3 && plan->slow_ops >= (uint64_t)plan->top_calls * 16ULL) {
+            plan->unprofitable = 1;
+        }
     }
     return ov_into_new_ref(&out_val);
 }

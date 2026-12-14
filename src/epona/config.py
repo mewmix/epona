@@ -1,13 +1,12 @@
 """Runtime configuration for epona (zero-dataclasses, lazy pathlib for fast cold startup)."""
 
-from __future__ import annotations
-
 import os
 
-_DEFAULT_EXCLUDED_MODULE_PREFIXES: tuple[str, ...] = (
+_DEFAULT_EXCLUDED_MODULE_PREFIXES = (
     "epona",
     "importlib",
     "_frozen_importlib",
+    "_frozen_importlib_external",
     "pkgutil",
     "inspect",
     "dis",
@@ -16,6 +15,18 @@ _DEFAULT_EXCLUDED_MODULE_PREFIXES: tuple[str, ...] = (
     "typing",
     "abc",
     "re",
+    "enum",
+    "functools",
+    "weakref",
+    "_weakrefset",
+    "sysconfig",
+    "copyreg",
+    "copy",
+    "contextlib",
+    "pathlib",
+    "posixpath",
+    "genericpath",
+    "ntpath",
     "warnings",
     "logging",
     "unittest",
@@ -27,7 +38,7 @@ _DEFAULT_EXCLUDED_MODULE_PREFIXES: tuple[str, ...] = (
 )
 
 
-def _default_cache_dir_str() -> str:
+def _default_cache_dir_str():
     env = os.environ.get("EPONA_CACHE_DIR")
     if env:
         return env
@@ -36,7 +47,7 @@ def _default_cache_dir_str() -> str:
     return os.path.join(base, "epona")
 
 
-def default_cache_dir() -> Path:
+def default_cache_dir():
     from pathlib import Path
 
     return Path(_default_cache_dir_str())
@@ -83,39 +94,39 @@ class AccelConfig:
     def __init__(
         self,
         *,
-        enable_tier1: bool = True,
-        enable_tier2: bool = True,
-        enable_tier3: bool = True,
-        enable_pydantic_override: bool = False,
-        enable_decimal_json: bool = False,
-        hot_threshold: int = 16,
-        loop_threshold: int = 2,
-        cache_dir: Any = None,
-        max_cache_entries: int = 256,
-        max_compiled_per_process: int = 128,
-        max_compile_time_ms: float = 15_000.0,
-        enable_profitability_model: bool = True,
-        enable_disk_cache: bool = True,
-        enable_zig_jit: bool = True,
-        enable_ir_vm: bool = True,
-        enable_scalar_evolution: bool = False,
-        enable_prepared_sequences: bool = False,
-        enable_set_algebra: bool = True,
-        enable_guarded_objects: bool = False,
-        enable_record_loops: bool = False,
-        enable_object_vm: bool = False,
-        enable_normalized_convolution: bool = False,
-        enable_partial_execution: bool = False,
-        enable_gil_release: bool = True,
-        gil_release_min_work: int = 2048,
-        measure_native_time: bool = False,
-        telemetry_level: int = 1,
-        admission_diagnostics: bool = False,
-        profile_only: bool = False,
-        strict_verify: bool = False,
-        verbose: bool = False,
-        excluded_module_prefixes: tuple[str, ...] = _DEFAULT_EXCLUDED_MODULE_PREFIXES,
-    ) -> None:
+        enable_tier1=True,
+        enable_tier2=True,
+        enable_tier3=True,
+        enable_pydantic_override=False,
+        enable_decimal_json=False,
+        hot_threshold=16,
+        loop_threshold=2,
+        cache_dir=None,
+        max_cache_entries=256,
+        max_compiled_per_process=128,
+        max_compile_time_ms=15_000.0,
+        enable_profitability_model=True,
+        enable_disk_cache=True,
+        enable_zig_jit=True,
+        enable_ir_vm=True,
+        enable_scalar_evolution=False,
+        enable_prepared_sequences=False,
+        enable_set_algebra=True,
+        enable_guarded_objects=False,
+        enable_record_loops=False,
+        enable_object_vm=False,
+        enable_normalized_convolution=False,
+        enable_partial_execution=False,
+        enable_gil_release=True,
+        gil_release_min_work=2048,
+        measure_native_time=False,
+        telemetry_level=1,
+        admission_diagnostics=False,
+        profile_only=False,
+        strict_verify=False,
+        verbose=False,
+        excluded_module_prefixes=_DEFAULT_EXCLUDED_MODULE_PREFIXES,
+    ):
         self.enable_tier1 = enable_tier1
         self.enable_tier2 = enable_tier2
         self.enable_tier3 = enable_tier3
@@ -152,7 +163,7 @@ class AccelConfig:
         self.excluded_module_prefixes = excluded_module_prefixes
 
     @property
-    def cache_dir(self) -> Path:
+    def cache_dir(self):
         from pathlib import Path
 
         if self._cache_dir is None:
@@ -162,10 +173,10 @@ class AccelConfig:
         return self._cache_dir
 
     @cache_dir.setter
-    def cache_dir(self, value: Any) -> None:
+    def cache_dir(self, value):
         self._cache_dir = value
 
-    def __repr__(self) -> str:
+    def __repr__(self):
         return (
             f"AccelConfig(enable_tier1={self.enable_tier1!r}, enable_tier2={self.enable_tier2!r}, "
             f"enable_tier3={self.enable_tier3!r}, hot_threshold={self.hot_threshold!r}, "

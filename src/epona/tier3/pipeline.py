@@ -11,9 +11,23 @@ import types
 from epona.config import AccelConfig
 from epona.native_loader import GUARD_FALLBACK, HOOK_AVAILABLE, hook
 from epona.telemetry import CompilationRecord, Telemetry
-from functools import cached_property
 
 _PKG_ROOT_PREFIX = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + os.sep
+
+
+class _cached_property:
+    __slots__ = ("func", "attrname")
+
+    def __init__(self, func):
+        self.func = func
+        self.attrname = func.__name__
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            return self
+        val = self.func(instance)
+        instance.__dict__[self.attrname] = val
+        return val
 
 
 def _select_precompiled(ir, *, allow_kernel, try_evolution):
@@ -55,7 +69,7 @@ class Tier3Pipeline:
         # tracing or any timing in the attached execution path.
         self._json_admission_profiles = [] if os.getenv("EPONA_JSON_PROFILE") == "1" else None
 
-    @cached_property
+    @_cached_property
     def compiler(self):
         from epona.tier3.compiler import ZigNativeCompiler
         return ZigNativeCompiler(self.config)
@@ -65,7 +79,7 @@ class Tier3Pipeline:
         if any(mod_name == p or mod_name.startswith(p + ".") for p in self.config.excluded_module_prefixes):
             return True
         fn = code.co_filename or ""
-        if fn.startswith(_PKG_ROOT_PREFIX):
+        if fn.startswith(_PKG_ROOT_PREFIX) or fn.startswith("<frozen "):
             return True
         return False
 
@@ -165,6 +179,12 @@ class Tier3Pipeline:
         if (self._partial_enabled() and hook._prefix_candidate(code)
                 and all(type(a) is float for a in sample_args)
                 and self._attach_prefix(code, sample_args, f_globals, f_builtins, full_name)):
+            return
+
+        if (self.config.enable_object_vm and hasattr(hook, "_make_object_vm")
+                and any(type(a) not in (int, float, bool, str, bytes, bytearray, list, tuple, set, frozenset, dict, range)
+                        for a in sample_args)
+                and self._attach_object_vm(code, f_globals, f_builtins, full_name, sample_args)):
             return
 
         from epona.tier3.bytecode_frontend import check_code_static_eligibility
@@ -737,9 +757,9 @@ class Tier3Pipeline:
         return True
 
     def _attach_aggregate(self, code, args, namespace, builtin_namespace, full_name):
-        import dis
+        import opcode
 
-        if "sum" not in code.co_names and code.co_code[::2].count(dis.opmap["FOR_ITER"]) != 2:
+        if "sum" not in code.co_names and code.co_code[::2].count(opcode.opmap["FOR_ITER"]) != 2:
             return False
         from epona.tier3.aggregation import aggregate_runner, match_aggregate
 

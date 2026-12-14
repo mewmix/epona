@@ -9,7 +9,6 @@ shadowed binding, or unsupported domain.
 
 from __future__ import annotations
 
-import inspect
 import types
 
 from epona.native_loader import GUARD_FALLBACK, core

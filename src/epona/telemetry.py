@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
-from collections import Counter
+
+class _IntCounter(dict):
+    """Lightweight dict-backed integer counter avoiding eager `collections` import at startup."""
+
+    __slots__ = ()
+
+    def __missing__(self, key):
+        return 0
+
+    def copy(self):
+        return _IntCounter(self)
 
 
 class CompilationRecord:
@@ -62,11 +72,11 @@ class Telemetry:
     )
 
     def __init__(self) -> None:
-        self.tier1_hits: Counter[str] = Counter()
-        self.tier1_fallbacks: Counter[str] = Counter()
+        self.tier1_hits: _IntCounter = _IntCounter()
+        self.tier1_fallbacks: _IntCounter = _IntCounter()
         self.tier1_stat_providers: list[tuple[str, Any]] = []
-        self.tier2_hits: Counter[str] = Counter()
-        self.tier2_fallbacks: Counter[str] = Counter()
+        self.tier2_hits: _IntCounter = _IntCounter()
+        self.tier2_fallbacks: _IntCounter = _IntCounter()
         self.tier2_schemas_compiled: int = 0
         self.tier3_compilations: list[CompilationRecord] = []
         self.tier3_cache_hits: int = 0
@@ -94,8 +104,8 @@ class Telemetry:
     def snapshot(self, hook_stats: dict[str, Any] | None = None,
                  json_decimal: dict[str, Any] | None = None) -> dict[str, Any]:
         hs = hook_stats or {}
-        by_t1_h = Counter(self.tier1_hits)
-        by_t1_f = Counter(self.tier1_fallbacks)
+        by_t1_h = _IntCounter(self.tier1_hits)
+        by_t1_f = _IntCounter(self.tier1_fallbacks)
         for name, prov in self.tier1_stat_providers:
             try:
                 ph, pf = prov.stats()

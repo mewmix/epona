@@ -10,12 +10,12 @@ in-place CPython fallback.
 
 from __future__ import annotations
 
-import dis
 import struct
 import sys
 import types
 
 from epona.native_loader import hook
+from epona.tier3.fast_dis import get_instructions as _get_instructions
 
 # CPython co_flags bits (avoid importing `inspect` on the hot compile path)
 _CO_VARARGS = 0x04
@@ -190,7 +190,7 @@ def _dominant_seq_sample(seq):
     return samples[best_t]
 
 
-def _analyze_stack_depths(insns: list[dis.Instruction]) -> tuple[dict[int, int], set[int]]:
+def _analyze_stack_depths(insns) -> tuple[dict[int, int], set[int]]:
     """Compute exact stack height at each instruction offset and collect all jump targets."""
     idx_by_off = {ins.offset: i for i, ins in enumerate(insns)}
     targets: set[int] = set()
@@ -410,7 +410,7 @@ def _lower_code(
     inline_depth: int,
     active_codes: set,
 ) -> None:
-    insns = list(dis.get_instructions(code))
+    insns = _get_instructions(code)
     _req(len(insns) >= 2 and (
         insns[0].opname == "RESUME" or
         (insns[0].opname == "COPY_FREE_VARS" and insns[1].opname == "RESUME")
@@ -578,7 +578,7 @@ def _lower_code(
 
         callee_code = fn.__code__
         # Determine which callee parameters are never stored to (can be aliased directly!)
-        callee_insns = list(dis.get_instructions(callee_code))
+        callee_insns = _get_instructions(callee_code)
         stored_locals = set()
         for ci in callee_insns:
             if ci.opname == "STORE_FAST":
