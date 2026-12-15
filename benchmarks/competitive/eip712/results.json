@@ -1,0 +1,482 @@
+{
+  "python": "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "count": 5000,
+  "blocks": 5,
+  "parity": "all 5000 hashes equal in all 10 processes",
+  "stock_median_ns": 1135330410,
+  "epona_median_ns": 1144397340,
+  "speedup": 0.9920771137059791,
+  "samples": [
+    {
+      "mode": "stock",
+      "install_ns": 5599,
+      "setup_ns": 907471,
+      "elapsed_ns": 1161857254,
+      "before": null,
+      "after": null,
+      "block": 0,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "epona",
+      "install_ns": 10560162,
+      "setup_ns": 1052360,
+      "elapsed_ns": 1200440399,
+      "before": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 1,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "after": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 306,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "block": 0,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "stock",
+      "install_ns": 5838,
+      "setup_ns": 933725,
+      "elapsed_ns": 1149295626,
+      "before": null,
+      "after": null,
+      "block": 1,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "epona",
+      "install_ns": 13921107,
+      "setup_ns": 1201823,
+      "elapsed_ns": 1142965608,
+      "before": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 1,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "after": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 306,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "block": 1,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "stock",
+      "install_ns": 4951,
+      "setup_ns": 867920,
+      "elapsed_ns": 1121908665,
+      "before": null,
+      "after": null,
+      "block": 2,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "epona",
+      "install_ns": 9363657,
+      "setup_ns": 1035815,
+      "elapsed_ns": 1144397340,
+      "before": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 1,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "after": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 306,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "block": 2,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "epona",
+      "install_ns": 17011889,
+      "setup_ns": 1039384,
+      "elapsed_ns": 1181677963,
+      "before": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 1,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "after": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 306,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "block": 3,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "stock",
+      "install_ns": 4897,
+      "setup_ns": 724031,
+      "elapsed_ns": 1135330410,
+      "before": null,
+      "after": null,
+      "block": 3,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "stock",
+      "install_ns": 4600,
+      "setup_ns": 959210,
+      "elapsed_ns": 1114477225,
+      "before": null,
+      "after": null,
+      "block": 4,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    },
+    {
+      "mode": "epona",
+      "install_ns": 13901433,
+      "setup_ns": 1007151,
+      "elapsed_ns": 1117867937,
+      "before": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 1,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "after": {
+        "tier1": {
+          "hits": 0,
+          "fallbacks": 0,
+          "by_kernel_hits": {},
+          "by_kernel_fallbacks": {}
+        },
+        "tier2": {
+          "hits": 0,
+          "fallbacks": 0,
+          "schemas_compiled": 0,
+          "by_schema_hits": {},
+          "by_schema_fallbacks": {}
+        },
+        "tier3": {
+          "eval_calls": 306,
+          "native_hits": 0,
+          "guard_fails": 0,
+          "invalidations": 0,
+          "compile_triggers": 0,
+          "kernel_matches": 0,
+          "fast_kernel_matches": 0,
+          "vm_compiled": 0,
+          "zig_compiled": 0,
+          "rejected": 0,
+          "cache_hits": 0,
+          "cache_misses": 0,
+          "cache_hit_rate": 0.0,
+          "total_compile_ms": 0.0,
+          "native_coverage": 0.0,
+          "functions": []
+        },
+        "summary": {
+          "total_native_hits": 0,
+          "total_fallbacks": 0,
+          "hit_rate": 0.0
+        }
+      },
+      "block": 4,
+      "hashes_sha256": "74bc9a42a92a883f493fbe2242ad6a6d7898d4e96bdb3ddad5923032f854e6c7"
+    }
+  ]
+}

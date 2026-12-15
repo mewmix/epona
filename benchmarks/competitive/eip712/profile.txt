@@ -1,0 +1,45 @@
+Tue Dec 15 01:01:18 2026    profile.pstats
+
+         7056273 function calls (6906185 primitive calls) in 5.527 seconds
+
+   Ordered by: cumulative time
+   List reduced from 345 to 35 due to restriction <35>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.028    0.028    5.527    5.527 bench.py:35(run)
+     5000    0.009    0.000    5.145    0.001 messages.py:161(hash_message)
+     5000    0.020    0.000    4.915    0.001 messages.py:129(signable_message)
+     5000    0.048    0.000    4.249    0.001 messages.py:213(encode_typed_data)
+    10000    0.115    0.000    3.474    0.000 encoding_and_hashing.py:184(encode_data)
+     5000    0.024    0.000    2.816    0.001 encoding_and_hashing.py:211(hash_eip712_message)
+    10000    0.024    0.000    1.940    0.000 codec.py:51(encode)
+80000/10000    0.062    0.000    1.895    0.000 encoding.py:93(__call__)
+    10000    0.246    0.000    1.875    0.000 encoding.py:132(encode)
+    30000    0.052    0.000    1.300    0.000 crypto.py:10(keccak)
+     5000    0.023    0.000    1.244    0.000 encoding_and_hashing.py:220(hash_domain)
+     5000    0.007    0.000    1.218    0.000 encoding_and_hashing.py:202(hash_struct)
+    70000    0.146    0.000    1.110    0.000 encoding.py:195(encode)
+    30000    0.058    0.000    0.938    0.000 main.py:39(__call__)
+    30001    0.059    0.000    0.848    0.000 pycryptodome.py:35(keccak256)
+    10000    0.021    0.000    0.847    0.000 encoding_and_hashing.py:180(hash_type)
+    55000    0.136    0.000    0.736    0.000 decorators.py:78(wrapper)
+    20000    0.020    0.000    0.673    0.000 address.py:95(to_canonical_address)
+     5000    0.022    0.000    0.646    0.000 messages.py:138(extract_eip712_struct_message)
+    20000    0.032    0.000    0.553    0.000 address.py:67(to_normalized_address)
+    30001    0.090    0.000    0.548    0.000 keccak.py:146(new)
+    60000    0.113    0.000    0.534    0.000 encoding_and_hashing.py:41(encode_field)
+     5000    0.013    0.000    0.491    0.000 messages.py:153(extract_eip712_types)
+    20000    0.056    0.000    0.462    0.000 conversions.py:180(hexstr_if_str)
+    30001    0.162    0.000    0.425    0.000 keccak.py:72(__init__)
+     5000    0.102    0.000    0.380    0.000 utils.py:44(build_eip712_type)
+     5000    0.005    0.000    0.343    0.000 main.py:270(__init__)
+     5000    0.059    0.000    0.338    0.000 {method 'validate_python' of 'pydantic_core._pydantic_core.SchemaValidator' objects}
+    10000    0.076    0.000    0.332    0.000 encoding.py:111(validate_value)
+    10000    0.068    0.000    0.317    0.000 encoding_and_hashing.py:161(encode_type)
+    55000    0.054    0.000    0.283    0.000 decorators.py:41(_assert_one_val)
+  1210107    0.242    0.000    0.256    0.000 {built-in method builtins.isinstance}
+    30001    0.115    0.000    0.236    0.000 keccak.py:108(digest)
+    55000    0.169    0.000    0.229    0.000 decorators.py:35(_has_one_val)
+70000/10000    0.133    0.000    0.225    0.000 encoding_and_hashing.py:125(find_type_dependencies)
+
+
